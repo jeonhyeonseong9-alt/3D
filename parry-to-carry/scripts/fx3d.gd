@@ -1,0 +1,136 @@
+class_name Fx3D
+extends RefCounted
+## 불꽃, 고리, 떠오르는 글자, 색종이 같은 연출.
+
+static var F_DISP: Font = preload("res://assets/fonts/BlackHanSans-Regular.ttf")
+
+
+static func _root() -> Node3D:
+	return GameMain.I.fx_root
+
+
+static func _free_after(n: Node, t: float) -> void:
+	n.get_tree().create_timer(t).timeout.connect(n.queue_free)
+
+
+static func label(text: String, color: Color, size: int = 96) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font = F_DISP
+	l.font_size = size
+	l.pixel_size = 0.007
+	l.modulate = color
+	l.outline_modulate = Toon.OUTLINE
+	l.outline_size = int(size * 0.24)
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.render_priority = 10
+	l.outline_render_priority = 9
+	return l
+
+
+static func burst(pos: Vector3, color: Color, amount: int = 24, speed: float = 6.0, size: float = 0.07, life: float = 0.55, gravity: float = -12.0) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.amount = amount
+	p.lifetime = life
+	var m := SphereMesh.new()
+	m.radius = size
+	m.height = size * 2.0
+	m.radial_segments = 6
+	m.rings = 3
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.UP
+	p.spread = 180.0
+	p.initial_velocity_min = speed * 0.4
+	p.initial_velocity_max = speed
+	p.gravity = Vector3(0, gravity, 0)
+	p.damping_min = 2.0
+	p.damping_max = 4.0
+	p.color = color
+	var c := Curve.new()
+	c.add_point(Vector2(0, 1))
+	c.add_point(Vector2(1, 0))
+	p.scale_amount_curve = c
+	_root().add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	_free_after(p, life + 0.4)
+
+
+static func confetti(pos: Vector3, amount: int = 90) -> void:
+	var p := CPUParticles3D.new()
+	p.one_shot = true
+	p.explosiveness = 0.9
+	p.amount = amount
+	p.lifetime = 2.2
+	var m := BoxMesh.new()
+	m.size = Vector3(0.18, 0.02, 0.11)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.material = mat
+	p.mesh = m
+	p.direction = Vector3.UP
+	p.spread = 55.0
+	p.initial_velocity_min = 6.0
+	p.initial_velocity_max = 12.0
+	p.gravity = Vector3(0, -9.0, 0)
+	p.damping_min = 1.5
+	p.damping_max = 3.0
+	p.particle_flag_rotate_y = true
+	p.angular_velocity_min = -400.0
+	p.angular_velocity_max = 400.0
+	var g := Gradient.new()
+	g.interpolation_mode = Gradient.GRADIENT_INTERPOLATE_CONSTANT
+	g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8])
+	g.colors = PackedColorArray([Color("ff7eb6"), Color("ffd84a"), Color("5ad1ff"), Color("7be07b"), Color("b48cff")])
+	p.color_initial_ramp = g
+	_root().add_child(p)
+	p.global_position = pos
+	p.emitting = true
+	_free_after(p, 2.8)
+
+
+static func ring(pos: Vector3, color: Color, size: float = 1.6, flat: bool = false) -> void:
+	var mi := MeshInstance3D.new()
+	var t := TorusMesh.new()
+	t.inner_radius = 0.84
+	t.outer_radius = 1.0
+	t.rings = 40
+	t.ring_segments = 6
+	mi.mesh = t
+	var m := Toon.unshaded(color, true)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root().add_child(mi)
+	mi.global_position = pos
+	if not flat:
+		var cam := mi.get_viewport().get_camera_3d()
+		if cam:
+			var dir := (cam.global_position - pos).normalized()
+			mi.basis = Basis(Quaternion(Vector3.UP, dir))
+	mi.scale = Vector3.ONE * 0.2
+	var tw := mi.create_tween().set_parallel()
+	tw.tween_property(mi, "scale", Vector3.ONE * size, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.32)
+	tw.chain().tween_callback(mi.queue_free)
+
+
+static func pop_text(pos: Vector3, text: String, color: Color, k: float = 1.0) -> void:
+	var l := label(text, color, 96)
+	_root().add_child(l)
+	l.global_position = pos
+	l.scale = Vector3.ONE * 0.3 * k
+	var tw := l.create_tween()
+	tw.tween_property(l, "scale", Vector3.ONE * k, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(l, "position", l.position + Vector3(0, 0.9, 0), 0.55)
+	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.4).set_delay(0.2)
+	tw.parallel().tween_property(l, "outline_modulate:a", 0.0, 0.4).set_delay(0.2)
+	tw.tween_callback(l.queue_free)
