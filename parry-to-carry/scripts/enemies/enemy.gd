@@ -26,8 +26,8 @@ var _flash := 0.0
 ## 공격 토큰: 토큰을 받은 적만 공격합니다(GameMain이 나눠 줌).
 var has_token := false
 ## 토큰 없이 기다릴 때 서 있을 포위 자리(바깥 원). GameMain이 정해 줌.
-var slot_pos := Vector3.INF
-var slot_idx := -1
+var slot_ang := 0.0
+var slot_r := -1.0
 var wait_t := 0.0
 
 
@@ -104,7 +104,7 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 	hp -= dmg
 	hpbar.visible = true
 	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / max_hp, 0.0, 1.0))
-	knock = dir.normalized() * (7.0 if big else 3.0)
+	knock = dir.normalized() * (7.5 if big else 4.5)   # 맞으면 뒤로 밀림(패링 반동 11보다 약하게)
 	_flash = 1.0
 	Sfx.play("hit_enemy", randf_range(0.9, 1.1))
 	Fx3D.burst(aim_point(), Color("ffffff") if not big else Color("ffcf4a"), 14 if not big else 30, 5.0, 0.06)

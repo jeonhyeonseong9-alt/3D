@@ -16,9 +16,9 @@ const WALL_H := 3.6
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
-const INNER_R := 1.8
-const OUTER_R := 4.4
-const OUTER_SLOTS := 10
+const INNER_R := 1.6
+const OUTER_R := 2.8
+const OUTER_R2 := 4.0
 
 var state := "title"   # title, play, cleared, transition, dead
 var floor_n := 1
@@ -50,12 +50,15 @@ var portal_light: OmniLight3D
 var chest: Node3D
 var chest_lid: Node3D
 var chest_opened := false
-var _hs_id := 0
+
 var _t := 0.0
 var _intro := 0.0
 var token_holders: Array[Enemy] = []
 var _token_gap := 0.0
 var _slot_timer := 0.0
+var ring_rot := 0.0
+var _ring_dir := 1.0
+var _ring_flip := 5.0
 
 
 func _ready() -> void:
@@ -185,6 +188,10 @@ func _process(delta: float) -> void:
 	var s := shake * shake
 	cam.h_offset = randf_range(-1.0, 1.0) * s * 0.3
 	cam.v_offset = randf_range(-1.0, 1.0) * s * 0.3
+	_update_time()
+	var rd := delta / maxf(Engine.time_scale, 0.02)   # 실제 시간
+	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
+	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():
 		var l := torches[i]
 		l.light_energy = 1.7 + sin(_t * 9.0 + i * 1.7) * 0.15 + sin(_t * 23.0 + i) * 0.1
@@ -201,6 +208,11 @@ func _physics_process(delta: float) -> void:
 					e.active = true
 		_update_tokens(delta)
 		_slot_timer -= delta
+		ring_rot += delta * 0.42 * _ring_dir
+		_ring_flip -= delta
+		if _ring_flip <= 0.0:
+			_ring_flip = randf_range(3.5, 7.0)
+			_ring_dir = -_ring_dir
 		if _slot_timer <= 0.0:
 			_slot_timer = 0.25
 			_assign_slots()
@@ -253,7 +265,9 @@ func release_token(e: Enemy) -> void:
 	e.has_token = false
 
 
-## 토큰이 없는 근접 적마다 바깥 원에서 가장 가까운 빈자리를 나눠 줍니다(사방을 에워쌈).
+## 토큰이 없는 근접 적마다 포위 자리를 나눠 줍니다.
+## 자리는 플레이어 둘레 두 겹(가까운 원 2.8m — 평타가 닿는 거리, 먼 원 4.0m)이고,
+## 원 전체가 천천히 돌아서(가끔 방향을 바꿈) 적들이 플레이어 주위를 빙빙 돌며 에워쌉니다.
 func _assign_slots() -> void:
 	var waiters: Array[Enemy] = []
 	for e in enemies:
@@ -262,26 +276,27 @@ func _assign_slots() -> void:
 	if waiters.is_empty():
 		return
 	var pp := player.global_position
-	var n := maxi(OUTER_SLOTS, waiters.size())
-	var slots: Array[Vector3] = []
-	for i in n:
-		var a := TAU * i / n
-		var dir := Vector3(sin(a), 0, cos(a))
-		var pos := pp + dir * OUTER_R
-		if not inside_room(pos) or hits_pillar(pos):
-			pos = pp + dir * OUTER_R * 0.7
+	var angs: Array[float] = []
+	var radii: Array[float] = []
+	var extra: Array[float] = []
+	for ring in 2:
+		var cnt := 7 if ring == 0 else 9
+		var r := OUTER_R if ring == 0 else OUTER_R2
+		for i in cnt:
+			var a := TAU * (i + 0.5 * ring) / cnt
+			var pos := pp + Vector3(sin(a + ring_rot), 0, cos(a + ring_rot)) * r
 			if not inside_room(pos) or hits_pillar(pos):
-				pos = Vector3.INF
-		slots.append(pos)
-	# 가까운 짝부터 묶기(지금 자리는 조금 우대해서 자리가 덜 바뀜)
+				continue
+			angs.append(a)
+			radii.append(r)
+			extra.append(0.0 if ring == 0 else 1.6)   # 가까운 원을 먼저 채움
 	var pairs := []
 	for wi in waiters.size():
 		var w := waiters[wi]
-		for si in n:
-			if slots[si] == Vector3.INF:
-				continue
-			var c := w.global_position.distance_to(slots[si])
-			if w.slot_idx == si:
+		for si in angs.size():
+			var sp := pp + Vector3(sin(angs[si] + ring_rot), 0, cos(angs[si] + ring_rot)) * radii[si]
+			var c := w.global_position.distance_to(sp) + extra[si]
+			if is_equal_approx(w.slot_ang, angs[si]) and is_equal_approx(w.slot_r, radii[si]):
 				c -= 1.0
 			pairs.append([c, wi, si])
 	pairs.sort_custom(func(a, b): return a[0] < b[0])
@@ -293,15 +308,20 @@ func _assign_slots() -> void:
 		used_w[pr[1]] = true
 		used_s[pr[2]] = true
 		var w := waiters[pr[1]]
-		w.slot_idx = pr[2]
-		w.slot_pos = slots[pr[2]]
+		w.slot_ang = angs[pr[2]]
+		w.slot_r = radii[pr[2]]
 	for wi in waiters.size():
 		if not used_w.has(wi):
 			var w := waiters[wi]
-			w.slot_idx = -1
 			var away := w.global_position - pp
-			away.y = 0.0
-			w.slot_pos = pp + away.normalized() * OUTER_R * 1.3
+			w.slot_ang = atan2(away.x, away.z) - ring_rot
+			w.slot_r = OUTER_R2 + 1.2
+
+
+## 적의 포위 자리(월드 좌표). 원이 돌고 있으므로 매 프레임 다시 계산합니다.
+func slot_world(e: Enemy) -> Vector3:
+	var a := e.slot_ang + ring_rot
+	return player.global_position + Vector3(sin(a), 0, cos(a)) * e.slot_r
 
 
 ## 토큰을 가진 적이 들어올 안쪽 자리: 자기 방향 그대로, 다른 공격자와 겹치면 옆으로 비킴.
@@ -461,13 +481,14 @@ func player_died() -> void:
 	state = "dead"
 	player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	_hs_id += 1
+	_reset_time()
+	_time_locked = true
 	Engine.time_scale = 0.25
 	Sfx.play("break", 0.8)
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "털썩...", Color("ff6b6b"), 1.1)
 	player.play_death()
 	await get_tree().create_timer(1.2, true, false, true).timeout
-	Engine.time_scale = 1.0
+	_reset_time()
 	hud.show_over(floor_n, stats, start_run)
 
 
@@ -476,12 +497,23 @@ func player_died() -> void:
 func on_parry(pos: Vector3) -> void:
 	stats["parry"] += 1
 	parried.emit()
+	# 강렬한 임팩트: 무거운 금속음 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 2초 슬로우
 	Sfx.play("parry", randf_range(0.97, 1.05))
-	Fx3D.burst(pos, Color("ffe9a0"), 28, 7.0, 0.06)
-	Fx3D.ring(pos, Color("ff6b6b"), 1.8)
-	Fx3D.pop_text(pos + Vector3(0, 0.5, 0), "패링!", Color("ffcf4a"), 1.0)
-	add_shake(0.35)
+	Sfx.play("parry_heavy", 1.0, 2.0)
+	Fx3D.flare(pos, Color(1.0, 0.85, 0.45), 5.5)
+	Fx3D.burst(pos, Color("ffe9a0"), 70, 11.0, 0.07, 0.7)
+	Fx3D.burst(pos, Color("ff6b6b"), 30, 7.0, 0.05, 0.5)
+	Fx3D.ring(pos, Color("ffd27a"), 3.2)
+	Fx3D.ring(pos, Color.WHITE, 2.0)
+	Fx3D.ring(player.global_position + Vector3(0, 0.1, 0), Color("ffe9a0"), 3.6, true)
+	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
+	hud.flash_parry()
+	add_shake(0.75)
+	fov_kick(1.0)
+	hitstop(0.12)
+	slowmo()
 	if has_relic("bell"):
+		# 종: 주변 광역 충격파(피해 + 밀쳐내기, 기절 없음)
 		var r := 4.2
 		Sfx.play("bell")
 		Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), Relics.color_of("bell"), r, true)
@@ -495,7 +527,6 @@ func on_parry(pos: Vector3) -> void:
 					e.take_damage(1, d, false)
 					if not e.dead:
 						e.knock = d.normalized() * 9.0
-						e.interrupt(0.5)
 	if has_relic("hourglass"):
 		parry_count += 1
 		if parry_count >= 5:
@@ -506,33 +537,38 @@ func on_parry(pos: Vector3) -> void:
 			for e in enemies:
 				if is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 9.0:
 					e.stun_for(5.0)
-	hitstop(0.08)
 
 
+## 내 공격이 적에게 맞은 순간: 0.1초 히트스톱 + 흔들림.
 func on_player_hit_enemy(big: bool) -> void:
 	if big:
 		stats["big_hits"] += 1
-		add_shake(0.4)
-		hitstop(0.07)
+		add_shake(0.55)
+		fov_kick(0.6)
+		hitstop(0.14)
 	else:
-		add_shake(0.1)
+		add_shake(0.22)
+		fov_kick(0.25)
+		hitstop(0.1)
 
 
 func on_player_hurt(dmg: int) -> void:
 	stats["hurt"] += 1
 	Sfx.play("hit")
-	add_shake(0.55)
+	Sfx.play("hit_enemy", 0.6)
+	add_shake(0.7)
+	fov_kick(0.5)
 	hud.flash_hurt()
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "-%d" % dmg, Color("ff6b6b"), 0.9)
 	if player.hp <= 0:
 		player_died()
 	else:
-		hitstop(0.05)
+		hitstop(0.1)
 
 
 func on_enemy_down(_e: Enemy) -> void:
 	stats["kills"] += 1
-	add_shake(0.15)
+	add_shake(0.25)
 	if state != "play":
 		return
 	for e in enemies:
@@ -546,18 +582,71 @@ func dodge_only_warn(pos: Vector3) -> void:
 	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링 불가! 회피!", Enemy.YELLOW, 0.7)
 
 
+# ───────────────────────── 시간 연출 (히트스톱 + 슬로우)
+# 실제 시간 기준으로 매 프레임 Engine.time_scale을 계산합니다. 둘이 겹치면 더 느린 쪽.
+
+const SLOW_MIN := 0.22    # 슬로우가 가장 깊을 때 속도
+const SLOW_IN := 0.12     # 느려지는 데 걸리는 시간(짧게)
+const SLOW_HOLD := 0.38   # 가장 느린 상태 유지
+const SLOW_TOTAL := 2.0   # 전체 2초 — 나머지 1.5초 동안 천천히 원래 속도로(페이드 아웃이 더 김)
+
+var _hs_end := 0
+var _slow_start := -1
+var _time_locked := false
+
+
 func hitstop(dur: float) -> void:
-	_hs_id += 1
-	var id := _hs_id
-	Engine.time_scale = 0.03
-	await get_tree().create_timer(dur, true, false, true).timeout
-	if id == _hs_id:
-		Engine.time_scale = 1.0
+	_hs_end = maxi(_hs_end, Time.get_ticks_usec() + int(dur * 1000000.0))
+
+
+func slowmo() -> void:
+	_slow_start = Time.get_ticks_usec()
+
+
+func slow_factor() -> float:
+	if _slow_start < 0:
+		return 1.0
+	var t := (Time.get_ticks_usec() - _slow_start) / 1000000.0
+	if t >= SLOW_TOTAL:
+		_slow_start = -1
+		return 1.0
+	if t < SLOW_IN:
+		var k := t / SLOW_IN
+		return lerpf(1.0, SLOW_MIN, 1.0 - (1.0 - k) * (1.0 - k))
+	if t < SLOW_IN + SLOW_HOLD:
+		return SLOW_MIN
+	var k2 := (t - SLOW_IN - SLOW_HOLD) / (SLOW_TOTAL - SLOW_IN - SLOW_HOLD)
+	return lerpf(SLOW_MIN, 1.0, k2 * k2)
+
+
+func _update_time() -> void:
+	if _time_locked:
+		return
+	var sf := slow_factor()
+	var ts := sf
+	if Time.get_ticks_usec() < _hs_end:
+		ts = minf(ts, 0.02)
+	Engine.time_scale = ts
+	AudioServer.playback_speed_scale = lerpf(0.7, 1.0, (sf - SLOW_MIN) / (1.0 - SLOW_MIN))
+	hud.set_slow(1.0 - (sf - SLOW_MIN) / (1.0 - SLOW_MIN))
 
 
 func _reset_time() -> void:
-	_hs_id += 1
+	_hs_end = 0
+	_slow_start = -1
+	_time_locked = false
 	Engine.time_scale = 1.0
+	AudioServer.playback_speed_scale = 1.0
+	if hud:
+		hud.set_slow(0.0)
+
+
+var _fov_kick := 0.0
+
+
+## 순간적으로 시야를 좁혀 '쾅' 하는 느낌.
+func fov_kick(v: float) -> void:
+	_fov_kick = maxf(_fov_kick, v)
 
 
 func nearest_threat(from: Vector3, maxd: float):

@@ -221,3 +221,21 @@ static func flare(pos: Vector3, color: Color, size: float = 3.4) -> void:
 	var lt := l.create_tween()
 	lt.tween_property(l, "light_energy", 0.0, 0.3)
 	lt.tween_callback(l.queue_free)
+
+
+## 기 모으기: 주변에서 빛 알갱이가 중심으로 빨려 들어옵니다.
+static func converge(center: Vector3, color: Color, radius: float = 2.2) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Toon.sphere(0.06, 6)
+	var m := Toon.unshaded(color, true)
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root().add_child(mi)
+	var dir := Vector3(randf_range(-1, 1), randf_range(-0.2, 1.0), randf_range(-1, 1)).normalized()
+	mi.global_position = center + dir * radius
+	mi.scale = Vector3(1.0, 1.0, 1.0) * randf_range(0.8, 1.6)
+	var tw := mi.create_tween().set_parallel()
+	tw.tween_property(mi, "global_position", center, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(mi, "scale", Vector3.ONE * 0.3, 0.32)
+	tw.chain().tween_callback(mi.queue_free)

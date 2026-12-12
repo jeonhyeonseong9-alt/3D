@@ -32,7 +32,7 @@ func _ready() -> void:
 	lib["nope"] = _make(0.2, _s_nope)
 	lib["slash"] = _make(0.16, _s_slash)
 	lib["slash_big"] = _make(0.45, _s_slash_big)
-	lib["hit_enemy"] = _make(0.18, _s_hit_enemy)
+	lib["hit_enemy"] = _make(0.28, _s_hit_enemy)
 	lib["bell"] = _make(1.6, _s_bell)
 	lib["stun"] = _make(1.1, _s_stun)
 	lib["arrow"] = _make(0.25, _s_arrow)
@@ -40,6 +40,8 @@ func _ready() -> void:
 	lib["heal"] = _make(0.6, _s_heal)
 	lib["glint"] = _make(0.6, _s_glint)
 	lib["glint_y"] = _make(0.7, _s_glint_y)
+	lib["parry_heavy"] = _make(1.4, _s_parry_heavy)
+	lib["charge"] = _make(1.5, _s_charge)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -189,7 +191,8 @@ func _s_slash_big(t: float) -> float:
 
 
 func _s_hit_enemy(t: float) -> float:
-	return _sweep(t, 420.0, 110.0, 0.12) * exp(-t * 16.0) * 0.7 + _noise() * exp(-t * 45.0) * 0.45
+	var thump := sin(TAU * (130.0 - 60.0 * t) * t) * 0.55 * exp(-t * 18.0)
+	return _sweep(t, 420.0, 110.0, 0.12) * exp(-t * 16.0) * 0.6 + _noise() * exp(-t * 45.0) * 0.45 + thump
 
 
 func _s_bell(t: float) -> float:
@@ -249,3 +252,23 @@ func _s_glint_y(t: float) -> float:
 	v += sin(TAU * 587.0 * t) * 0.22 * exp(-t * 5.0) * trem
 	v += sin(TAU * 1760.0 * t) * 0.14 * exp(-t * 16.0)
 	return v + _noise() * exp(-t * 90.0) * 0.5
+
+
+## 패링 성공: 낮게 울리는 '쿵' + 긴 금속 울림
+func _s_parry_heavy(t: float) -> float:
+	var boom := sin(TAU * (95.0 - 40.0 * t) * t) * 0.6 * exp(-t * 5.0)
+	boom += _lowpass(_noise(), 0.08) * 1.4 * exp(-t * 14.0)
+	var ring := sin(TAU * 1240.0 * t) * 0.16 * exp(-t * 2.6)
+	ring += sin(TAU * 1863.0 * t) * 0.1 * exp(-t * 3.4)
+	ring += sin(TAU * 2790.0 * t) * 0.06 * exp(-t * 5.0)
+	return clampf(boom + ring, -1.0, 1.0)
+
+
+## 노란 강공격 기 모으기: 점점 높아지고 빨라지는 웅웅 소리
+func _s_charge(t: float) -> float:
+	var k := t / _dur
+	var f := 110.0 + 330.0 * k * k
+	var trem := 0.6 + 0.4 * sin(TAU * (6.0 + 24.0 * k) * t)
+	var v := sin(TAU * f * t) * 0.3 + sin(TAU * f * 2.01 * t) * 0.14
+	v += _lowpass(_noise(), 0.1 + 0.3 * k) * 0.35 * k
+	return v * trem * minf(t * 6.0, 1.0) * (0.35 + 0.65 * k)

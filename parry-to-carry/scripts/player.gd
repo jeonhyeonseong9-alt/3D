@@ -7,15 +7,17 @@ extends CharacterBody3D
 ##       빨간 빛 공격(검 베기, 빨간 화살)만 패링됩니다. 성공하면 다음 평타가 강화됩니다.
 ## 회피: 스태미나 2칸. 한 번에 1칸을 쓰고, 1칸은 1초에 다시 찹니다. 회피 중에는 무적.
 
-const SPEED := 5.6
-const ATK_CD := 0.36
-const ATK_HIT_DELAY := 0.07
+const SPEED := 5.0
+const ATK_CD := 0.52
+const ATK_HIT_DELAY := 0.16   # 뒤로 당겼다가 내리치는 예비 동작(묵직함)
 const PARRY_STARTUP := 0.12
 const PARRY_STARTUP_BH := 0.03
-const PARRY_ACTIVE := 0.22
+const PARRY_ACTIVE := 0.38   # 패링 판정 시간(넉넉하게)
 const PARRY_RECOVER := 0.35
-const DODGE_SPEED := 15.0
-const DODGE_TIME := 0.22
+const DODGE_SPEED := 13.5
+const DODGE_TIME := 0.3
+const ACCEL := 24.0          # 낮을수록 출발·정지가 묵직함
+const PARRY_RECOIL := 7.5    # 패링 성공 시 플레이어가 뒤로 밀리는 세기
 const STAMINA_MAX := 2.0
 const STAMINA_REGEN := 1.0
 const MAX_HP := 5
@@ -44,6 +46,12 @@ var empowered := false
 var target_yaw := 0.0
 ## 공격·패링 때 적 쪽으로 몸을 돌린 뒤, 이 시간이 지나면 다시 카메라 방향으로 돌아갑니다.
 var face_t := 0.0
+## 외부에서 밀려나는 힘(패링 반동, 피격, 공격 발 디딤). 서서히 줄어듭니다.
+var push := Vector3.ZERO
+## 맞고 비틀거리는 시간(조작 불가)
+var stagger_t := 0.0
+var dodge_rec := 0.0
+var _last_push := Vector3.ZERO
 var _death_tw: Tween
 var walk_phase := 0.0
 var squash := 0.0
@@ -251,6 +259,10 @@ func reset_state(full: bool) -> void:
 	bot_move = Vector2.ZERO
 	target_yaw = 0.0
 	face_t = 0.0
+	push = Vector3.ZERO
+	_last_push = Vector3.ZERO
+	stagger_t = 0.0
+	dodge_rec = 0.0
 	# 쓰러짐 연출(눕기)을 되돌립니다. 이게 빠져서 다시 시작할 때 누운 채로 움직이던 버그가 있었음.
 	if _death_tw:
 		_death_tw.kill()
@@ -282,6 +294,9 @@ func _physics_process(delta: float) -> void:
 	atk_cd = maxf(atk_cd - delta, 0.0)
 	parry_cd = maxf(parry_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
+	stagger_t = maxf(stagger_t - delta, 0.0)
+	dodge_rec = maxf(dodge_rec - delta, 0.0)
+	push = push.move_toward(Vector3.ZERO, 22.0 * delta)
 	if parry_on:
 		parry_t += delta
 		if parry_t >= parry_startup() + PARRY_ACTIVE:
@@ -295,7 +310,7 @@ func _physics_process(delta: float) -> void:
 			_do_hit(atk_big)
 
 	var inp := Vector2.ZERO
-	if input_enabled:
+	if input_enabled and stagger_t <= 0.0:
 		inp = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var yaw := G.cam_yaw
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
@@ -303,7 +318,7 @@ func _physics_process(delta: float) -> void:
 	var dir := right * inp.x - fwd * inp.y
 	if input_enabled and bot_move != Vector2.ZERO:
 		dir = (dir + Vector3(bot_move.x, 0, bot_move.y)).limit_length(1.0)
-	if input_enabled:
+	if input_enabled and stagger_t <= 0.0:
 		if Input.is_action_just_pressed("attack"):
 			press_attack()
 		if Input.is_action_just_pressed("parry"):
@@ -311,19 +326,25 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("dodge"):
 			press_dodge(dir)
 
-	var hv := Vector3(velocity.x, 0, velocity.z)
+	var hv := Vector3(velocity.x, 0, velocity.z) - _last_push
 	if dodge_t > 0.0:
 		dodge_t -= delta
-		hv = dodge_dir * DODGE_SPEED
+		# 구르기: 처음엔 빠르고 끝으로 갈수록 느려짐
+		hv = dodge_dir * DODGE_SPEED * (0.45 + 0.55 * dodge_t / DODGE_TIME)
+		if dodge_t <= 0.0:
+			dodge_rec = 0.12
 	else:
 		var mult := 1.0
 		if parry_on:
-			mult = 0.3
-		elif atk_cd > 0.15:
+			mult = 0.25
+		elif atk_cd > 0.12:
+			mult = 0.15
+		elif dodge_rec > 0.0:
 			mult = 0.35
-		hv = hv.move_toward(dir * SPEED * mult, 50.0 * delta)
-	velocity.x = hv.x
-	velocity.z = hv.z
+		hv = hv.move_toward(dir * SPEED * mult, ACCEL * delta)
+	_last_push = push
+	velocity.x = hv.x + push.x
+	velocity.z = hv.z + push.z
 	velocity.y = -0.5 if is_on_floor() else velocity.y - 28.0 * delta
 	move_and_slide()
 
@@ -392,18 +413,20 @@ func press_attack() -> void:
 func _swing_anim() -> void:
 	if _pose_tw:
 		_pose_tw.kill()
-	swing.rotation = Vector3(0, -0.6, 0)
+	# 예비 동작: 검을 뒤로 크게 당겼다가(0.13초) 단숨에 내리칩니다.
 	sword.rotation = Vector3(-PI / 2 + 0.1, 0, -PI / 2)
 	_pose_tw = create_tween()
-	_pose_tw.tween_property(swing, "rotation:y", 2.4, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_pose_tw.tween_interval(0.08)
-	_pose_tw.tween_callback(_pose.bind(REST_SWING, REST_SWORD, 0.15))
+	_pose_tw.tween_property(swing, "rotation", Vector3(0, -1.25, 0), 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_pose_tw.tween_property(swing, "rotation", Vector3(0, 2.5, 0), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_pose_tw.tween_interval(0.14)
+	_pose_tw.tween_callback(_pose.bind(REST_SWING, REST_SWORD, 0.22))
 
 
 func _do_hit(big: bool) -> void:
 	var G := GameMain.I
 	var fwd := forward()
-	var reach := 2.9 if big else 2.3
+	var reach := 3.1 if big else 2.5
+	push += fwd * (5.0 if big else 3.5)   # 한 발 내디디며 벰
 	var dmg := 1
 	if big:
 		dmg = 8 if G.has_relic("black_heart") else 3
@@ -446,6 +469,12 @@ func try_parry(from: Vector3) -> bool:
 	parry_cd = 0.0
 	_face(from)
 	set_empowered(true)
+	# 반동: 공격을 받아낸 충격으로 뒤로 미끄러짐
+	var away := global_position - from
+	away.y = 0.0
+	if away.length() > 0.01:
+		push = away.normalized() * PARRY_RECOIL
+	squash = 0.12
 	var spark := global_position + Vector3(0, 0.95, 0) + forward() * 0.55
 	GameMain.I.on_parry(spark)
 	return true
@@ -459,8 +488,10 @@ func hurt(from: Vector3, dmg: int = 1) -> bool:
 	var away := global_position - from
 	away.y = 0.0
 	if away.length() > 0.01:
-		velocity += away.normalized() * 6.0
-	squash = 0.2
+		push = away.normalized() * (6.0 + dmg * 2.0)
+	squash = 0.25
+	stagger_t = 0.28 + dmg * 0.08   # 맞으면 잠깐 비틀거려 조작 불가
+	atk_hit_t = -1.0
 	parry_on = false
 	_pose(REST_SWING, REST_SWORD, 0.1)
 	GameMain.I.on_player_hurt(dmg)

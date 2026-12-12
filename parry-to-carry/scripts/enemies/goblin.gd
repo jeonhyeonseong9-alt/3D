@@ -6,7 +6,9 @@ extends Enemy
 ## - 노란 빛 회전베기: 패링 불가, 주변 전체 범위. 회피로 피하세요.
 
 const WIND_RED := 0.65
-const WIND_YELLOW := 0.9
+const WIND_YELLOW := 1.9   # 노란 강공격: 기를 모으는 긴 준비 동작
+## 패링당했을 때 뒤로 튕겨 나가는 세기(평타 넉백보다 큼)
+const PARRY_KNOCK := 11.0
 const SPIN_R := 2.9
 
 var state := "wait"   # wait(바깥 자리에서 대기), approach(토큰 받고 접근), wind(공격 준비), recover
@@ -22,6 +24,11 @@ var yellow_chance := 0.25
 var speed := 3.0
 var sway := 0.0
 var _flared := false
+var aura: MeshInstance3D
+var aura_mat: StandardMaterial3D
+var disc: MeshInstance3D
+var disc_mat: StandardMaterial3D
+var _spark_t := 0.0
 
 
 func _ready() -> void:
@@ -68,6 +75,24 @@ func _ready() -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	hop = randf() * TAU
+	# 기 모으기 연출: 몸을 감싸는 빛 덩어리 + 바닥에서 범위까지 차오르는 원판
+	aura = MeshInstance3D.new()
+	aura.mesh = Toon.sphere(0.95, 24)
+	aura_mat = Toon.unshaded(Color(1.0, 0.85, 0.2, 0.0), true)
+	aura_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	aura.material_override = aura_mat
+	aura.position.y = 0.65
+	aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	aura.visible = false
+	add_child(aura)
+	disc = MeshInstance3D.new()
+	disc.mesh = Toon.cyl(SPIN_R, SPIN_R, 0.02, 40)
+	disc_mat = Toon.unshaded(Color(1.0, 0.8, 0.15, 0.0), true)
+	disc.material_override = disc_mat
+	disc.position.y = 0.04
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.visible = false
+	add_child(disc)
 
 
 func setup_floor(floor_n: int) -> void:
@@ -84,6 +109,7 @@ func interrupt(t_: float) -> void:
 	weapon.rotation = Vector3.ZERO
 	body.rotation.y = 0.0
 	ring_mat.albedo_color.a = 0.0
+	_charge_off()
 
 
 func wants_token() -> bool:
@@ -111,22 +137,29 @@ func _physics_process(delta: float) -> void:
 	var d := to.length()
 	match state:
 		"wait":
-			# 바깥 원의 내 자리로 가서, 옆으로 조금씩 움직이며 기다립니다.
+			# 포위 자리를 따라 플레이어 주위를 빙빙 돌고, 가끔 한 발 들어왔다 빠지는 견제 동작.
 			_face(p.global_position, delta)
 			atk_cd -= delta
 			wait_t += delta
 			sway += delta
-			var target := slot_pos if slot_pos != Vector3.INF else p.global_position - to.normalized() * GameMain.OUTER_R
-			var around := Vector3(-to.z, 0, to.x).normalized() if d > 0.01 else Vector3.RIGHT
-			target += around * sin(sway * 0.9 + hop) * 0.9
+			var target: Vector3
+			if slot_r > 0.0:
+				target = G.slot_world(self)
+			else:
+				target = p.global_position - to.normalized() * GameMain.OUTER_R
+			var out := target - p.global_position
+			out.y = 0.0
+			if out.length() > 0.01:
+				var feint := sin(sway * 1.7 + hop) * 0.45   # 들어왔다 빠지기
+				target = p.global_position + out.normalized() * maxf(out.length() + feint, GameMain.INNER_R + 0.7)
 			var off := target - global_position
 			off.y = 0.0
 			var v := Vector3.ZERO
-			if off.length() > 0.25:
-				var sp := speed if off.length() > 1.2 else 1.3
-				v = off.normalized() * minf(sp, off.length() * 4.0)
-			# 너무 가까우면(토큰 없음) 뒤로 물러남
-			if d < GameMain.INNER_R + 0.6:
+			if off.length() > 0.15:
+				var sp := speed if off.length() > 1.5 else 2.3
+				v = off.normalized() * minf(sp, off.length() * 5.0)
+			# 토큰 없이 너무 붙으면 살짝 물러남
+			if d < GameMain.INNER_R + 0.5:
 				v += -to.normalized() * 2.0
 			_walk_anim(v, delta)
 			_move(v)
@@ -156,10 +189,7 @@ func _physics_process(delta: float) -> void:
 				_face(p.global_position, delta, 6.0)
 				weapon.rotation.x = lerpf(0.0, 1.7, 1.0 - pow(1.0 - k, 3.0))
 			else:
-				weapon.rotation = Vector3(0, 0, lerpf(0.0, -1.5, k))
-				body.rotation.y = lerpf(0.0, 0.8, k)
-				ring_mat.albedo_color.a = 0.25 + 0.5 * k
-				ring.scale = Vector3.ONE * lerpf(0.6, 1.0, k)
+				_charge(k, delta)
 			if not _flared and t >= dur - FLARE_LEAD:
 				_flared = true
 				flash_cue(weapon.global_position + Vector3(0, 0.45, 0), kind)
@@ -194,7 +224,11 @@ func _start_wind() -> void:
 	t = 0.0
 	_flared = false
 	kind = "yellow" if randf() < yellow_chance else "red"
-	Sfx.play("warn" if kind == "red" else "warn_spike", 1.0, -9.0)
+	if kind == "red":
+		Sfx.play("warn", 1.0, -9.0)
+	else:
+		Sfx.play("warn_spike", 0.8, -4.0)
+		Sfx.play("charge")
 
 
 func _strike() -> void:
@@ -211,7 +245,7 @@ func _strike() -> void:
 	if kind == "red":
 		create_tween().tween_property(weapon, "rotation:x", -1.6, 0.07)
 		Fx3D.slash_arc(global_position + Vector3(0, 0.7, 0), rotation.y, Color(1.0, 0.4, 0.4), 2.4, false)
-		if d < 2.7 and (d < 0.6 or _fwd().dot(to / d) > 0.2):
+		if d < 3.0 and (d < 0.6 or _fwd().dot(to / d) > 0.1):
 			if p.try_parry(global_position + Vector3(0, 0.8, 0)):
 				_parried()
 				return
@@ -221,9 +255,13 @@ func _strike() -> void:
 		var tw := create_tween()
 		tw.tween_property(body, "rotation:y", body.rotation.y - TAU, 0.25)
 		ring_mat.albedo_color.a = 0.0
+		_charge_off()
 		Fx3D.ring(global_position + Vector3(0, 0.15, 0), Color(1.0, 0.85, 0.3), SPIN_R, true)
-		Sfx.play("smash", 1.1)
-		G.add_shake(0.2)
+		Sfx.play("smash", 0.8)
+		Sfx.play("hit", 0.7)
+		Fx3D.burst(global_position + Vector3(0, 0.6, 0), Color(1.0, 0.86, 0.3), 50, 9.0, 0.08, 0.6)
+		G.add_shake(0.5)
+		G.fov_kick(0.4)
 		if d < SPIN_R + 0.3:
 			if p.parry_on:
 				G.dodge_only_warn(p.chest())
@@ -232,6 +270,39 @@ func _strike() -> void:
 
 func _parried() -> void:
 	weapon.rotation = Vector3(-0.6, 0, 0.8)
-	knock = -_fwd() * 5.0
+	# 반동: 공격을 튕겨낸 충격으로 크게 뒤로 밀려남
+	var away := global_position - GameMain.I.player.global_position
+	away.y = 0.0
+	knock = (away.normalized() if away.length() > 0.01 else -_fwd()) * PARRY_KNOCK
 	interrupt(1.5)
 	stun_lbl.visible = true
+
+
+## 노란 강공격 준비: 몸을 웅크리며 부풀고, 주변의 빛이 빨려 들어오며, 바닥 원판이 범위까지 차오릅니다.
+func _charge(k: float, delta: float) -> void:
+	var e := 1.0 - pow(1.0 - k, 2.0)
+	weapon.rotation = Vector3(0, 0, lerpf(0.0, -1.7, e))
+	body.rotation.y = lerpf(0.0, 1.1, e)
+	var shake := sin(t * (30.0 + 40.0 * k)) * 0.05 * k
+	body.scale = Vector3(1.0 + 0.18 * e + shake, 1.0 - 0.16 * e, 1.0 + 0.18 * e - shake)
+	body.position.y = 0.0
+	ring_mat.albedo_color.a = 0.3 + 0.55 * k
+	ring.scale = Vector3.ONE * lerpf(0.75, 1.0, e)
+	disc.visible = true
+	disc_mat.albedo_color.a = 0.08 + 0.2 * k
+	disc.scale = Vector3(maxf(e, 0.02), 1.0, maxf(e, 0.02))
+	aura.visible = true
+	aura_mat.albedo_color.a = 0.06 + 0.32 * k
+	aura.scale = Vector3.ONE * (0.8 + 0.5 * e + sin(t * 22.0) * 0.06 * k)
+	_spark_t -= delta
+	if _spark_t <= 0.0:
+		_spark_t = lerpf(0.09, 0.03, k)
+		Fx3D.converge(global_position + Vector3(0, 0.7, 0), Color(1.0, 0.86, 0.3), 2.4 - k * 0.6)
+
+
+func _charge_off() -> void:
+	if aura == null:
+		return
+	aura.visible = false
+	disc.visible = false
+	body.scale = Vector3.ONE

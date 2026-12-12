@@ -12,6 +12,7 @@ var _flags := {}
 var _max_atk := 0
 var _max_tok := 0
 var _max_atk_all := 0
+var _min_ts := 1.0
 
 
 func _ready() -> void:
@@ -21,7 +22,7 @@ func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(out)
 	for f in DirAccess.get_files_at(out):
 		DirAccess.remove_absolute(out + f)
-	G.parried.connect(func(): _once("05_parry"))
+	G.parried.connect(_on_parried)
 	_run()
 
 
@@ -60,7 +61,7 @@ func _run() -> void:
 	await wait(1.4)
 	await shot("02_floor1")
 	bot = true
-	await until(func(): return G.state != "play", 60.0)
+	await until(func(): return G.state != "play", 100.0)
 	await wait(0.9)
 	await shot("06_cleared_" + G.state)
 	print("FLOOR1 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped)
@@ -70,7 +71,7 @@ func _run() -> void:
 		e.set("yellow_chance", 0.7)
 	await wait(1.2)
 	await shot("07_floor2")
-	await until(func(): return G.state == "cleared" and G.chest_opened, 70.0)
+	await until(func(): return G.state == "cleared" and G.chest_opened, 110.0)
 	await wait(1.0)
 	print("FLOOR2 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped, " slots=", G.slots_open)
 
@@ -95,7 +96,7 @@ func _run() -> void:
 	G.hud.close_inventory()
 	bot = true
 
-	await until(func(): return G.floor_n >= 4 or G.state == "dead", 120.0)
+	await until(func(): return G.floor_n >= 4 or G.state == "dead", 180.0)
 	print("RUN floor=", G.floor_n, " state=", G.state, " hp=", G.player.hp, " ", G.stats, " equipped=", G.equipped)
 	if G.state != "dead":
 		# 포위 확인: 플레이어가 가만히 서 있으면(무적) 적들이 사방을 에워싸고, 토큰 2개만큼만 들어와 공격
@@ -136,7 +137,7 @@ func _run() -> void:
 	var rx := G.player.vis.rotation.x
 	print("RESTART state=", G.state, " floor=", G.floor_n, " vis_rot_x=%.3f" % rx, " upright=", absf(rx) < 0.01)
 	await shot("12_restart")
-	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ")")
+	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ") min_time_scale=%.2f" % _min_ts)
 	print("TEST DONE")
 	get_tree().quit()
 
@@ -178,6 +179,7 @@ func _measure() -> void:
 	_max_atk = maxi(_max_atk, atk)
 	_max_atk_all = maxi(_max_atk_all, atk)
 	_max_tok = maxi(_max_tok, G.token_holders.size())
+	_min_ts = minf(_min_ts, Engine.time_scale)
 
 
 func _physics_process(_d: float) -> void:
@@ -242,3 +244,12 @@ func _physics_process(_d: float) -> void:
 		if _flags.has("emp_pending") and not p.empowered:
 			_flags.erase("emp_pending")
 			_once("05b_empowered_hit")
+
+
+func _on_parried() -> void:
+	if _flags.has("05_parry"):
+		return
+	_once("05_parry")
+	await wait(0.55)
+	print("SLOWMO time_scale=%.2f" % Engine.time_scale)
+	shot("05c_slowmo")

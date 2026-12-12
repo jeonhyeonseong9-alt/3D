@@ -25,6 +25,8 @@ var banner_main: Label
 var banner_sub: Label
 var hurt_rect: ColorRect
 var edge_rect: TextureRect
+var slow_rect: TextureRect
+var parry_rect: ColorRect
 var _edge_tw: Tween
 var fade_rect: ColorRect
 var title_layer: Control
@@ -113,6 +115,25 @@ func _ready() -> void:
 	edge_rect.texture = gt
 	edge_rect.modulate = Color(1, 1, 1, 0)
 	root.add_child(edge_rect)
+	slow_rect = TextureRect.new()
+	slow_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	slow_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	slow_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var st := GradientTexture2D.new()
+	st.fill = GradientTexture2D.FILL_RADIAL
+	st.fill_from = Vector2(0.5, 0.5)
+	st.fill_to = Vector2(1.0, 0.5)
+	var sg := Gradient.new()
+	sg.offsets = PackedFloat32Array([0.0, 0.5, 0.85, 1.0])
+	sg.colors = PackedColorArray([Color(0, 0, 0, 0), Color(0.05, 0.03, 0.0, 0.0), Color(0.18, 0.1, 0.0, 0.55), Color(0.02, 0.01, 0.0, 0.9)])
+	st.gradient = sg
+	slow_rect.texture = st
+	slow_rect.modulate.a = 0.0
+	root.add_child(slow_rect)
+	parry_rect = ColorRect.new()
+	parry_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	parry_rect.color = Color(1.0, 0.97, 0.88, 0.0)
+	root.add_child(parry_rect)
 	hud_root = Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(hud_root)
@@ -492,3 +513,17 @@ func threat_cue(world_pos: Vector3, color: Color) -> void:
 	tw.tween_interval(0.35)
 	tw.tween_property(mark, "modulate:a", 0.0, 0.25)
 	tw.tween_callback(mark.queue_free)
+
+
+## 패링 성공: 화면 전체가 하얗게 번쩍.
+func flash_parry() -> void:
+	parry_rect.color.a = 0.55
+	var tw := create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(parry_rect, "color:a", 0.0, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+
+
+## 슬로우 중에는 화면 가장자리가 어두워지고 금빛이 살짝 돕니다(k = 0~1).
+func set_slow(k: float) -> void:
+	if slow_rect:
+		slow_rect.modulate.a = clampf(k, 0.0, 1.0) * 0.85
