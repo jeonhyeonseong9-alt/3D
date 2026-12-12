@@ -20,6 +20,7 @@ const PARRY_STARTUP := 0.12
 const PARRY_STARTUP_BH := 0.03
 const PARRY_ACTIVE := 0.45   # 패링 판정 시간(넉넉하게)
 const PARRY_RECOVER := 0.35
+const PARRY_BUFFER := 0.35   # 패링 선입력: 이 시간 안에 미리 누른 우클릭은 가능해지는 순간 나감
 const DODGE_SPEED := 13.5
 const DODGE_TIME := 0.3
 const ACCEL := 34.0          # 낮을수록 출발·정지가 묵직함
@@ -52,6 +53,7 @@ var parry_on := false
 var parry_t := 9.0
 var parry_hit := false
 var parry_cd := 0.0
+var parry_buffer := 0.0
 var dodge_t := 0.0
 var dodge_dir := Vector3.ZERO
 var invuln := 0.0
@@ -266,6 +268,7 @@ func reset_state(full: bool) -> void:
 	_cancel_attack()
 	parry_on = false
 	parry_cd = 0.0
+	parry_buffer = 0.0
 	dodge_t = 0.0
 	invuln = 0.0
 	velocity = Vector3.ZERO
@@ -329,6 +332,10 @@ func _physics_process(delta: float) -> void:
 	elif hp > 0:
 		vis.rotation.x = lerpf(vis.rotation.x, 0.0, 1.0 - exp(-12.0 * delta))
 		vis.rotation.z = lerpf(vis.rotation.z, 0.0, 1.0 - exp(-12.0 * delta))
+	if parry_buffer > 0.0:
+		parry_buffer -= delta
+		if input_enabled and stagger_t <= 0.0 and not parry_on and parry_cd <= 0.0 and dodge_t <= 0.0:
+			press_parry()
 	if atk_buffer > 0.0:
 		atk_buffer -= delta
 		if input_enabled and stagger_t <= 0.0 and not parry_on and (atk_t < 0.0 or atk_t >= ATK_CHAIN) and dodge_t <= DODGE_TIME * 0.5:
@@ -524,8 +531,13 @@ func _do_hit(big: bool) -> void:
 
 
 func press_parry() -> void:
-	if parry_on or parry_cd > 0.0 or dodge_t > 0.0:
+	# 선입력: 지금 패링할 수 없으면(판정·후딜레이·구르기·비틀거림 중) 잠깐 기억했다가 가능해지는 순간 자동으로 나감
+	if parry_on and parry_hit:
+		pass   # 패링 성공 직후에는 바로 다시 패링 가능(연속 공격 대응)
+	elif parry_on or parry_cd > 0.0 or dodge_t > 0.0 or stagger_t > 0.0:
+		parry_buffer = PARRY_BUFFER
 		return
+	parry_buffer = 0.0
 	parry_on = true
 	parry_hit = false
 	parry_t = 0.0
@@ -533,6 +545,16 @@ func press_parry() -> void:
 	_face(GameMain.I.nearest_threat(chest(), 8.0))
 	_pose(PARRY_SWING, PARRY_SWORD, maxf(parry_startup(), 0.04))
 	Sfx.play("swoosh", randf_range(0.9, 1.15), -4.0)
+
+
+## 패링 준비 정도(0~1, 화면 표시용). 1 = 바로 패링 가능.
+func parry_ready_k() -> float:
+	var total := parry_startup() + PARRY_ACTIVE + PARRY_RECOVER
+	if parry_on:
+		return 1.0 if parry_hit else clampf(parry_t / total, 0.0, 1.0)
+	if parry_cd > 0.0:
+		return clampf(1.0 - parry_cd / total, 0.0, 1.0)
+	return 1.0
 
 
 ## 빨간 공격이 닿을 때 호출. 패링 판정 중이면 true.

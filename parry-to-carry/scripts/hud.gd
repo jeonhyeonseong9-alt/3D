@@ -15,6 +15,8 @@ var root: Control
 var hud_root: Control
 var hearts: Array[TextureRect] = []
 var stam_fills: Array[Panel] = []
+var parry_fill: Panel
+var parry_lbl: Label
 var hg_lbl: Label
 var floor_lbl: Label
 var left_lbl: Label
@@ -158,9 +160,12 @@ func _ready() -> void:
 	var sp := PanelContainer.new()
 	sp.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.75), 12, 2, Color("6a5f82"), 0, 8))
 	tl.add_child(sp)
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	sp.add_child(rows)
 	var sr := HBoxContainer.new()
 	sr.add_theme_constant_override("separation", 8)
-	sp.add_child(sr)
+	rows.add_child(sr)
 	sr.add_child(lbl("회피", F_BOLD, 16, Color.WHITE))
 	for i in 2:
 		var bg := Panel.new()
@@ -174,6 +179,24 @@ func _ready() -> void:
 		f.add_theme_stylebox_override("panel", sb(Color("7be0ff"), 5))
 		bg.add_child(f)
 		stam_fills.append(f)
+	# 패링 쿨타임(회피 아래): 막대가 차면 패링 가능. 판정 중·선입력 상태도 글자로 표시
+	var pr := HBoxContainer.new()
+	pr.add_theme_constant_override("separation", 8)
+	rows.add_child(pr)
+	pr.add_child(lbl("패링", F_BOLD, 16, Color.WHITE))
+	var pbg := Panel.new()
+	pbg.custom_minimum_size = Vector2(112, 16)
+	pbg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	pbg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 8, 2, Color("8a7fa0")))
+	pr.add_child(pbg)
+	parry_fill = Panel.new()
+	parry_fill.position = Vector2(3, 3)
+	parry_fill.size = Vector2(106, 10)
+	parry_fill.add_theme_stylebox_override("panel", sb(Player.EMP_COL, 5))
+	pbg.add_child(parry_fill)
+	parry_lbl = lbl("준비", F_BOLD, 14, Player.EMP_COL)
+	parry_lbl.custom_minimum_size.x = 52
+	pr.add_child(parry_lbl)
 	hg_lbl = lbl("", F_BOLD, 17, Relics.color_of("hourglass"), 6)
 	tl.add_child(hg_lbl)
 
@@ -349,6 +372,7 @@ func update_live(G: GameMain) -> void:
 		stam_fills[i].size.x = 46.0 * f
 		var st := stam_fills[i].get_theme_stylebox("panel") as StyleBoxFlat
 		st.bg_color = Color("7be0ff") if f >= 1.0 else Color("4a7a90")
+	_update_parry(p)
 	hg_lbl.text = ("모래시계  %d / 5" % G.parry_count) if G.has_relic("hourglass") else ""
 	floor_lbl.text = "지하 %d층" % G.floor_n
 	var left := 0
@@ -566,3 +590,21 @@ func flash_parry() -> void:
 func set_slow(k: float) -> void:
 	if slow_rect:
 		slow_rect.modulate.a = clampf(k, 0.0, 1.0) * 0.85
+
+
+func _update_parry(p: Player) -> void:
+	var k := p.parry_ready_k()
+	parry_fill.size.x = 106.0 * k
+	var st := parry_fill.get_theme_stylebox("panel") as StyleBoxFlat
+	if p.parry_on and not p.parry_hit:
+		st.bg_color = Color("ff6b6b")
+		parry_lbl.text = "판정 중"
+		parry_lbl.add_theme_color_override("font_color", Color("ff9a9a"))
+	elif k < 1.0:
+		st.bg_color = Color("8a6a2a")
+		parry_lbl.text = "예약됨" if p.parry_buffer > 0.0 else "대기"
+		parry_lbl.add_theme_color_override("font_color", Color("ffe08a") if p.parry_buffer > 0.0 else Color("9a90ad"))
+	else:
+		st.bg_color = Player.EMP_COL
+		parry_lbl.text = "준비"
+		parry_lbl.add_theme_color_override("font_color", Player.EMP_COL)

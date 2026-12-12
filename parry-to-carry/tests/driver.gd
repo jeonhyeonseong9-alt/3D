@@ -68,6 +68,7 @@ func _run() -> void:
 	await shot("06_cleared_" + G.state)
 	print("FLOOR1 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped)
 	await _test_dodge_attack()
+	await _test_parry_buffer()
 	await until(func(): return G.floor_n >= 2 and G.state == "play", 25.0)
 	# 노란 빛(회피 전용) 공격도 확인하려고 2층은 확률을 높입니다
 	for e in G.enemies:
@@ -207,7 +208,7 @@ func _physics_process(_d: float) -> void:
 		if G.chest and not G.chest_opened:
 			_go(p, G.chest.global_position)
 		else:
-			_go(p, G.gate_pos + Vector3(0, 0, -1.0), 0.0)
+			_go(p, G.gate_pos, 0.0)
 		return
 	if G.state != "play":
 		return
@@ -340,3 +341,30 @@ func _map_shot() -> void:
 	G.spring.collision_mask = 1
 	G.cam_pitch = pitch
 	G.cam_rig.position = pos
+
+
+## 패링 선입력: 후딜레이 중에 미리 누른 우클릭이 풀리는 순간 나가는지 + 성공 직후 바로 재패링
+func _test_parry_buffer() -> void:
+	bot = false
+	var p := G.player
+	p.bot_move = Vector2.ZERO
+	await wait(0.4)
+	p.press_parry()
+	await until(func(): return not p.parry_on, 1.5)
+	await wait(0.1)
+	p.press_parry()   # 아직 후딜레이(0.35초) 중 → 예약
+	var queued := p.parry_buffer > 0.0 and not p.parry_on
+	await wait(0.05)
+	await shot("06c_parry_queued")
+	await until(func(): return p.parry_on, 0.6)
+	print("PARRY_BUFFER queued=", queued, " fired=", p.parry_on, " ready_k=%.2f" % p.parry_ready_k())
+	await until(func(): return not p.parry_on and p.parry_cd <= 0.0, 1.5)
+	# 성공 직후 재패링
+	p.press_parry()
+	await wait(p.parry_startup() + 0.05)
+	var ok := p.try_parry(p.global_position + Vector3(0, 0.8, -2.0))
+	await wait(0.05)
+	p.press_parry()
+	print("PARRY_CHAIN success=", ok, " restarted=", p.parry_on and not p.parry_hit, " t=%.2f" % p.parry_t)
+	await wait(1.2)
+	bot = true

@@ -184,6 +184,17 @@ func has_los(a: Vector3, b: Vector3) -> bool:
 	return true
 
 
+
+## 몸 폭(r)까지 고려한 시야: 가운데 선과 양옆 평행선이 모두 막히지 않아야 직선으로 갈 수 있음(모서리 걸림 방지)
+func has_clear_path(a: Vector3, b: Vector3, r: float = 0.45) -> bool:
+	if not has_los(a, b):
+		return false
+	var d := Vector3(b.x - a.x, 0, b.z - a.z)
+	if d.length() < 0.01:
+		return true
+	var side := Vector3(-d.z, 0, d.x).normalized() * r
+	return has_los(a + side, b + side) and has_los(a - side, b - side)
+
 func _bfs(start: Vector2i) -> PackedInt32Array:
 	var f := PackedInt32Array()
 	f.resize(gw * gh)
@@ -218,10 +229,16 @@ func steer(from: Vector3, to: Vector3) -> Vector3:
 	var direct := Vector3(to.x - from.x, 0, to.z - from.z)
 	if direct.length() < 0.01:
 		return Vector3.ZERO
-	if has_los(from, to):
+	if has_clear_path(from, to):
 		return direct.normalized()
 	var tc := cell_of(to)
 	var c := cell_of(from)
+	if not is_floor_cell(tc.x, tc.y):
+		# 목표가 벽 안이면 바로 옆 바닥 칸을 목표로
+		for d in [Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:
+			if is_floor_cell(tc.x + d.x, tc.y + d.y):
+				tc += d
+				break
 	if not is_floor_cell(c.x, c.y) or not is_floor_cell(tc.x, tc.y):
 		return direct.normalized()
 	var f := _field(tc)
