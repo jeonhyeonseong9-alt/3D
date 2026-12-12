@@ -1,47 +1,52 @@
 class_name GameMain
 extends Node3D
-## Parry To Carry — 게임 흐름, 스테이지 생성, 카메라, 패링 연출.
+## Parry To Carry — 던전 로그라이크.
 ##
-## 흐름: 타이틀 → 유물 고르기 → 스테이지(유물 흡수 → 골인까지 운반) → 클리어 시 영구 장착 → 다음 스테이지
-## 유물 안정도가 0이 되면 유물이 깨지고 같은 스테이지를 다시 합니다(이미 장착한 유물은 유지).
+## 한 번의 도전(런): 지하 1층부터 방을 하나씩 정리하며 내려갑니다.
+## 방의 적을 모두 쓰러뜨리면 문이 열리고 상자가 나옵니다(유물 또는 회복).
+## 유물은 인벤토리에 보관하고 검의 장착 칸에 끼워야 효과가 납니다. 칸은 1층 1개, 3층 2개, 5층 3개.
+## 체력이 0이 되면 런이 끝나고, 처음부터(유물 없이) 다시 시작합니다.
 
 static var I: GameMain
 
-signal parried(perfect: bool)
+signal parried
 
-const RELIC_Z := -3.5
+const SLOT_FLOORS := [1, 3, 5]
+const WALL_H := 3.6
 
-var state := "title"
-var stage := 1
+var state := "title"   # title, play, cleared, transition, dead
+var floor_n := 1
 var owned: Array[String] = []
-var carry_id := ""
-var carrying := false
-var integrity := 3
-var max_integrity := 3
-var shot_speed_mult := 1.0
-var combo := 0
-var best_combo := 0
-var stats := {"parry": 0, "perfect": 0, "hurt": 0, "kills": 0, "fails": 0}
+var equipped: Array[String] = ["", "", ""]
+var slots_open := 1
+var parry_count := 0
+var stats := {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
+var test_mode := false
 
 var world: Node3D
 var fx_root: Node3D
 var player: Player
 var cam_rig: Node3D
-var cam_arm: Node3D
+var spring: SpringArm3D
 var cam: Camera3D
 var cam_yaw := 0.0
-var cam_pitch := -0.32
+var cam_pitch := -0.62
 var shake := 0.0
-var track_len := 52.0
-var goal_z := -52.0
-var relic_node: Node3D
-var relic_beam: MeshInstance3D
-var enemies: Array[Enemy] = []
 var hud: Hud
-var choice_opts: Array = []
+var enemies: Array[Enemy] = []
+var torches: Array[OmniLight3D] = []
+var pillars: Array[Vector3] = []   # x, z, 반지름
+var room_w := 18.0
+var room_d := 22.0
+var gate_bars: Node3D
+var gate_col: CollisionShape3D
+var portal_light: OmniLight3D
+var chest: Node3D
+var chest_lid: Node3D
+var chest_opened := false
 var _hs_id := 0
 var _t := 0.0
-var test_mode := false
+var _intro := 0.0
 
 
 func _ready() -> void:
@@ -55,8 +60,7 @@ func _ready() -> void:
 	_setup_camera()
 	hud = Hud.new()
 	add_child(hud)
-	apply_relics()
-	build_stage()
+	build_room()
 	show_title()
 	if OS.get_cmdline_user_args().has("--test"):
 		test_mode = true
@@ -83,59 +87,60 @@ func _setup_input() -> void:
 	_bind("move_back", [KEY_S, KEY_DOWN])
 	_bind("move_left", [KEY_A, KEY_LEFT])
 	_bind("move_right", [KEY_D, KEY_RIGHT])
-	_bind("parry", [KEY_SPACE, KEY_J], MOUSE_BUTTON_LEFT)
-	_bind("dash", [KEY_SHIFT, KEY_K], MOUSE_BUTTON_RIGHT)
+	_bind("attack", [KEY_J], MOUSE_BUTTON_LEFT)
+	_bind("parry", [KEY_K], MOUSE_BUTTON_RIGHT)
+	_bind("dodge", [KEY_SPACE, KEY_SHIFT])
 	_bind("cam_left", [KEY_Q])
 	_bind("cam_right", [KEY_E])
+	_bind("inventory", [KEY_I, KEY_TAB])
 	_bind("start", [KEY_ENTER, KEY_KP_ENTER])
-	_bind("pick1", [KEY_1, KEY_KP_1])
-	_bind("pick2", [KEY_2, KEY_KP_2])
-	_bind("pick3", [KEY_3, KEY_KP_3])
 
 
 func _setup_env() -> void:
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	var sky := Sky.new()
-	var sm := ProceduralSkyMaterial.new()
-	sm.sky_top_color = Color("5fb0ff")
-	sm.sky_horizon_color = Color("d4ecff")
-	sm.ground_horizon_color = Color("d4ecff")
-	sm.ground_bottom_color = Color("9bdc74")
-	sm.sun_angle_max = 20.0
-	sky.sky_material = sm
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.75
-	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("0c0912")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("6a5c9e")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.15
 	env.glow_enabled = true
-	env.glow_intensity = 0.4
-	env.glow_hdr_threshold = 1.25
+	env.glow_intensity = 0.8
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.95
 	env.fog_enabled = true
-	env.fog_light_color = Color("d4ecff")
-	env.fog_density = 0.006
-	env.fog_sky_affect = 0.0
+	env.fog_light_color = Color("1c1530")
+	env.fog_density = 0.025
+	env.ssao_enabled = true
+	env.ssao_radius = 1.2
+	env.ssao_intensity = 1.5
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-52), deg_to_rad(-32), 0)
-	sun.light_energy = 0.95
-	sun.light_color = Color("fff4e0")
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 70.0
-	add_child(sun)
+	var moon := DirectionalLight3D.new()
+	moon.rotation = Vector3(deg_to_rad(-62), deg_to_rad(-28), 0)
+	moon.light_energy = 0.35
+	moon.light_color = Color("a9b4ff")
+	moon.shadow_enabled = true
+	moon.directional_shadow_max_distance = 40.0
+	add_child(moon)
 
 
 func _setup_camera() -> void:
 	cam_rig = Node3D.new()
 	add_child(cam_rig)
-	cam_arm = Node3D.new()
-	cam_rig.add_child(cam_arm)
+	spring = SpringArm3D.new()
+	spring.spring_length = 6.8
+	spring.collision_mask = 1
+	var sh := SphereShape3D.new()
+	sh.radius = 0.3
+	spring.shape = sh
+	spring.add_excluded_object(player.get_rid())
+	cam_rig.add_child(spring)
 	cam = Camera3D.new()
-	cam.position = Vector3(0, 0, 7.0)
-	cam.fov = 60.0
-	cam_arm.add_child(cam)
+	cam.fov = 62.0
+	spring.add_child(cam)
 	cam.current = true
 
 
@@ -147,73 +152,112 @@ func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := e as InputEventMouseMotion
 		cam_yaw -= mm.relative.x * 0.0035
-		cam_pitch = clampf(cam_pitch - mm.relative.y * 0.003, -1.0, 0.12)
-	elif e is InputEventMouseButton and e.pressed and state == "play" and not test_mode:
+		cam_pitch = clampf(cam_pitch - mm.relative.y * 0.003, -1.25, -0.15)
+	elif e is InputEventMouseButton and e.pressed and (state == "play" or state == "cleared") and not test_mode:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif e.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif state == "title" and e.is_action_pressed("start"):
-		title_start()
-	elif state == "choose":
-		for i in 3:
-			if e.is_action_pressed("pick%d" % (i + 1)):
-				pick_choice(i)
+	elif e.is_action_pressed("start"):
+		if state == "title":
+			start_run()
+		elif state == "dead" and hud.over_layer:
+			start_run()
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	if state == "title" or state == "choose":
-		cam_yaw += 0.12 * delta
+	if state == "title":
+		cam_yaw = sin(_t * 0.25) * 0.35
 	cam_yaw += Input.get_axis("cam_right", "cam_left") * 2.4 * delta
-	cam_rig.position = cam_rig.position.lerp(player.global_position + Vector3(0, 1.2, 0), 1.0 - exp(-9.0 * delta))
-	cam_rig.rotation.y = cam_yaw
-	cam_arm.rotation.x = cam_pitch
-	shake = maxf(shake - delta * 2.2, 0.0)
+	cam_rig.position = cam_rig.position.lerp(player.global_position + Vector3(0, 1.1, 0), 1.0 - exp(-10.0 * delta))
+	cam_rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
+	shake = maxf(shake - delta * 2.4, 0.0)
 	var s := shake * shake
-	cam.h_offset = randf_range(-1.0, 1.0) * s * 0.35
-	cam.v_offset = randf_range(-1.0, 1.0) * s * 0.35
-	if relic_node:
-		relic_node.rotation.y += delta * 1.5
-		relic_node.position.y = 1.45 + sin(_t * 2.5) * 0.12
+	cam.h_offset = randf_range(-1.0, 1.0) * s * 0.3
+	cam.v_offset = randf_range(-1.0, 1.0) * s * 0.3
+	for i in torches.size():
+		var l := torches[i]
+		l.light_energy = 1.7 + sin(_t * 9.0 + i * 1.7) * 0.15 + sin(_t * 23.0 + i) * 0.1
+	if state == "play" or state == "cleared":
+		hud.update_live(self)
+
+
+func _physics_process(delta: float) -> void:
 	if state == "play":
-		var f := (2.0 - player.global_position.z) / (2.0 - goal_z)
-		hud.set_progress(f, Relics.color_of(carry_id) if carrying else Color("62709a"))
+		if _intro > 0.0:
+			_intro -= delta
+			if _intro <= 0.0:
+				for e in enemies:
+					e.active = true
+		_separate_enemies()
+	elif state == "cleared":
+		var pp := player.global_position
+		if chest and not chest_opened and Vector2(pp.x - chest.global_position.x, pp.z - chest.global_position.z).length() < 1.7:
+			open_chest()
+		if pp.z < -room_d * 0.5 + 0.9 and absf(pp.x) < 1.6:
+			next_floor()
 
 
-func _physics_process(_delta: float) -> void:
-	if state != "play":
+func _separate_enemies() -> void:
+	for i in enemies.size():
+		var a := enemies[i]
+		if not is_instance_valid(a) or a.dead:
+			continue
+		for j in range(i + 1, enemies.size()):
+			var b := enemies[j]
+			if not is_instance_valid(b) or b.dead:
+				continue
+			var d := b.global_position - a.global_position
+			d.y = 0.0
+			var min_d := a.radius + b.radius + 0.1
+			if d.length() < min_d and d.length() > 0.001:
+				var push := d.normalized() * (min_d - d.length()) * 0.5
+				a.global_position -= push
+				b.global_position += push
+
+
+# ───────────────────────── 유물 / 인벤토리
+
+func has_relic(id: String) -> bool:
+	return equipped.has(id)
+
+
+func unequipped() -> Array[String]:
+	var out: Array[String] = []
+	for id in owned:
+		if not equipped.has(id):
+			out.append(id)
+	return out
+
+
+func first_free_slot() -> int:
+	for i in slots_open:
+		if equipped[i] == "":
+			return i
+	return -1
+
+
+func equip(id: String, slot: int) -> void:
+	if slot >= slots_open or not owned.has(id):
 		return
-	var pp := player.global_position
-	if not carrying and relic_node and Vector2(pp.x, pp.z - RELIC_Z).length() < 1.4:
-		absorb()
-	if carrying and pp.z < goal_z + 1.5:
-		stage_clear()
-	elif not carrying and pp.z < goal_z + 1.5:
-		player.global_position.z = goal_z + 2.0
-		hud.banner("유물이 없어요!", "출발 지점의 유물을 먼저 흡수하세요", Color("ff9ad1"), 1.0)
-	if pp.y < -6.0:
-		player.global_position = Vector3(0, 1.0, pp.z)
+	var cur := equipped.find(id)
+	if cur >= 0:
+		equipped[cur] = ""
+	equipped[slot] = id
+	_relics_changed()
 
 
-# ───────────────────────── 유물 / 능력치
-
-func cnt(id: String) -> int:
-	return owned.count(id)
-
-
-func apply_relics() -> void:
-	player.parry_window = 0.2 * (1.0 + 0.35 * cnt("jelly"))
-	player.parry_radius = 1.9 * (1.0 + 0.25 * cnt("lid"))
-	player.pan.scale = Vector3.ONE * (1.0 + 0.22 * cnt("lid"))
-	player.speed_mult = 1.0 + 0.18 * cnt("shoes")
-	player.dash_cd_max = 0.9 * pow(0.65, cnt("shoes"))
-	max_integrity = 3 + cnt("heart")
-	shot_speed_mult = pow(0.88, cnt("hourglass"))
+func unequip(slot: int) -> void:
+	equipped[slot] = ""
+	_relics_changed()
 
 
-func roll_choices() -> Array:
-	return Relics.pick3(owned)
+func _relics_changed() -> void:
+	player.set_gems(equipped)
+	if not has_relic("hourglass"):
+		parry_count = 0
+	hud.set_relics(equipped, slots_open)
 
 
 # ───────────────────────── 흐름
@@ -222,187 +266,170 @@ func show_title() -> void:
 	state = "title"
 	player.input_enabled = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	hud.show_title(title_start)
+	hud.show_title(start_run)
 
 
-func title_start() -> void:
-	if state != "title":
+func start_run() -> void:
+	if state != "title" and state != "dead":
 		return
 	Sfx.play("click")
 	hud.hide_title()
-	choose()
+	hud.hide_over()
+	floor_n = 1
+	owned.clear()
+	equipped = ["", "", ""]
+	parry_count = 0
+	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
+	player.reset_state(true)
+	_enter_floor()
 
 
-func choose() -> void:
+func _enter_floor() -> void:
 	_reset_time()
-	state = "choose"
-	player.input_enabled = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	choice_opts = roll_choices()
-	hud.show_choice(stage, choice_opts, owned, pick_choice)
-
-
-func pick_choice(i: int) -> void:
-	if state != "choose" or i >= choice_opts.size():
-		return
-	Sfx.play("click")
-	hud.hide_choice()
-	start_play(choice_opts[i])
-
-
-func start_play(id: String) -> void:
-	_reset_time()
-	carry_id = id
-	build_stage()
+	slots_open = 1
+	for i in 3:
+		if floor_n >= SLOT_FLOORS[i]:
+			slots_open = i + 1
+	build_room()
+	_spawn_enemies()
+	player.set_gems(equipped)
+	hud.set_relics(equipped, slots_open)
 	state = "play"
+	_intro = 1.0
 	player.input_enabled = true
-	hud.set_stage(stage)
-	hud.set_relics(owned)
-	hud.set_combo(0)
-	hud.banner("STAGE %d" % stage, "유물을 흡수하고 골인 지점까지 운반하세요!", Color.WHITE)
+	if not test_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var sub := "몬스터를 모두 쓰러뜨리세요"
+	if floor_n > 1 and SLOT_FLOORS.has(floor_n):
+		sub = "검에 유물 장착 칸이 하나 더 열렸어요!  (I 키)"
+	hud.banner("지하 %d층" % floor_n, sub, Color.WHITE)
 
 
-func absorb() -> void:
-	carrying = true
-	var r: Dictionary = Relics.LIST[carry_id]
-	var col: Color = r["color"]
-	var gem := relic_node
-	relic_node = null
-	for c in gem.get_children():
-		if c is Label3D:
-			c.queue_free()
-	var tw := gem.create_tween().set_parallel()
-	tw.tween_property(gem, "global_position", player.pan_world(), 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.tween_property(gem, "scale", Vector3.ONE * 0.3, 0.28)
-	tw.chain().tween_callback(gem.queue_free)
-	if relic_beam:
-		var bm := relic_beam.material_override as StandardMaterial3D
-		relic_beam.create_tween().tween_property(bm, "albedo_color:a", 0.0, 0.5)
-	await get_tree().create_timer(0.28).timeout
-	if state != "play":
-		return
-	player.set_gems(owned, carry_id)
-	Sfx.play("pickup")
-	Fx3D.burst(player.pan_world(), col, 30, 5.0)
-	Fx3D.ring(player.pan_world(), col, 1.8)
-	hud.set_integrity(integrity, max_integrity, col)
-	hud.banner("흡수 완료!", "%s — 골인 지점까지 지켜 주세요" % r["name"], col)
-
-
-func stage_clear() -> void:
+func room_cleared() -> void:
+	state = "cleared"
+	stats["floors"] += 1
 	_reset_time()
-	state = "clear"
-	carrying = false
-	player.input_enabled = false
-	owned.append(carry_id)
-	var r: Dictionary = Relics.LIST[carry_id]
-	apply_relics()
-	player.set_gems(owned, "")
-	Sfx.play("goal")
-	Fx3D.confetti(player.chest() + Vector3(0, 0.5, 0), 120)
-	Fx3D.ring(player.pan_world(), r["color"], 3.0)
+	Sfx.play("door")
 	add_shake(0.3)
-	hud.set_relics(owned)
-	hud.set_progress(1.0, r["color"])
-	hud.banner("운반 성공!", "%s 장착 · %s" % [r["name"], r["desc"]], Color("ffd84a"), 2.4)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	await get_tree().create_timer(3.0).timeout
-	if state != "clear":
-		return
-	stage += 1
-	carry_id = ""
-	choose()
+	var tw := gate_bars.create_tween()
+	tw.tween_property(gate_bars, "position:y", -WALL_H, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	gate_col.disabled = true
+	portal_light.light_energy = 2.5
+	_spawn_chest()
+	if player.hp < Player.MAX_HP:
+		player.hp += 1
+		Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "+1", Color("ff7a9a"), 0.8)
+	hud.banner("방을 정리했어요!", "상자를 열고 북쪽 문으로 내려가세요", Color("ffd84a"))
 
 
-func fail() -> void:
-	_reset_time()
-	state = "fail"
-	carrying = false
-	stats["fails"] += 1
+func next_floor() -> void:
+	state = "transition"
 	player.input_enabled = false
-	var col := Relics.color_of(carry_id)
-	Sfx.play("break")
-	Fx3D.burst(player.pan_world(), col, 40, 8.0, 0.1, 0.9)
-	Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "쨍그랑!", Color("ff6b6b"), 1.2)
-	player.set_gems(owned, "")
-	hud.banner("유물이 깨졌어요!", "같은 유물로 다시 도전합니다", Color("ff6b6b"), 1.6)
-	await get_tree().create_timer(2.4).timeout
-	if state != "fail":
-		return
-	start_play(carry_id)
+	Sfx.play("swoosh", 0.6)
+	await hud.fade(true)
+	floor_n += 1
+	player.reset_state(false)
+	_enter_floor()
+	await hud.fade(false)
+
+
+func player_died() -> void:
+	state = "dead"
+	player.input_enabled = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_hs_id += 1
+	Engine.time_scale = 0.25
+	Sfx.play("break", 0.8)
+	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "털썩...", Color("ff6b6b"), 1.1)
+	var tw := player.vis.create_tween()
+	tw.tween_property(player.vis, "rotation:x", PI / 2, 0.4)
+	await get_tree().create_timer(1.2, true, false, true).timeout
+	Engine.time_scale = 1.0
+	hud.show_over(floor_n, stats, start_run)
 
 
 # ───────────────────────── 전투 이벤트
 
-func on_parry(pos: Vector3, perfect: bool) -> void:
+func on_parry(pos: Vector3) -> void:
 	stats["parry"] += 1
-	combo += 1
-	best_combo = maxi(best_combo, combo)
-	if perfect:
-		stats["perfect"] += 1
-	parried.emit(perfect)
-	Sfx.play("perfect" if perfect else "parry", 1.0 + minf(combo, 10) * 0.025)
-	Fx3D.burst(pos, Color("fff3a0") if perfect else Color.WHITE, 34 if perfect else 22, 8.0 if perfect else 6.0, 0.06)
-	Fx3D.ring(pos, Color("ffd84a") if perfect else Color("bdf0ff"), 2.4 if perfect else 1.6)
-	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "완벽!" if perfect else "팅!", Color("ffd84a") if perfect else Color.WHITE, 1.3 if perfect else 1.0)
-	add_shake(0.45 if perfect else 0.28)
-	hud.set_combo(combo)
-	if perfect and cnt("teacup") > 0 and carrying and integrity < max_integrity:
-		integrity = mini(integrity + cnt("teacup"), max_integrity)
-		hud.set_integrity(integrity, max_integrity, Relics.color_of(carry_id))
-		Fx3D.pop_text(player.chest() + Vector3(0.8, 1.0, 0), "+안정도", Color("ffb43c"), 0.7)
-	if cnt("acorn") > 0:
-		var r := 4.0 + cnt("acorn") - 1.0
-		Fx3D.ring(player.global_position + Vector3(0, 0.1, 0), Color("ffe14a"), r, true)
-		for e in enemies:
-			if is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < r + 2.0:
-				e.stun_for(2.0)
-	hitstop(0.09 if perfect else 0.06, perfect)
+	parried.emit()
+	Sfx.play("parry", randf_range(0.97, 1.05))
+	Fx3D.burst(pos, Color("ffe9a0"), 28, 7.0, 0.06)
+	Fx3D.ring(pos, Color("ff6b6b"), 1.8)
+	Fx3D.pop_text(pos + Vector3(0, 0.5, 0), "패링!", Color("ffcf4a"), 1.0)
+	add_shake(0.35)
+	if has_relic("bell"):
+		var r := 4.2
+		Sfx.play("bell")
+		Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), Relics.color_of("bell"), r, true)
+		Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), Color.WHITE, r * 0.7, true)
+		var targets: Array[Enemy] = enemies.duplicate()
+		for e in targets:
+			if is_instance_valid(e) and not e.dead:
+				var d := e.global_position - player.global_position
+				d.y = 0.0
+				if d.length() < r + e.radius:
+					e.take_damage(1, d, false)
+					if not e.dead:
+						e.knock = d.normalized() * 9.0
+						e.interrupt(0.5)
+	if has_relic("hourglass"):
+		parry_count += 1
+		if parry_count >= 5:
+			parry_count = 0
+			Sfx.play("stun")
+			Fx3D.ring(player.global_position + Vector3(0, 0.2, 0), Relics.color_of("hourglass"), 9.0, true)
+			Fx3D.pop_text(player.chest() + Vector3(0, 1.4, 0), "시간 정지!", Relics.color_of("hourglass"), 1.1)
+			for e in enemies:
+				if is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 9.0:
+					e.stun_for(5.0)
+	hitstop(0.08)
 
 
-func on_player_hurt(_from: Vector3) -> void:
-	stats["hurt"] += 1
-	combo = 0
-	hud.set_combo(0)
-	Sfx.play("hit")
-	add_shake(0.6)
-	hud.flash_hurt()
-	Fx3D.pop_text(player.chest() + Vector3(0, 1.1, 0), "아야!", Color("ff6b6b"))
-	if not carrying:
-		return
-	integrity -= 1
-	var col := Relics.color_of(carry_id)
-	hud.set_integrity(integrity, max_integrity, col)
-	Fx3D.burst(player.pan_world(), col, 12, 4.0, 0.06)
-	if integrity <= 0:
-		fail()
+func on_player_hit_enemy(big: bool) -> void:
+	if big:
+		stats["big_hits"] += 1
+		add_shake(0.4)
+		hitstop(0.07)
 	else:
-		hitstop(0.05, false)
+		add_shake(0.1)
+
+
+func on_player_hurt(dmg: int) -> void:
+	stats["hurt"] += 1
+	Sfx.play("hit")
+	add_shake(0.55)
+	hud.flash_hurt()
+	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "-%d" % dmg, Color("ff6b6b"), 0.9)
+	if player.hp <= 0:
+		player_died()
+	else:
+		hitstop(0.05)
 
 
 func on_enemy_down(_e: Enemy) -> void:
 	stats["kills"] += 1
 	add_shake(0.15)
+	if state != "play":
+		return
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			return
+	room_cleared()
 
 
-func spike_warn(pos: Vector3) -> void:
+func dodge_only_warn(pos: Vector3) -> void:
 	Sfx.play("nope")
-	Fx3D.pop_text(pos + Vector3(0, 0.5, 0), "패링 불가! 대시!", Color("ff6b6b"), 0.75)
+	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링 불가! 회피!", Enemy.YELLOW, 0.7)
 
 
-func hitstop(dur: float, slow: bool) -> void:
+func hitstop(dur: float) -> void:
 	_hs_id += 1
 	var id := _hs_id
-	Engine.time_scale = 0.02
+	Engine.time_scale = 0.03
 	await get_tree().create_timer(dur, true, false, true).timeout
-	if id != _hs_id:
-		return
-	if slow:
-		Engine.time_scale = 0.3
-		await get_tree().create_timer(0.22 + 0.25 * cnt("hourglass"), true, false, true).timeout
-		if id != _hs_id:
-			return
-	Engine.time_scale = 1.0
+	if id == _hs_id:
+		Engine.time_scale = 1.0
 
 
 func _reset_time() -> void:
@@ -414,18 +441,21 @@ func nearest_threat(from: Vector3, maxd: float):
 	var best = null
 	var bd := maxd
 	for c in world.get_children():
-		var s := c as Shot
-		if s and not s.reflected:
-			var d := s.global_position.distance_to(from)
+		var a := c as Arrow
+		if a and not a.deflected:
+			var d := a.global_position.distance_to(from)
 			if d < bd:
 				bd = d
-				best = s.global_position
-		var b := c as Bonker
-		if b and not b.dead and b.state == "wind":
-			var d2 := b.global_position.distance_to(from)
+				best = a.global_position
+	for e in enemies:
+		if not is_instance_valid(e):
+			continue
+		var g := e as Goblin
+		if g and not g.dead and g.state == "wind":
+			var d2 := g.global_position.distance_to(from)
 			if d2 < bd:
 				bd = d2
-				best = b.global_position
+				best = g.global_position
 	return best
 
 
@@ -435,247 +465,358 @@ func nearest_enemy(from: Vector3, maxd: float, exclude: Enemy) -> Enemy:
 	for e in enemies:
 		if not is_instance_valid(e) or e.dead or e == exclude:
 			continue
-		var d := e.aim_point().distance_to(from)
+		var d := e.global_position.distance_to(from)
 		if d < bd:
 			bd = d
 			best = e
 	return best
 
 
-# ───────────────────────── 스테이지 만들기
+func inside_room(p: Vector3) -> bool:
+	return absf(p.x) < room_w * 0.5 and absf(p.z) < room_d * 0.5 and p.y < WALL_H
 
-func build_stage() -> void:
-	if world:
-		world.queue_free()
-	relic_node = null
-	relic_beam = null
-	enemies.clear()
-	for c in fx_root.get_children():
-		c.queue_free()
-	world = Node3D.new()
-	add_child(world)
-	track_len = minf(52.0 + 14.0 * (stage - 1), 130.0)
-	goal_z = -track_len
+
+func hits_pillar(p: Vector3) -> bool:
+	for pl in pillars:
+		if Vector2(p.x - pl.x, p.z - pl.y).length() < pl.z:
+			return true
+	return false
+
+
+# ───────────────────────── 상자
+
+func _spawn_chest() -> void:
+	chest = Node3D.new()
+	chest.position = Vector3(0, 0, -1.0)
+	world.add_child(chest)
+	chest_opened = false
+	Toon.add(chest, Toon.box(Vector3(1.1, 0.6, 0.7)), Color("a8693f"), Vector3(0, 0.3, 0))
+	Toon.add(chest, Toon.box(Vector3(1.14, 0.1, 0.74)), Color("ffcf3a"), Vector3(0, 0.5, 0), false)
+	chest_lid = Node3D.new()
+	chest_lid.position = Vector3(0, 0.6, 0.35)
+	chest.add_child(chest_lid)
+	var lid := Toon.add(chest_lid, Toon.cyl(0.36, 0.36, 1.1, 16), Color("b8794a"), Vector3(0, 0, -0.35))
+	lid.rotation.z = PI / 2
+	lid.scale = Vector3(1.0, 1.0, 0.9)
+	Toon.add(chest, Toon.box(Vector3(0.18, 0.22, 0.06)), Color("ffcf3a"), Vector3(0, 0.55, -0.37), false, 0.6)
+	var l := OmniLight3D.new()
+	l.light_color = Color("ffd27a")
+	l.light_energy = 1.5
+	l.omni_range = 4.0
+	l.position = Vector3(0, 1.2, 0)
+	chest.add_child(l)
+	chest.scale = Vector3.ONE * 0.1
+	chest.create_tween().tween_property(chest, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	Fx3D.burst(chest.global_position + Vector3(0, 0.5, 0), Color("ffe9a0"), 30, 5.0, 0.08)
+
+
+func open_chest() -> void:
+	chest_opened = true
+	chest_lid.create_tween().tween_property(chest_lid, "rotation:x", -1.9, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var top := chest.global_position + Vector3(0, 1.0, 0)
+	var pool: Array[String] = []
+	for id in Relics.ORDER:
+		if not owned.has(id):
+			pool.append(id)
+	if pool.is_empty():
+		player.hp = mini(player.hp + 2, Player.MAX_HP)
+		Sfx.play("heal")
+		Fx3D.burst(top, Color("ff7a9a"), 24, 4.0, 0.08)
+		hud.banner("회복 물약!", "체력을 2 회복했어요", Color("ff7a9a"))
+		return
+	var id: String = pool[randi() % pool.size()]
+	owned.append(id)
+	var col := Relics.color_of(id)
+	Sfx.play("goal")
+	Fx3D.burst(top, col, 40, 6.0, 0.09)
+	Fx3D.confetti(top, 60)
+	var gem := Toon.gem(col, 0.25)
+	world.add_child(gem)
+	gem.global_position = top
+	var tw := gem.create_tween()
+	tw.tween_property(gem, "global_position", top + Vector3(0, 0.8, 0), 0.5).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(gem, "global_position", player.chest(), 0.25).set_ease(Tween.EASE_IN)
+	tw.tween_callback(gem.queue_free)
+	var slot := first_free_slot()
+	var sub := ""
+	if slot >= 0:
+		equip(id, slot)
+		sub = "%s · 검에 자동 장착했어요" % Relics.LIST[id]["desc"]
+	else:
+		_relics_changed()
+		sub = "장착 칸이 꽉 찼어요. I 키로 인벤토리를 열어 바꿔 보세요"
+	hud.banner("유물 획득: %s" % Relics.name_of(id), sub, col, 2.6)
+
+
+# ───────────────────────── 방 만들기
+
+func _stone_tex(w: int, h: int, brick: bool, seed_v: int) -> ImageTexture:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = stage * 7919
-	var z0 := 8.0
-	var z1 := goal_z - 8.0
-	_build_floor(z0, z1)
-	_build_fences(z0, z1)
-	_build_decor(rng, z0, z1)
-	_build_goal()
-	if carry_id != "":
-		_place_relic()
-	_spawn_enemies(rng)
-	carrying = false
-	integrity = max_integrity
-	combo = 0
-	player.reset_state()
-	player.global_position = Vector3(0, 0.05, 2.0)
-	player.set_gems(owned, "")
-	cam_yaw = 0.0
-	cam_pitch = -0.32
-	cam_rig.position = player.global_position + Vector3(0, 1.2, 0)
-	hud.set_integrity(integrity, max_integrity, Relics.color_of(carry_id) if carry_id != "" else Color("62709a"))
-	hud.set_progress(0.0, Color("62709a"))
-
-
-func _checker() -> ImageTexture:
-	var img := Image.create_empty(2, 2, false, Image.FORMAT_RGB8)
-	img.set_pixel(0, 0, Color("fff1d6"))
-	img.set_pixel(1, 1, Color("fff1d6"))
-	img.set_pixel(1, 0, Color("ffdca6"))
-	img.set_pixel(0, 1, Color("ffdca6"))
+	rng.seed = seed_v
+	var img := Image.create_empty(w, h, false, Image.FORMAT_RGB8)
+	var base := Color("4c4560") if not brick else Color("5d5276")
+	var grout := Color("27222f")
+	var tw := 32
+	var th := 32 if not brick else 16
+	var shades := {}
+	for y in h:
+		for x in w:
+			var row := y / th
+			var ox := (tw / 2) if (brick and row % 2 == 1) else 0
+			var cx := (x + ox) / tw
+			var key := row * 100 + cx
+			if not shades.has(key):
+				shades[key] = rng.randf_range(-0.07, 0.07)
+			var lx := (x + ox) % tw
+			var ly := y % th
+			var c: Color
+			if lx < 2 or ly < 2:
+				c = grout
+			else:
+				var s: float = shades[key] + rng.randf_range(-0.025, 0.025)
+				c = Color(base.r + s, base.g + s, base.b + s)
+				if lx < 4 or ly < 4:
+					c = c.lightened(0.08)
+			img.set_pixel(x, y, c)
+	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
 
-func _build_floor(z0: float, z1: float) -> void:
-	var length := z0 - z1
-	var zc := (z0 + z1) * 0.5
-	var top := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(9.0, length)
-	top.mesh = pm
-	var tm := Toon.mat(Color.WHITE, false)
-	tm.albedo_texture = _checker()
-	tm.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	tm.uv1_scale = Vector3(9.0 / 3.0, length / 3.0, 1.0)
-	top.material_override = tm
-	top.position = Vector3(0, 0, zc)
-	world.add_child(top)
-	Toon.add(world, Toon.box(Vector3(9.0, 0.6, length)), Color("e6b980"), Vector3(0, -0.302, zc), false)
-	var ground := MeshInstance3D.new()
-	var gm := PlaneMesh.new()
-	gm.size = Vector2(260.0, length + 220.0)
-	ground.mesh = gm
-	ground.material_override = Toon.mat(Color("9bdc74"), false)
-	ground.position = Vector3(0, -0.6, zc)
-	world.add_child(ground)
+func _tex_mat(tex: Texture2D, scale: Vector2) -> StandardMaterial3D:
+	var m := Toon.mat(Color.WHITE, false)
+	m.albedo_texture = tex
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	m.uv1_scale = Vector3(scale.x, scale.y, 1.0)
+	return m
+
+
+func _static_box(size: Vector3, pos: Vector3) -> CollisionShape3D:
 	var sb := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(9.6, 1.0, length)
+	bs.size = size
 	cs.shape = bs
-	cs.position = Vector3(0, -0.5, zc)
 	sb.add_child(cs)
+	sb.position = pos
 	world.add_child(sb)
+	return cs
 
 
-func _build_fences(z0: float, z1: float) -> void:
-	var length := z0 - z1
-	var zc := (z0 + z1) * 0.5
-	var n := int(length / 1.25)
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var cm := CapsuleMesh.new()
-	cm.radius = 0.13
-	cm.height = 1.1
-	mm.mesh = cm
-	mm.instance_count = n * 2
-	for side in 2:
-		var x := -4.65 if side == 0 else 4.65
-		for i in n:
-			var idx := side * n + i
-			mm.set_instance_transform(idx, Transform3D(Basis(), Vector3(x, 0.5, z0 - i * 1.25)))
-			mm.set_instance_color(idx, Color.WHITE if i % 2 == 0 else Color("ffb8cf"))
-	var mmi := MultiMeshInstance3D.new()
-	mmi.multimesh = mm
-	var mat := Toon.mat(Color.WHITE)
-	mat.vertex_color_use_as_albedo = true
-	mmi.material_override = mat
-	world.add_child(mmi)
-	var sb := StaticBody3D.new()
-	world.add_child(sb)
-	for side in 2:
-		var x := -4.65 if side == 0 else 4.65
-		Toon.add(world, Toon.box(Vector3(0.12, 0.12, length)), Color("ff9fbf"), Vector3(x, 0.62, zc), false)
-		var cs := CollisionShape3D.new()
-		var bs := BoxShape3D.new()
-		bs.size = Vector3(0.6, 3.0, length)
-		cs.shape = bs
-		cs.position = Vector3(x + (-0.1 if side == 0 else 0.1), 1.5, zc)
-		sb.add_child(cs)
-	# 출발 뒤쪽 막기
-	var back := CollisionShape3D.new()
-	var bb := BoxShape3D.new()
-	bb.size = Vector3(10.0, 3.0, 0.6)
-	back.shape = bb
-	back.position = Vector3(0, 1.5, z0)
-	sb.add_child(back)
+func _wall(size: Vector3, pos: Vector3, tex: Texture2D) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = Toon.box(size)
+	mi.material_override = _tex_mat(tex, Vector2(maxf(size.x, size.z) / 4.0, size.y / 2.0))
+	mi.position = pos
+	world.add_child(mi)
+	_static_box(size, pos)
 
 
-func _build_decor(rng: RandomNumberGenerator, z0: float, z1: float) -> void:
-	var leaf_cols := [Color("7ed36f"), Color("5fc28a"), Color("9be07a"), Color("ffb3d1"), Color("ffd27a")]
-	for i in 46:
+func build_room() -> void:
+	if world:
+		world.queue_free()
+	for c in fx_root.get_children():
+		c.queue_free()
+	enemies.clear()
+	torches.clear()
+	pillars.clear()
+	chest = null
+	world = Node3D.new()
+	add_child(world)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = floor_n * 7919 + randi() % 1000
+	room_w = float(rng.randi_range(8, 11) * 2)
+	room_d = float(rng.randi_range(10, 13) * 2)
+	var hw := room_w * 0.5
+	var hd := room_d * 0.5
+	var floor_tex := _stone_tex(128, 128, false, floor_n)
+	var wall_tex := _stone_tex(128, 128, true, floor_n + 99)
+
+	# 바닥
+	var fl := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(room_w, room_d)
+	fl.mesh = pm
+	fl.material_override = _tex_mat(floor_tex, Vector2(room_w / 4.0, room_d / 4.0))
+	world.add_child(fl)
+	_static_box(Vector3(room_w + 2.0, 1.0, room_d + 2.0), Vector3(0, -0.5, 0))
+
+	# 벽(북쪽 가운데에 출구, 남쪽 가운데에 막힌 입구 장식)
+	var t := 1.0
+	_wall(Vector3(t, WALL_H, room_d + 2.0 * t), Vector3(-hw - t * 0.5, WALL_H * 0.5, 0), wall_tex)
+	_wall(Vector3(t, WALL_H, room_d + 2.0 * t), Vector3(hw + t * 0.5, WALL_H * 0.5, 0), wall_tex)
+	_wall(Vector3(room_w, WALL_H, t), Vector3(0, WALL_H * 0.5, hd + t * 0.5), wall_tex)
+	var seg := (room_w - 3.0) * 0.5
+	_wall(Vector3(seg, WALL_H, t), Vector3(-1.5 - seg * 0.5, WALL_H * 0.5, -hd - t * 0.5), wall_tex)
+	_wall(Vector3(seg, WALL_H, t), Vector3(1.5 + seg * 0.5, WALL_H * 0.5, -hd - t * 0.5), wall_tex)
+	_wall(Vector3(3.0, WALL_H - 2.8, t), Vector3(0, 2.8 + (WALL_H - 2.8) * 0.5, -hd - t * 0.5), wall_tex)
+	_build_gate(hd)
+	# 남쪽 막힌 입구(장식)
+	var sdoor := Toon.add(world, Toon.box(Vector3(2.2, 2.6, 0.2)), Color("6b4a35"), Vector3(0, 1.3, hd - 0.05))
+	sdoor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# 횃불
+	var spots: Array[Vector3] = []
+	var nz := int(room_d / 6.5)
+	for i in nz:
+		var z := -hd + (i + 0.75) * room_d / float(nz)
+		spots.append(Vector3(-hw + 0.15, 2.3, z))
+		spots.append(Vector3(hw - 0.15, 2.3, z))
+	spots.append(Vector3(-2.4, 2.3, -hd + 0.15))
+	spots.append(Vector3(2.4, 2.3, -hd + 0.15))
+	for p in spots:
+		_torch(p, hw, hd)
+
+	# 기둥
+	var layout := rng.randi_range(0, 2)
+	var cands: Array[Vector2] = []
+	if layout == 1:
+		cands.append_array([Vector2(-hw * 0.5, 0), Vector2(hw * 0.5, 0)])
+	elif layout == 2:
+		cands.append_array([Vector2(-hw * 0.5, -hd * 0.4), Vector2(hw * 0.5, -hd * 0.4), Vector2(-hw * 0.5, hd * 0.35), Vector2(hw * 0.5, hd * 0.35)])
+	for c in cands:
+		_pillar(c)
+
+	# 통, 상자 장식
+	for i in rng.randi_range(4, 7):
 		var side := -1.0 if i % 2 == 0 else 1.0
-		var x := side * rng.randf_range(8.0, 30.0)
-		var z := rng.randf_range(z1 - 20.0, z0 + 14.0)
-		var t := Node3D.new()
-		t.position = Vector3(x, -0.6, z)
-		world.add_child(t)
-		var h := rng.randf_range(1.2, 2.2)
-		Toon.add(t, Toon.cyl(0.13, 0.18, h, 10), Color("a9744f"), Vector3(0, h * 0.5, 0))
-		var r := rng.randf_range(0.9, 1.5)
-		var lc: Color = leaf_cols[rng.randi() % leaf_cols.size()]
-		Toon.add(t, Toon.sphere(r, 16), lc, Vector3(0, h + r * 0.7, 0))
-	for i in 12:
-		var c := Node3D.new()
-		c.position = Vector3(rng.randf_range(-45.0, 45.0), rng.randf_range(13.0, 22.0), rng.randf_range(z1 - 30.0, z0 + 10.0))
-		world.add_child(c)
-		for j in 4:
-			var r := rng.randf_range(1.2, 2.4)
-			var m := Toon.add(c, Toon.sphere(r, 14), Color.WHITE, Vector3(j * 1.6 - 2.4, rng.randf_range(-0.4, 0.4), rng.randf_range(-0.6, 0.6)), false)
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	for i in 8:
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var hill := Toon.add(world, Toon.sphere(rng.randf_range(10.0, 18.0), 24), Color("86cf63"), Vector3(side * rng.randf_range(45.0, 70.0), -4.0, rng.randf_range(z1 - 20.0, z0)), false)
-		hill.scale = Vector3(1.0, 0.45, 1.0)
+		var pz := rng.randf_range(-hd + 1.5, hd - 1.5)
+		var px := side * (hw - 0.7)
+		if rng.randf() < 0.5:
+			Toon.add(world, Toon.cyl(0.38, 0.38, 0.9, 16), Color("9a6a44"), Vector3(px, 0.45, pz))
+			Toon.add(world, Toon.torus(0.36, 0.42), Color("5a5a6a"), Vector3(px, 0.65, pz), false)
+			_static_box(Vector3(0.76, 1.0, 0.76), Vector3(px, 0.5, pz))
+		else:
+			var bx := Toon.add(world, Toon.box(Vector3(0.8, 0.8, 0.8)), Color("b8854f"), Vector3(px, 0.4, pz))
+			bx.rotation.y = rng.randf_range(-0.4, 0.4)
+			_static_box(Vector3(0.8, 0.8, 0.8), Vector3(px, 0.4, pz))
+	# 뼈다귀 장식
+	for i in 5:
+		var bone := Toon.add(world, Toon.cyl(0.04, 0.04, 0.5, 6), Color("efe6d6"), Vector3(rng.randf_range(-hw + 1, hw - 1), 0.05, rng.randf_range(-hd + 1, hd - 1)), false)
+		bone.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
+
+	player.global_position = Vector3(0, 0.05, hd - 4.0)
+	player.velocity = Vector3.ZERO
+	cam_yaw = 0.0
+	cam_pitch = -0.62
+	cam_rig.position = player.global_position + Vector3(0, 1.1, 0)
 
 
-func _build_goal() -> void:
+func _build_gate(hd: float) -> void:
 	var g := Node3D.new()
-	g.position = Vector3(0, 0, goal_z)
+	g.position = Vector3(0, 0, -hd - 0.5)
 	world.add_child(g)
-	var arch := MeshInstance3D.new()
-	var tor := TorusMesh.new()
-	tor.inner_radius = 3.2
-	tor.outer_radius = 3.75
-	tor.rings = 56
-	tor.ring_segments = 16
-	arch.mesh = tor
-	arch.material_override = Toon.mat(Color("ffcf3a"), true, 0.3)
-	arch.rotation.x = PI / 2
-	g.add_child(arch)
-	Toon.add(g, Toon.cyl(2.6, 2.6, 0.08, 40), Color("fff3b0"), Vector3(0, 0.04, 0), true, 0.25)
-	var lab := Fx3D.label("GOAL!", Color("ffd84a"), 160)
-	lab.position = Vector3(0, 4.7, 0)
+	for sx in [-1.0, 1.0]:
+		Toon.add(g, Toon.box(Vector3(0.4, 3.0, 1.2)), Color("3e3650"), Vector3(1.6 * sx, 1.5, 0))
+	gate_bars = Node3D.new()
+	g.add_child(gate_bars)
+	for i in 7:
+		Toon.add(gate_bars, Toon.cyl(0.06, 0.06, 2.8, 8), Color("6e6a80"), Vector3(-1.2 + i * 0.4, 1.4, -0.05))
+	Toon.add(gate_bars, Toon.box(Vector3(2.9, 0.12, 0.12)), Color("6e6a80"), Vector3(0, 2.2, -0.05))
+	var portal := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(2.8, 2.8)
+	portal.mesh = q
+	portal.material_override = Toon.unshaded(Color("3fd2ff"))
+	portal.position = Vector3(0, 1.4, -0.45)
+	g.add_child(portal)
+	portal_light = OmniLight3D.new()
+	portal_light.light_color = Color("3fd2ff")
+	portal_light.light_energy = 0.0
+	portal_light.omni_range = 7.0
+	portal_light.position = Vector3(0, 1.5, 1.0)
+	g.add_child(portal_light)
+	var lab := Fx3D.label("다음 층", Color("bff0ff"), 72)
+	lab.position = Vector3(0, 3.1, 0.3)
 	lab.no_depth_test = false
 	g.add_child(lab)
-	var sp := CPUParticles3D.new()
-	sp.amount = 40
-	sp.lifetime = 1.6
+	gate_col = _static_box(Vector3(3.0, 3.0, 0.4), Vector3(0, 1.5, -hd - 0.1))
+
+
+func _torch(p: Vector3, hw: float, hd: float) -> void:
+	var tn := Node3D.new()
+	tn.position = p
+	world.add_child(tn)
+	var inward := Vector3.ZERO
+	if absf(p.x) > hw - 0.5:
+		inward = Vector3(-signf(p.x), 0, 0)
+	else:
+		inward = Vector3(0, 0, 1)
+	Toon.add(tn, Toon.box(Vector3(0.14, 0.3, 0.14)), Color("3a3240"), Vector3.ZERO)
+	var stick := Toon.add(tn, Toon.cyl(0.05, 0.04, 0.45, 8), Color("8a5a3c"), inward * 0.18 + Vector3(0, 0.1, 0))
+	stick.rotation = Vector3(inward.z * 0.5, 0, -inward.x * 0.5)
+	var flame_pos := inward * 0.3 + Vector3(0, 0.38, 0)
+	var flame := Toon.add(tn, Toon.sphere(0.12, 12), Color("ffb347"), flame_pos, false, 4.0)
+	flame.scale = Vector3(1.0, 1.5, 1.0)
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var em := CPUParticles3D.new()
+	em.amount = 10
+	em.lifetime = 0.8
 	var m := SphereMesh.new()
-	m.radius = 0.06
-	m.height = 0.12
-	m.radial_segments = 6
-	m.rings = 3
-	m.material = Toon.unshaded(Color("fff3a0"))
-	sp.mesh = m
-	sp.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
-	sp.emission_sphere_radius = 2.4
-	sp.direction = Vector3.UP
-	sp.spread = 15.0
-	sp.gravity = Vector3(0, 1.5, 0)
-	sp.initial_velocity_min = 0.5
-	sp.initial_velocity_max = 1.5
-	sp.position = Vector3(0, 0.6, 0)
-	g.add_child(sp)
-	var light := OmniLight3D.new()
-	light.light_color = Color("ffe7a0")
-	light.light_energy = 2.0
-	light.omni_range = 9.0
-	light.position = Vector3(0, 2.0, 0.5)
-	g.add_child(light)
+	m.radius = 0.04
+	m.height = 0.08
+	m.radial_segments = 4
+	m.rings = 2
+	m.material = Toon.unshaded(Color("ffcf6a"))
+	em.mesh = m
+	em.direction = Vector3.UP
+	em.spread = 20.0
+	em.gravity = Vector3(0, 1.5, 0)
+	em.initial_velocity_min = 0.3
+	em.initial_velocity_max = 0.8
+	em.position = flame_pos
+	tn.add_child(em)
+	var l := OmniLight3D.new()
+	l.light_color = Color("ff9a3c")
+	l.light_energy = 1.7
+	l.omni_range = 7.5
+	l.position = flame_pos + inward * 0.4
+	tn.add_child(l)
+	torches.append(l)
 
 
-func _place_relic() -> void:
-	var r: Dictionary = Relics.LIST[carry_id]
-	var col: Color = r["color"]
-	Toon.add(world, Toon.cyl(0.45, 0.6, 0.7), Color("d9ccff"), Vector3(0, 0.35, RELIC_Z))
-	relic_beam = MeshInstance3D.new()
-	relic_beam.mesh = Toon.cyl(0.55, 0.55, 9.0, 24)
-	relic_beam.material_override = Toon.unshaded(Color(col.r, col.g, col.b, 0.2), true)
-	relic_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	relic_beam.position = Vector3(0, 5.2, RELIC_Z)
-	world.add_child(relic_beam)
-	relic_node = Node3D.new()
-	relic_node.position = Vector3(0, 1.45, RELIC_Z)
-	world.add_child(relic_node)
-	relic_node.add_child(Toon.gem(col, 0.32))
-	var nm := Fx3D.label(r["name"], col, 64)
-	nm.position = Vector3(0, 0.9, 0)
-	relic_node.add_child(nm)
+func _pillar(c: Vector2) -> void:
+	var pos := Vector3(c.x, 0, c.y)
+	Toon.add(world, Toon.cyl(0.5, 0.55, WALL_H, 16), Color("6a5f82"), pos + Vector3(0, WALL_H * 0.5, 0))
+	Toon.add(world, Toon.box(Vector3(1.4, 0.3, 1.4)), Color("564c6e"), pos + Vector3(0, 0.15, 0))
+	Toon.add(world, Toon.box(Vector3(1.4, 0.3, 1.4)), Color("564c6e"), pos + Vector3(0, WALL_H - 0.15, 0))
+	var sb := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var cy := CylinderShape3D.new()
+	cy.radius = 0.6
+	cy.height = WALL_H
+	cs.shape = cy
+	sb.add_child(cs)
+	sb.position = pos + Vector3(0, WALL_H * 0.5, 0)
+	world.add_child(sb)
+	pillars.append(Vector3(c.x, c.y, 0.65))
 
 
-func _spawn_enemies(rng: RandomNumberGenerator) -> void:
-	var spacing := maxf(5.5, 8.0 - 0.6 * (stage - 1))
-	var z := -14.0
-	var i := 0
-	while z > goal_z + 7.0:
-		var t := Turret.new()
-		var side := 1.0 if i % 2 == 0 else -1.0
-		t.position = Vector3(6.2 * side, 0, z)
-		world.add_child(t)
-		enemies.append(t)
-		if stage >= 4 and i % 3 == 1:
-			t.hp = 2
-		z -= spacing
-		i += 1
-	var nb := clampi(stage - 1, 0, 5)
-	for j in nb:
-		var b := Bonker.new()
-		var bz := lerpf(-18.0, goal_z + 10.0, (j + 0.5) / float(nb))
-		b.position = Vector3(rng.randf_range(-2.0, 2.0), 0, bz)
-		world.add_child(b)
-		enemies.append(b)
+func _spawn_enemies() -> void:
+	var n := mini(2 + floor_n, 9)
+	var n_arch := clampi(int(round(n * 0.35)), 1, 4)
+	var hw := room_w * 0.5
+	var hd := room_d * 0.5
+	for i in n:
+		var e: Enemy
+		if i < n_arch:
+			var a := Archer.new()
+			e = a
+		else:
+			var g := Goblin.new()
+			e = g
+		var pos := Vector3.ZERO
+		for tries in 30:
+			pos = Vector3(randf_range(-hw + 1.5, hw - 1.5), 0, randf_range(-hd + 1.5, hd * 0.2))
+			if pos.distance_to(player.global_position) > 7.0 and not hits_pillar(pos) and Vector2(pos.x, pos.z).length() > 0.0:
+				var ok := true
+				for o in enemies:
+					if o.global_position.distance_to(pos) < 1.6:
+						ok = false
+				if ok:
+					break
+		world.add_child(e)
+		e.global_position = pos
+		e.call("setup_floor", floor_n)
+		enemies.append(e)
+		e.vis.scale = Vector3.ONE * 0.1
+		e.vis.create_tween().tween_property(e.vis, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)

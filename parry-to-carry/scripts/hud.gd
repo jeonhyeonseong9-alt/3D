@@ -1,28 +1,35 @@
 class_name Hud
 extends CanvasLayer
-## 화면 UI: 스테이지, 유물 안정도, 진행도, 콤보, 장착 유물, 안내 문구, 타이틀, 유물 고르기.
+## 화면 UI: 체력, 회피 스태미나, 층, 남은 몬스터, 강화 평타 표시, 장착 유물, 타이틀, 쓰러짐 화면, 인벤토리 열기.
 
 const INK := Color("2a2138")
+const GOLD := Color("ffd84a")
 const F_DISP: Font = preload("res://assets/fonts/BlackHanSans-Regular.ttf")
 const F_BODY: Font = preload("res://assets/fonts/Pretendard-SemiBold.otf")
 const F_BOLD: Font = preload("res://assets/fonts/Pretendard-ExtraBold.otf")
-const PROG_W := 420.0
+const HEART_FULL: Texture2D = preload("res://assets/ui/heart_full.svg")
+const HEART_EMPTY: Texture2D = preload("res://assets/ui/heart_empty.svg")
+const LOCK: Texture2D = preload("res://assets/ui/lock.svg")
 
 var root: Control
 var hud_root: Control
-var stage_lbl: Label
-var pip_box: HBoxContainer
-var prog_fill: Panel
-var prog_pan: Panel
-var combo_lbl: Label
-var relic_box: HBoxContainer
+var hearts: Array[TextureRect] = []
+var stam_fills: Array[Panel] = []
+var hg_lbl: Label
+var floor_lbl: Label
+var left_lbl: Label
+var emp_lbl: Label
+var relic_row: HBoxContainer
 var banner_box: VBoxContainer
 var banner_main: Label
 var banner_sub: Label
 var hurt_rect: ColorRect
+var fade_rect: ColorRect
 var title_layer: Control
-var choice_layer: Control
+var over_layer: Control
+var inventory: Inventory
 var _btw: Tween
+var _t := 0.0
 
 
 static func sb(bg: Color, r: int = 16, bw: int = 0, bc: Color = INK, drop: int = 0, pad: int = 0) -> StyleBoxFlat:
@@ -60,185 +67,248 @@ static func ignore_all(n: Node) -> void:
 		ignore_all(c)
 
 
+static func big_button(text: String, color: Color, w: int = 280) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(w, 74)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", F_DISP)
+	b.add_theme_font_size_override("font_size", 34)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, Color.WHITE)
+	b.add_theme_constant_override("outline_size", 12)
+	b.add_theme_color_override("font_outline_color", INK)
+	b.add_theme_stylebox_override("normal", sb(color, 24, 4, INK, 8))
+	b.add_theme_stylebox_override("hover", sb(color.lightened(0.15), 24, 4, INK, 8))
+	b.add_theme_stylebox_override("pressed", sb(color.darkened(0.08), 24, 4, INK, 3))
+	return b
+
+
 func _ready() -> void:
 	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
 	hurt_rect = ColorRect.new()
 	hurt_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	hurt_rect.color = Color(1.0, 0.2, 0.3, 0.0)
+	hurt_rect.color = Color(1.0, 0.15, 0.25, 0.0)
 	root.add_child(hurt_rect)
 	hud_root = Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(hud_root)
 
-	# 좌상단: 스테이지 + 유물 안정도
+	# 좌상단: 체력 + 회피
 	var tl := VBoxContainer.new()
-	tl.position = Vector2(26, 16)
-	tl.add_theme_constant_override("separation", 4)
+	tl.position = Vector2(24, 18)
+	tl.add_theme_constant_override("separation", 8)
 	hud_root.add_child(tl)
-	stage_lbl = lbl("STAGE 1", F_DISP, 46, Color.WHITE, 14)
-	tl.add_child(stage_lbl)
-	var ip := PanelContainer.new()
-	ip.add_theme_stylebox_override("panel", sb(Color(1, 1, 1, 0.94), 14, 3, INK, 4, 10))
-	tl.add_child(ip)
-	var ih := HBoxContainer.new()
-	ih.add_theme_constant_override("separation", 10)
-	ip.add_child(ih)
-	ih.add_child(lbl("유물 안정도", F_BOLD, 17, INK))
-	pip_box = HBoxContainer.new()
-	pip_box.add_theme_constant_override("separation", 6)
-	ih.add_child(pip_box)
+	var hr := HBoxContainer.new()
+	hr.add_theme_constant_override("separation", 4)
+	tl.add_child(hr)
+	for i in Player.MAX_HP:
+		var h := TextureRect.new()
+		h.texture = HEART_FULL
+		h.custom_minimum_size = Vector2(40, 40)
+		h.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		h.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		hr.add_child(h)
+		hearts.append(h)
+	var sp := PanelContainer.new()
+	sp.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.75), 12, 2, Color("6a5f82"), 0, 8))
+	tl.add_child(sp)
+	var sr := HBoxContainer.new()
+	sr.add_theme_constant_override("separation", 8)
+	sp.add_child(sr)
+	sr.add_child(lbl("회피", F_BOLD, 16, Color.WHITE))
+	for i in 2:
+		var bg := Panel.new()
+		bg.custom_minimum_size = Vector2(52, 16)
+		bg.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		bg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 8, 2, Color("8a7fa0")))
+		sr.add_child(bg)
+		var f := Panel.new()
+		f.position = Vector2(3, 3)
+		f.size = Vector2(46, 10)
+		f.add_theme_stylebox_override("panel", sb(Color("7be0ff"), 5))
+		bg.add_child(f)
+		stam_fills.append(f)
+	hg_lbl = lbl("", F_BOLD, 17, Relics.color_of("hourglass"), 6)
+	tl.add_child(hg_lbl)
 
-	# 위 가운데: 진행도
-	var pc := Control.new()
-	pc.anchor_left = 0.5
-	pc.anchor_right = 0.5
-	pc.offset_left = -PROG_W / 2.0
-	pc.offset_right = PROG_W / 2.0
-	pc.offset_top = 34
-	pc.offset_bottom = 56
-	hud_root.add_child(pc)
-	var bg := Panel.new()
-	bg.add_theme_stylebox_override("panel", sb(Color(1, 1, 1, 0.92), 11, 3, INK))
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	pc.add_child(bg)
-	prog_fill = Panel.new()
-	prog_fill.add_theme_stylebox_override("panel", sb(Color("ffd84a"), 7))
-	prog_fill.position = Vector2(4, 4)
-	prog_fill.size = Vector2(0, 14)
-	pc.add_child(prog_fill)
-	var s_lbl := lbl("출발", F_BOLD, 16, Color.WHITE, 6)
-	s_lbl.position = Vector2(-48, -1)
-	pc.add_child(s_lbl)
-	var g_lbl := lbl("골인", F_BOLD, 16, Color("ffd84a"), 6)
-	g_lbl.position = Vector2(PROG_W + 10, -1)
-	pc.add_child(g_lbl)
-	prog_pan = Panel.new()
-	prog_pan.size = Vector2(30, 30)
-	prog_pan.position = Vector2(-4, -4)
-	prog_pan.add_theme_stylebox_override("panel", sb(Color("62709a"), 15, 3, INK))
-	pc.add_child(prog_pan)
+	# 위 가운데: 층, 남은 몬스터
+	var tc := VBoxContainer.new()
+	tc.anchor_left = 0.5
+	tc.anchor_right = 0.5
+	tc.offset_top = 14
+	tc.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tc.alignment = BoxContainer.ALIGNMENT_CENTER
+	hud_root.add_child(tc)
+	floor_lbl = lbl("지하 1층", F_DISP, 36, Color.WHITE, 12)
+	floor_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tc.add_child(floor_lbl)
+	left_lbl = lbl("", F_BOLD, 18, Color("ffb3c7"), 7)
+	left_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tc.add_child(left_lbl)
 
-	# 우상단: 콤보
-	combo_lbl = lbl("", F_DISP, 44, Color("ffd84a"), 14)
-	combo_lbl.anchor_left = 1.0
-	combo_lbl.anchor_right = 1.0
-	combo_lbl.offset_left = -340
-	combo_lbl.offset_right = -28
-	combo_lbl.offset_top = 18
-	combo_lbl.offset_bottom = 80
-	combo_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	combo_lbl.pivot_offset = Vector2(300, 30)
-	hud_root.add_child(combo_lbl)
+	# 아래 가운데: 강화 평타
+	emp_lbl = lbl("강화 평타 준비!  좌클릭", F_DISP, 30, Player.EMP_COL, 12)
+	emp_lbl.anchor_left = 0.5
+	emp_lbl.anchor_right = 0.5
+	emp_lbl.anchor_top = 1.0
+	emp_lbl.anchor_bottom = 1.0
+	emp_lbl.offset_top = -150
+	emp_lbl.offset_bottom = -110
+	emp_lbl.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	emp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	emp_lbl.visible = false
+	hud_root.add_child(emp_lbl)
 
-	# 좌하단: 장착 유물
+	# 좌하단: 검에 장착한 유물
 	var bl := VBoxContainer.new()
 	bl.anchor_top = 1.0
 	bl.anchor_bottom = 1.0
-	bl.offset_left = 26
-	bl.offset_top = -24
-	bl.offset_bottom = -24
+	bl.offset_left = 24
+	bl.offset_top = -22
+	bl.offset_bottom = -22
 	bl.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bl.add_theme_constant_override("separation", 6)
 	hud_root.add_child(bl)
-	bl.add_child(lbl("프라이팬 장착 유물", F_BOLD, 17, Color.WHITE, 6))
-	relic_box = HBoxContainer.new()
-	relic_box.add_theme_constant_override("separation", 6)
-	bl.add_child(relic_box)
+	bl.add_child(lbl("검 장착 유물  ·  I 인벤토리", F_BOLD, 16, Color.WHITE, 6))
+	relic_row = HBoxContainer.new()
+	relic_row.add_theme_constant_override("separation", 8)
+	bl.add_child(relic_row)
 
 	# 우하단: 조작법
 	var hp := PanelContainer.new()
-	hp.add_theme_stylebox_override("panel", sb(Color(0.16, 0.12, 0.22, 0.62), 12, 0, INK, 0, 10))
+	hp.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.7), 12, 0, INK, 0, 10))
 	hp.anchor_left = 1.0
 	hp.anchor_right = 1.0
 	hp.anchor_top = 1.0
 	hp.anchor_bottom = 1.0
-	hp.offset_left = -24
-	hp.offset_right = -24
-	hp.offset_top = -24
-	hp.offset_bottom = -24
+	for o in ["offset_left", "offset_right", "offset_top", "offset_bottom"]:
+		hp.set(o, -22)
 	hp.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	hp.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hud_root.add_child(hp)
-	hp.add_child(lbl("WASD 이동   클릭·Space 패링   Shift·우클릭 대시   마우스·Q/E 시점   Esc 커서", F_BODY, 15, Color.WHITE))
+	var hv := VBoxContainer.new()
+	hp.add_child(hv)
+	hv.add_child(lbl("WASD 이동   좌클릭 평타   우클릭 패링   Space 회피   I 인벤토리", F_BODY, 15, Color.WHITE))
+	var legend := HBoxContainer.new()
+	legend.add_theme_constant_override("separation", 14)
+	hv.add_child(legend)
+	legend.add_child(lbl("● 빨간 빛 = 패링 가능", F_BOLD, 15, Enemy.RED.lightened(0.25)))
+	legend.add_child(lbl("● 노란 빛 = 회피만 가능", F_BOLD, 15, Enemy.YELLOW))
 
 	# 가운데 안내 문구
 	banner_box = VBoxContainer.new()
 	banner_box.anchor_left = 0.5
 	banner_box.anchor_right = 0.5
-	banner_box.anchor_top = 0.2
-	banner_box.anchor_bottom = 0.2
+	banner_box.anchor_top = 0.24
+	banner_box.anchor_bottom = 0.24
 	banner_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	banner_box.grow_vertical = Control.GROW_DIRECTION_BOTH
-	banner_box.alignment = BoxContainer.ALIGNMENT_CENTER
 	banner_box.modulate.a = 0.0
 	hud_root.add_child(banner_box)
-	banner_main = lbl("", F_DISP, 68, Color.WHITE, 20)
+	banner_main = lbl("", F_DISP, 62, Color.WHITE, 18)
 	banner_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_main)
-	banner_sub = lbl("", F_BOLD, 25, Color.WHITE, 9)
+	banner_sub = lbl("", F_BOLD, 23, Color.WHITE, 9)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_sub)
+
+	fade_rect = ColorRect.new()
+	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_rect.color = Color(0.03, 0.02, 0.05, 0.0)
+	root.add_child(fade_rect)
 	ignore_all(root)
-	set_relics([])
+	set_relics(["", "", ""], 1)
 
 
-func set_stage(n: int) -> void:
-	stage_lbl.text = "STAGE %d" % n
+func _process(delta: float) -> void:
+	_t += delta
+	if emp_lbl.visible:
+		emp_lbl.modulate.a = 0.75 + sin(_t * 10.0) * 0.25
 
 
-func set_integrity(cur: int, maxv: int, col: Color) -> void:
-	for c in pip_box.get_children():
-		c.queue_free()
-	for i in maxv:
-		var p := Panel.new()
-		p.custom_minimum_size = Vector2(24, 24)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p.add_theme_stylebox_override("panel", sb(col if i < cur else Color("dcd6e6"), 7, 3, INK))
-		pip_box.add_child(p)
+func _input(e: InputEvent) -> void:
+	var G := GameMain.I
+	if e.is_action_pressed("inventory"):
+		if inventory:
+			close_inventory()
+		elif G.state == "play" or G.state == "cleared":
+			open_inventory()
+		get_viewport().set_input_as_handled()
+	elif inventory and e.is_action_pressed("ui_cancel"):
+		close_inventory()
+		get_viewport().set_input_as_handled()
 
 
-func set_progress(f: float, col: Color) -> void:
-	prog_fill.size.x = (PROG_W - 8.0) * clampf(f, 0.0, 1.0)
-	prog_pan.position.x = -4.0 + (PROG_W - 22.0) * clampf(f, 0.0, 1.0)
-	var st := prog_pan.get_theme_stylebox("panel") as StyleBoxFlat
-	st.bg_color = col
-
-
-func set_relics(owned: Array) -> void:
-	for c in relic_box.get_children():
-		c.queue_free()
-	if owned.is_empty():
-		relic_box.add_child(lbl("아직 없음", F_BOLD, 16, Color(1, 1, 1, 0.8), 6))
+func open_inventory() -> void:
+	if inventory:
 		return
-	for id in owned:
-		var r: Dictionary = Relics.LIST[id]
-		var chip := PanelContainer.new()
-		chip.add_theme_stylebox_override("panel", sb(Color(1, 1, 1, 0.94), 12, 3, INK, 3, 7))
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 6)
-		chip.add_child(h)
-		var dot := Panel.new()
-		dot.custom_minimum_size = Vector2(18, 18)
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.add_theme_stylebox_override("panel", sb(r["color"], 9, 2, INK))
-		h.add_child(dot)
-		h.add_child(lbl(r["name"], F_BOLD, 15, INK))
-		relic_box.add_child(chip)
-		ignore_all(chip)
+	var G := GameMain.I
+	G._reset_time()
+	get_tree().paused = true
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	inventory = Inventory.new()
+	root.add_child(inventory)
+	Sfx.play("click")
 
 
-func set_combo(n: int) -> void:
-	if n < 2:
-		combo_lbl.text = ""
+func close_inventory() -> void:
+	if not inventory:
 		return
-	combo_lbl.text = "%d 콤보!" % n
-	combo_lbl.scale = Vector2.ONE * 1.35
-	var tw := create_tween()
-	tw.set_ignore_time_scale(true)
-	tw.tween_property(combo_lbl, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	inventory.queue_free()
+	inventory = null
+	get_tree().paused = false
+	if not GameMain.I.test_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	Sfx.play("click")
+
+
+func update_live(G: GameMain) -> void:
+	var p := G.player
+	for i in hearts.size():
+		hearts[i].texture = HEART_FULL if i < p.hp else HEART_EMPTY
+	for i in 2:
+		var f := clampf(p.stamina - i, 0.0, 1.0)
+		stam_fills[i].size.x = 46.0 * f
+		var st := stam_fills[i].get_theme_stylebox("panel") as StyleBoxFlat
+		st.bg_color = Color("7be0ff") if f >= 1.0 else Color("4a7a90")
+	hg_lbl.text = ("모래시계  %d / 5" % G.parry_count) if G.has_relic("hourglass") else ""
+	floor_lbl.text = "지하 %d층" % G.floor_n
+	var left := 0
+	for e in G.enemies:
+		if is_instance_valid(e) and not e.dead:
+			left += 1
+	left_lbl.text = ("남은 몬스터 %d" % left) if left > 0 else "북쪽 문이 열렸어요"
+	emp_lbl.visible = p.empowered
+	emp_lbl.text = "검은 심장 강화 평타!  좌클릭" if p.empowered and G.has_relic("black_heart") else "강화 평타 준비!  좌클릭"
+
+
+func set_relics(equipped: Array, slots_open: int) -> void:
+	for c in relic_row.get_children():
+		c.queue_free()
+	for i in 3:
+		var id: String = equipped[i]
+		var box := Panel.new()
+		box.custom_minimum_size = Vector2(52, 52)
+		var col := Relics.color_of(id) if id != "" else Color("6a5f82")
+		box.add_theme_stylebox_override("panel", sb(Color(0.12, 0.09, 0.18, 0.85), 14, 3, col))
+		relic_row.add_child(box)
+		var tr := TextureRect.new()
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.position = Vector2(8, 8)
+		tr.size = Vector2(36, 36)
+		if id != "":
+			tr.texture = Relics.icon(id)
+		elif i >= slots_open:
+			tr.texture = LOCK
+			tr.modulate.a = 0.6
+		box.add_child(tr)
+	ignore_all(relic_row)
 
 
 func banner(main: String, sub: String, color: Color = Color.WHITE, hold: float = 1.8) -> void:
@@ -256,39 +326,25 @@ func banner(main: String, sub: String, color: Color = Color.WHITE, hold: float =
 
 
 func flash_hurt() -> void:
-	hurt_rect.color.a = 0.38
+	hurt_rect.color.a = 0.4
 	var tw := create_tween()
 	tw.set_ignore_time_scale(true)
 	tw.tween_property(hurt_rect, "color:a", 0.0, 0.4)
 
 
-func show_hud(on: bool) -> void:
-	hud_root.visible = on
+func fade(to_black: bool) -> void:
+	var tw := create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(fade_rect, "color:a", 1.0 if to_black else 0.0, 0.35)
+	await tw.finished
 
 
-static func big_button(text: String, color: Color, w: int = 280) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(w, 76)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_override("font", F_DISP)
-	b.add_theme_font_size_override("font_size", 36)
-	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
-		b.add_theme_color_override(k, Color.WHITE)
-	b.add_theme_constant_override("outline_size", 12)
-	b.add_theme_color_override("font_outline_color", INK)
-	b.add_theme_stylebox_override("normal", sb(color, 24, 4, INK, 8))
-	b.add_theme_stylebox_override("hover", sb(color.lightened(0.15), 24, 4, INK, 8))
-	b.add_theme_stylebox_override("pressed", sb(color.darkened(0.08), 24, 4, INK, 3))
-	return b
-
-
-func _overlay() -> Control:
+func _overlay(dim_a: float) -> Control:
 	var o := Control.new()
 	o.set_anchors_preset(Control.PRESET_FULL_RECT)
 	var dim := ColorRect.new()
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.color = Color(0.16, 0.1, 0.26, 0.45)
+	dim.color = Color(0.05, 0.03, 0.09, dim_a)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	o.add_child(dim)
 	root.add_child(o)
@@ -296,8 +352,8 @@ func _overlay() -> Control:
 
 
 func show_title(cb: Callable) -> void:
-	show_hud(false)
-	title_layer = _overlay()
+	hud_root.visible = false
+	title_layer = _overlay(0.45)
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
 	title_layer.add_child(cc)
@@ -305,25 +361,34 @@ func show_title(cb: Callable) -> void:
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 14)
 	cc.add_child(v)
-	var logo := lbl("PARRY TO CARRY", F_DISP, 112, Color("ffd84a"), 34)
+	var logo := lbl("PARRY TO CARRY", F_DISP, 108, GOLD, 34)
 	logo.add_theme_color_override("font_shadow_color", INK)
 	logo.add_theme_constant_override("shadow_offset_y", 10)
-	logo.add_theme_constant_override("shadow_offset_x", 0)
 	logo.add_theme_constant_override("shadow_outline_size", 34)
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(logo)
-	var sub := lbl("프라이팬으로 튕겨내고, 유물을 끝까지 날라라!", F_BOLD, 30, Color.WHITE, 12)
+	var sub := lbl("던전 깊이 내려가며, 패링으로 살아남아라!", F_BOLD, 30, Color.WHITE, 12)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
-	v.add_child(Control.new())
 	var bc := CenterContainer.new()
 	v.add_child(bc)
-	var b := big_button("시작하기", Color("ff7a3c"))
+	var b := big_button("모험 시작", Color("ff7a3c"))
 	b.pressed.connect(cb)
 	bc.add_child(b)
-	var how := lbl("공격이 닿기 직전에 패링!  가시 돋친 빨간 공은 대시로 피하세요.\nEnter로도 시작할 수 있어요.", F_BOLD, 20, Color.WHITE, 8)
-	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(how)
+	var how := PanelContainer.new()
+	how.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.8), 16, 3, Color("6a5f82"), 0, 14))
+	var hc := CenterContainer.new()
+	hc.add_child(how)
+	v.add_child(hc)
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 4)
+	how.add_child(hv)
+	for row in [["좌클릭 평타 · 우클릭 패링 · Space 회피(연속 2번) · I 인벤토리", Color.WHITE],
+			["패링에 성공하면 다음 평타가 강화됩니다", Player.EMP_COL],
+			["빨간 빛 공격은 패링, 노란 빛 공격은 회피!", Color("ffb3c7")]]:
+		var l := lbl(row[0], F_BOLD, 19, row[1])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		hv.add_child(l)
 	ignore_all(cc)
 
 
@@ -331,87 +396,38 @@ func hide_title() -> void:
 	if title_layer:
 		title_layer.queue_free()
 		title_layer = null
-	show_hud(true)
+	hud_root.visible = true
 
 
-func show_choice(stage: int, ids: Array, owned: Array, cb: Callable) -> void:
-	show_hud(false)
-	choice_layer = _overlay()
+func show_over(floor_n: int, stats: Dictionary, cb: Callable) -> void:
+	hud_root.visible = false
+	over_layer = _overlay(0.6)
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
-	choice_layer.add_child(cc)
+	over_layer.add_child(cc)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 10)
+	v.add_theme_constant_override("separation", 12)
 	cc.add_child(v)
-	for t in [["STAGE %d" % stage, F_DISP, 38, Color("ffd84a"), 12],
-			["이번에 운반할 유물을 고르세요", F_DISP, 50, Color.WHITE, 16],
-			["골인 지점까지 무사히 옮기면 프라이팬에 영구 장착됩니다", F_BOLD, 22, Color.WHITE, 8]]:
-		var l := lbl(t[0], t[1], t[2], t[3], t[4])
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(l)
-	var sp := Control.new()
-	sp.custom_minimum_size.y = 14
-	v.add_child(sp)
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 26)
-	v.add_child(row)
-	for i in ids.size():
-		row.add_child(_relic_card(ids[i], i, owned.count(ids[i]), cb))
+	var t := lbl("쓰러졌어요...", F_DISP, 84, Color("ff7a8a"), 26)
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(t)
+	var s := lbl("도달: 지하 %d층   ·   처치 %d   ·   패링 %d   ·   강화 평타 %d" % [floor_n, stats["kills"], stats["parry"], stats["big_hits"]], F_BOLD, 24, Color.WHITE, 9)
+	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(s)
+	var n := lbl("유물은 모두 사라지고 지하 1층부터 다시 시작합니다", F_BOLD, 19, Color("c9bfe6"), 7)
+	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(n)
+	var bc := CenterContainer.new()
+	v.add_child(bc)
+	var b := big_button("다시 도전", Color("ff7a3c"))
+	b.pressed.connect(cb)
+	bc.add_child(b)
 	ignore_all(cc)
 
 
-func _relic_card(id: String, idx: int, have: int, cb: Callable) -> Button:
-	var r: Dictionary = Relics.LIST[id]
-	var col: Color = r["color"]
-	var b := Button.new()
-	b.custom_minimum_size = Vector2(250, 320)
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_stylebox_override("normal", sb(Color.WHITE, 26, 4, INK, 10))
-	b.add_theme_stylebox_override("hover", sb(Color("fffbea"), 26, 5, col.darkened(0.25), 10))
-	b.add_theme_stylebox_override("pressed", sb(Color("fff4cc"), 26, 5, col.darkened(0.25), 4))
-	b.pressed.connect(cb.bind(idx))
-	var m := MarginContainer.new()
-	m.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		m.add_theme_constant_override("margin_" + side, 18)
-	b.add_child(m)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	m.add_child(v)
-	var ic := CenterContainer.new()
-	ic.custom_minimum_size.y = 110
-	v.add_child(ic)
-	var gem := Panel.new()
-	gem.custom_minimum_size = Vector2(96, 96)
-	gem.add_theme_stylebox_override("panel", sb(col, 48, 5, INK, 6))
-	ic.add_child(gem)
-	var shine := Panel.new()
-	shine.position = Vector2(22, 16)
-	shine.size = Vector2(26, 18)
-	shine.add_theme_stylebox_override("panel", sb(Color(1, 1, 1, 0.75), 9))
-	gem.add_child(shine)
-	var nm := lbl(r["name"], F_DISP, 30, INK)
-	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(nm)
-	var ds := lbl(r["desc"], F_BOLD, 19, Color("4a4060"))
-	ds.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ds.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ds.custom_minimum_size.x = 210
-	ds.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	v.add_child(ds)
-	var foot := "[%d]" % (idx + 1)
-	if have > 0:
-		foot = "보유 %d개 · 중첩  [%d]" % [have, idx + 1]
-	var k := lbl(foot, F_BOLD, 17, Color("9a90ad"))
-	k.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(k)
-	return b
-
-
-func hide_choice() -> void:
-	if choice_layer:
-		choice_layer.queue_free()
-		choice_layer = null
-	show_hud(true)
+func hide_over() -> void:
+	if over_layer:
+		over_layer.queue_free()
+		over_layer = null
+	hud_root.visible = true

@@ -1,293 +1,463 @@
 class_name Player
 extends CharacterBody3D
-## 프라이팬을 든 콩알이. 이동, 패링, 대시, 프라이팬에 흡수한 유물 표시.
+## 검을 든 소녀 모험가.
 ##
-## 패링 규칙
-## - 누르면 parry_window 동안 프라이팬을 앞으로 내밉니다(방향은 가장 가까운 위협으로 자동 회전).
-## - 그 사이에 공격이 닿으면 성공. 누른 순간부터 실제 충돌까지 perfect_window 이하면 '완벽 패링'.
-## - 헛치면 whiff_cd 동안 다시 못 누릅니다(연타 방지). 성공하면 대기시간이 바로 풀립니다.
+## 조작: 좌클릭 평타 · 우클릭 패링 · Space 회피
+## 패링: 누르면 시전 시간(PARRY_STARTUP) 뒤 PARRY_ACTIVE 동안 판정.
+##       빨간 빛 공격(검 베기, 빨간 화살)만 패링됩니다. 성공하면 다음 평타가 강화됩니다.
+## 회피: 스태미나 2칸. 한 번에 1칸을 쓰고, 1칸은 1초에 다시 찹니다. 회피 중에는 무적.
 
-const IDLE_POS := Vector3(0.55, 0.62, -0.28)
-const IDLE_ROT := Vector3(-1.15, 0.35, 0.0)
-const PARRY_POS := Vector3(0.3, 0.5, -0.5)
-const PARRY_ROT := Vector3(-0.25, 0.0, 0.4)
-const BODY_COL := Color("ffd45e")
-const RIM_READY := Color("8fe3ff")
-const RIM_WAIT := Color("8a8599")
+const SPEED := 5.6
+const ATK_CD := 0.36
+const ATK_HIT_DELAY := 0.07
+const PARRY_STARTUP := 0.12
+const PARRY_STARTUP_BH := 0.03
+const PARRY_ACTIVE := 0.22
+const PARRY_RECOVER := 0.35
+const DODGE_SPEED := 15.0
+const DODGE_TIME := 0.22
+const STAMINA_MAX := 2.0
+const STAMINA_REGEN := 1.0
+const MAX_HP := 5
 
-var speed_mult := 1.0
-var parry_window := 0.2
-var parry_radius := 1.9
-var perfect_window := 0.12
-var whiff_cd := 0.38
-var dash_cd_max := 0.9
+const SKIN := Color("ffe1cc")
+const HAIR := Color("f2789f")
+const DRESS := Color("5b7cff")
+const BLADE := Color("dfe8ff")
+const EMP_COL := Color("ffcf4a")
 
+var hp := MAX_HP
 var input_enabled := false
 var bot_move := Vector2.ZERO
-
-var vis: Node3D
-var body: MeshInstance3D
-var foot_l: MeshInstance3D
-var foot_r: MeshInstance3D
-var leaf: MeshInstance3D
-var pan_pivot: Node3D
-var pan: Node3D
-var gem_root: Node3D
-var center_gem: MeshInstance3D = null
-var rim_mat: StandardMaterial3D
-
-var parry_active := false
-var parry_hit := false
+var stamina := STAMINA_MAX
+var atk_cd := 0.0
+var atk_hit_t := -1.0
+var atk_big := false
+var parry_on := false
 var parry_t := 9.0
+var parry_hit := false
 var parry_cd := 0.0
+var dodge_t := 0.0
+var dodge_dir := Vector3.ZERO
 var invuln := 0.0
-var dash_t := 0.0
-var dash_cd := 0.0
-var dash_dir := Vector3.ZERO
+var empowered := false
 var target_yaw := 0.0
 var walk_phase := 0.0
 var squash := 0.0
-var _pan_tw: Tween
 var _time := 0.0
-var _rim_ready := true
+
+var vis: Node3D
+var swing: Node3D
+var sword: Node3D
+var blade_mat: StandardMaterial3D
+var gem_nodes: Array[MeshInstance3D] = []
+var leg_l: Node3D
+var leg_r: Node3D
+var tail_l: Node3D
+var tail_r: Node3D
+var cape: Node3D
+var light: OmniLight3D
+var _pose_tw: Tween
+
+const REST_SWING := Vector3(0, -0.25, 0)
+const REST_SWORD := Vector3(-0.55, 0.0, -0.35)
+const PARRY_SWING := Vector3(0, 0.35, 0)
+const PARRY_SWORD := Vector3(-0.7, 0.0, 0.36)
 
 
 func _ready() -> void:
+	collision_layer = 2
+	collision_mask = 1
 	var col := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
-	cap.radius = 0.45
-	cap.height = 1.3
+	cap.radius = 0.35
+	cap.height = 1.4
 	col.shape = cap
-	col.position.y = 0.65
+	col.position.y = 0.7
 	add_child(col)
-	floor_snap_length = 0.3
 
 	vis = Node3D.new()
 	add_child(vis)
-	body = Toon.add(vis, Toon.sphere(0.55), BODY_COL, Vector3(0, 0.68, 0))
-	body.scale = Vector3(1.0, 1.12, 1.0)
+	_build_body()
+	_build_sword()
+	light = OmniLight3D.new()
+	light.light_color = Color("ffd9b0")
+	light.light_energy = 1.1
+	light.omni_range = 6.0
+	light.position = Vector3(0, 2.4, 0.6)
+	add_child(light)
+
+
+func _build_body() -> void:
+	# 다리와 신발
 	for sx in [-1.0, 1.0]:
-		var e := Toon.add(vis, Toon.sphere(0.085), Color("2b2236"), Vector3(0.17 * sx, 0.84, -0.5), false)
-		e.scale = Vector3(0.85, 1.3, 0.6)
-		Toon.add(vis, Toon.sphere(0.028), Color.WHITE, Vector3(0.17 * sx + 0.025, 0.885, -0.548), false)
-		var ch := Toon.add(vis, Toon.sphere(0.075), Color("ff8fa3"), Vector3(0.31 * sx, 0.66, -0.45), false)
-		ch.scale = Vector3(1.2, 0.6, 0.5)
-		var ft := Toon.add(vis, Toon.sphere(0.16), Color("ff9a52"), Vector3(0.22 * sx, 0.1, -0.05))
-		ft.scale = Vector3(1.0, 0.6, 1.35)
+		var leg := Node3D.new()
+		leg.position = Vector3(0.11 * sx, 0.42, 0)
+		vis.add_child(leg)
+		var c := CapsuleMesh.new()
+		c.radius = 0.075
+		c.height = 0.4
+		Toon.add(leg, c, Color("fff5f7"), Vector3(0, -0.2, 0))
+		var boot := Toon.add(leg, Toon.sphere(0.1, 14), Color("8a5a3c"), Vector3(0, -0.36, -0.03))
+		boot.scale = Vector3(1.0, 0.75, 1.35)
 		if sx < 0.0:
-			foot_l = ft
+			leg_l = leg
 		else:
-			foot_r = ft
-	var mouth := Toon.add(vis, Toon.sphere(0.05), Color("7a2b3a"), Vector3(0, 0.68, -0.545), false)
-	mouth.scale = Vector3(1.3, 0.7, 0.5)
-	Toon.add(vis, Toon.cyl(0.02, 0.03, 0.22), Color("4fae5e"), Vector3(0, 1.38, 0))
-	leaf = Toon.add(vis, Toon.sphere(0.12), Color("6fd67e"), Vector3(0.1, 1.5, 0))
-	leaf.scale = Vector3(1.4, 0.35, 0.8)
-	leaf.rotation.z = -0.4
-	Toon.add(vis, Toon.sphere(0.12), BODY_COL, Vector3(-0.56, 0.58, -0.05))
-	_build_pan()
+			leg_r = leg
+	# 원피스, 허리띠, 옷깃
+	Toon.add(vis, Toon.cyl(0.19, 0.36, 0.52, 20), DRESS, Vector3(0, 0.6, 0))
+	Toon.add(vis, Toon.cyl(0.2, 0.21, 0.06, 20), Color("8a5a3c"), Vector3(0, 0.68, 0), false)
+	var collar := Toon.add(vis, Toon.torus(0.08, 0.17), Color.WHITE, Vector3(0, 0.86, 0))
+	collar.scale = Vector3(1.0, 0.6, 1.0)
+	# 망토
+	cape = Node3D.new()
+	cape.position = Vector3(0, 0.86, 0.14)
+	vis.add_child(cape)
+	var cp := Toon.add(cape, Toon.box(Vector3(0.46, 0.56, 0.035)), Color("d23c5a"), Vector3(0, -0.28, 0.06))
+	cp.rotation.x = 0.18
+	# 팔(왼쪽)
+	var arm := CapsuleMesh.new()
+	arm.radius = 0.06
+	arm.height = 0.32
+	var al := Toon.add(vis, arm, SKIN, Vector3(-0.27, 0.68, 0))
+	al.rotation.z = -0.35
+	# 머리
+	var head := Node3D.new()
+	head.position = Vector3(0, 1.12, 0)
+	vis.add_child(head)
+	Toon.add(head, Toon.sphere(0.36, 28), SKIN)
+	var hair := Toon.add(head, Toon.sphere(0.39, 28), HAIR, Vector3(0, 0.06, 0.09))
+	hair.scale = Vector3(1.02, 1.0, 1.0)
+	for i in 4:
+		var bx := -0.19 + i * 0.125
+		var bang := Toon.add(head, Toon.sphere(0.11, 14), HAIR, Vector3(bx, 0.19 - absf(bx) * 0.25, -0.27 + absf(bx) * 0.18), false)
+		bang.scale = Vector3(1.0, 0.85, 0.6)
+	for sx in [-1.0, 1.0]:
+		# 눈, 볼
+		var e := Toon.add(head, Toon.sphere(0.065, 14), Color("3a2a5a"), Vector3(0.13 * sx, -0.02, -0.335), false)
+		e.scale = Vector3(0.85, 1.35, 0.5)
+		Toon.add(head, Toon.sphere(0.024, 8), Color.WHITE, Vector3(0.13 * sx + 0.022, 0.03, -0.365), false)
+		var ch := Toon.add(head, Toon.sphere(0.05, 10), Color("ff9aaa"), Vector3(0.21 * sx, -0.1, -0.3), false)
+		ch.scale = Vector3(1.3, 0.6, 0.5)
+		# 양갈래 머리와 리본
+		var tail := Node3D.new()
+		tail.position = Vector3(0.36 * sx, 0.12, 0.1)
+		head.add_child(tail)
+		var tm := Toon.add(tail, Toon.sphere(0.15, 16), HAIR, Vector3(0.04 * sx, -0.2, 0.02))
+		tm.scale = Vector3(0.8, 1.5, 0.8)
+		var rb := Toon.add(tail, Toon.sphere(0.07, 10), Color("ffd84a"), Vector3(0, 0.02, 0))
+		rb.scale = Vector3(0.7, 1.0, 1.6)
+		if sx < 0.0:
+			tail_l = tail
+		else:
+			tail_r = tail
+	# 뒤통수 큰 리본
+	var bow := Node3D.new()
+	bow.position = Vector3(0, 0.36, 0.3)
+	bow.rotation.x = -0.6
+	head.add_child(bow)
+	for sx in [-1.0, 1.0]:
+		var wing := Toon.add(bow, Toon.sphere(0.13, 14), Color("e8344f"), Vector3(0.13 * sx, 0, 0))
+		wing.scale = Vector3(1.3, 0.85, 0.45)
+		wing.rotation.z = 0.35 * sx
+		var tail := Toon.add(bow, Toon.box(Vector3(0.07, 0.24, 0.03)), Color("e8344f"), Vector3(0.06 * sx, -0.17, 0.01))
+		tail.rotation.z = 0.3 * sx
+	Toon.add(bow, Toon.sphere(0.06, 10), Color("ffd84a"), Vector3(0, 0, 0.03))
+	var mouth := Toon.add(head, Toon.sphere(0.03, 8), Color("c2456a"), Vector3(0, -0.13, -0.345), false)
+	mouth.scale = Vector3(1.4, 0.6, 0.5)
 
 
-func _build_pan() -> void:
-	pan_pivot = Node3D.new()
-	vis.add_child(pan_pivot)
-	pan_pivot.position = IDLE_POS
-	pan_pivot.rotation = IDLE_ROT
-	Toon.add(pan_pivot, Toon.sphere(0.12), BODY_COL, Vector3.ZERO)
-	Toon.add(pan_pivot, Toon.cyl(0.045, 0.055, 0.5), Color("8a5a3c"), Vector3(0, 0.3, 0))
-	pan = Node3D.new()
-	pan.position = Vector3(0, 0.88, 0)
-	pan_pivot.add_child(pan)
-	var disc := Toon.add(pan, Toon.cyl(0.42, 0.42, 0.09, 32), Color("3f4866"))
-	disc.rotation.x = PI / 2
-	var face := Toon.add(pan, Toon.cyl(0.37, 0.37, 0.02, 32), Color("62709a"), Vector3(0, 0, 0.05), false)
-	face.rotation.x = PI / 2
-	var rim := MeshInstance3D.new()
-	rim.mesh = Toon.torus(0.38, 0.46)
-	rim_mat = Toon.mat(RIM_READY, true, 0.6)
-	rim.material_override = rim_mat
-	rim.rotation.x = PI / 2
-	pan.add_child(rim)
-	gem_root = Node3D.new()
-	gem_root.position = Vector3(0, 0, 0.07)
-	pan.add_child(gem_root)
-
-
-## 프라이팬 위 보석: 장착 유물은 테두리에, 운반 중인 유물은 가운데에.
-func set_gems(owned: Array, carry: String) -> void:
-	for c in gem_root.get_children():
-		c.queue_free()
-	center_gem = null
-	var n := owned.size()
-	for i in n:
-		var a := TAU * float(i) / float(n) + PI / 2.0
-		var g := Toon.gem(Relics.color_of(owned[i]), 0.075)
-		g.position = Vector3(cos(a) * 0.27, sin(a) * 0.27, 0.02)
+func _build_sword() -> void:
+	swing = Node3D.new()
+	swing.position = Vector3(0, 0.7, 0)
+	swing.rotation = REST_SWING
+	vis.add_child(swing)
+	sword = Node3D.new()
+	sword.position = Vector3(0.32, -0.02, -0.08)
+	sword.rotation = REST_SWORD
+	swing.add_child(sword)
+	Toon.add(sword, Toon.sphere(0.065, 12), SKIN)
+	Toon.add(sword, Toon.cyl(0.028, 0.028, 0.2, 10), Color("8a5a3c"), Vector3(0, 0.02, 0))
+	Toon.add(sword, Toon.sphere(0.045, 10), Color("ffcf3a"), Vector3(0, -0.1, 0))
+	Toon.add(sword, Toon.box(Vector3(0.3, 0.05, 0.07)), Color("ffcf3a"), Vector3(0, 0.13, 0))
+	var bl := MeshInstance3D.new()
+	bl.mesh = Toon.box(Vector3(0.075, 0.72, 0.025))
+	blade_mat = Toon.mat(BLADE, true, 0.0, 0.02)
+	blade_mat.emission_enabled = true
+	blade_mat.emission = EMP_COL
+	blade_mat.emission_energy_multiplier = 0.0
+	bl.material_override = blade_mat
+	bl.position = Vector3(0, 0.51, 0)
+	sword.add_child(bl)
+	var tip := MeshInstance3D.new()
+	tip.mesh = Toon.cyl(0.0, 0.053, 0.12, 4)
+	tip.material_override = blade_mat
+	tip.position = Vector3(0, 0.93, 0)
+	tip.rotation.y = PI / 4
+	tip.scale = Vector3(1.0, 1.0, 0.35)
+	sword.add_child(tip)
+	# 손잡이 위 보석 자리(장착 유물 3칸)
+	for i in 3:
+		var g := Toon.gem(Color.WHITE, 0.03)
+		g.position = Vector3(-0.09 + i * 0.09, 0.13, -0.045)
 		g.rotation.x = PI / 2
-		gem_root.add_child(g)
-	if carry != "":
-		center_gem = Toon.gem(Relics.color_of(carry), 0.17)
-		center_gem.rotation.x = PI / 2
-		gem_root.add_child(center_gem)
+		g.visible = false
+		sword.add_child(g)
+		gem_nodes.append(g)
+
+
+func set_gems(equipped: Array) -> void:
+	for i in 3:
+		var id: String = equipped[i] if i < equipped.size() else ""
+		gem_nodes[i].visible = id != ""
+		if id != "":
+			gem_nodes[i].material_override = Toon.mat(Relics.color_of(id), true, 1.2, 0.015)
 
 
 func chest() -> Vector3:
-	return global_position + Vector3(0, 0.75, 0)
+	return global_position + Vector3(0, 0.8, 0)
 
 
-func pan_world() -> Vector3:
-	return pan.global_position
+func forward() -> Vector3:
+	return Vector3(-sin(vis.rotation.y), 0, -cos(vis.rotation.y))
 
 
-func reset_state() -> void:
-	parry_active = false
+func parry_startup() -> float:
+	return PARRY_STARTUP_BH if GameMain.I.has_relic("black_heart") else PARRY_STARTUP
+
+
+func parry_active() -> bool:
+	return parry_on and parry_t >= parry_startup() and parry_t < parry_startup() + PARRY_ACTIVE
+
+
+func iframes() -> bool:
+	return dodge_t > 0.0 or invuln > 0.0
+
+
+func reset_state(full: bool) -> void:
+	if full:
+		hp = MAX_HP
+	stamina = STAMINA_MAX
+	atk_cd = 0.0
+	atk_hit_t = -1.0
+	parry_on = false
 	parry_cd = 0.0
-	parry_t = 9.0
+	dodge_t = 0.0
 	invuln = 0.0
-	dash_t = 0.0
-	dash_cd = 0.0
 	velocity = Vector3.ZERO
 	bot_move = Vector2.ZERO
 	target_yaw = 0.0
 	vis.rotation.y = 0.0
 	vis.visible = true
-	if _pan_tw:
-		_pan_tw.kill()
-	pan_pivot.position = IDLE_POS
-	pan_pivot.rotation = IDLE_ROT
+	set_empowered(false)
+	_pose(REST_SWING, REST_SWORD, 0.01)
+
+
+func set_empowered(on: bool) -> void:
+	empowered = on
+	blade_mat.emission_energy_multiplier = 2.6 if on else 0.0
 
 
 func _process(delta: float) -> void:
 	_time += delta
-	if center_gem:
-		var s := 1.0 + sin(_time * 6.0) * 0.1
-		center_gem.scale = Vector3(s, s * 1.35, s)
-	var can_parry := parry_cd <= 0.0
-	if can_parry != _rim_ready:
-		_rim_ready = can_parry
-		var c := RIM_READY if can_parry else RIM_WAIT
-		rim_mat.albedo_color = c
-		rim_mat.emission = c
+	if empowered:
+		blade_mat.emission_energy_multiplier = 2.2 + sin(_time * 14.0) * 0.8
 	vis.visible = invuln <= 0.0 or fmod(invuln, 0.14) > 0.06
 
 
 func _physics_process(delta: float) -> void:
-	parry_t += delta
+	var G := GameMain.I
+	stamina = minf(stamina + delta / STAMINA_REGEN, STAMINA_MAX)
+	atk_cd = maxf(atk_cd - delta, 0.0)
 	parry_cd = maxf(parry_cd - delta, 0.0)
 	invuln = maxf(invuln - delta, 0.0)
-	dash_cd = maxf(dash_cd - delta, 0.0)
-	if parry_active and parry_t > parry_window:
-		parry_active = false
-		if not parry_hit:
-			parry_cd = whiff_cd
-		_pan_to(IDLE_POS, IDLE_ROT, 0.16)
+	if parry_on:
+		parry_t += delta
+		if parry_t >= parry_startup() + PARRY_ACTIVE:
+			parry_on = false
+			if not parry_hit:
+				parry_cd = PARRY_RECOVER
+			_pose(REST_SWING, REST_SWORD, 0.16)
+	if atk_hit_t >= 0.0:
+		atk_hit_t -= delta
+		if atk_hit_t < 0.0:
+			_do_hit(atk_big)
 
 	var inp := Vector2.ZERO
 	if input_enabled:
-		inp = Input.get_vector("move_left", "move_right", "move_forward", "move_back") + bot_move
-		inp = inp.limit_length(1.0)
-		if Input.is_action_just_pressed("parry"):
-			press_parry()
-	var yaw := GameMain.I.cam_yaw
+		inp = (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + bot_move).limit_length(1.0)
+	var yaw := G.cam_yaw
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var right := Vector3(cos(yaw), 0, -sin(yaw))
 	var dir := right * inp.x - fwd * inp.y
-	if input_enabled and Input.is_action_just_pressed("dash"):
-		press_dash(dir)
+	if input_enabled:
+		if Input.is_action_just_pressed("attack"):
+			press_attack()
+		if Input.is_action_just_pressed("parry"):
+			press_parry()
+		if Input.is_action_just_pressed("dodge"):
+			press_dodge(dir)
 
 	var hv := Vector3(velocity.x, 0, velocity.z)
-	if dash_t > 0.0:
-		dash_t -= delta
-		hv = dash_dir * 16.0
+	if dodge_t > 0.0:
+		dodge_t -= delta
+		hv = dodge_dir * DODGE_SPEED
 	else:
-		hv = hv.move_toward(dir * 6.5 * speed_mult, 45.0 * delta)
+		var mult := 1.0
+		if parry_on:
+			mult = 0.3
+		elif atk_cd > 0.15:
+			mult = 0.35
+		hv = hv.move_toward(dir * SPEED * mult, 50.0 * delta)
 	velocity.x = hv.x
 	velocity.z = hv.z
-	if is_on_floor() and velocity.y <= 0.0:
-		velocity.y = -0.5
-	else:
-		velocity.y -= 28.0 * delta
+	velocity.y = -0.5 if is_on_floor() else velocity.y - 28.0 * delta
 	move_and_slide()
 
-	if dir.length() > 0.1 and not parry_active:
+	if dir.length() > 0.1 and not parry_on and atk_cd <= 0.15 and dodge_t <= 0.0:
 		target_yaw = atan2(-dir.x, -dir.z)
-	vis.rotation.y = lerp_angle(vis.rotation.y, target_yaw, 1.0 - exp(-16.0 * delta))
+	vis.rotation.y = lerp_angle(vis.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
 
-	# 뒤뚱뒤뚱 걷기
+	# 걷기 모션
 	var spd := Vector2(velocity.x, velocity.z).length()
-	var k := clampf(spd / 6.5, 0.0, 1.0)
-	walk_phase += delta * (4.0 + spd * 1.6)
-	vis.position.y = absf(sin(walk_phase)) * 0.1 * k
-	foot_l.position.z = -0.05 + sin(walk_phase) * 0.2 * k
-	foot_r.position.z = -0.05 - sin(walk_phase) * 0.2 * k
+	var k := clampf(spd / SPEED, 0.0, 1.0)
+	walk_phase += delta * (5.0 + spd * 1.8)
+	vis.position.y = absf(sin(walk_phase)) * 0.06 * k
+	leg_l.rotation.x = sin(walk_phase) * 0.7 * k
+	leg_r.rotation.x = -sin(walk_phase) * 0.7 * k
+	tail_l.rotation.x = 0.15 * k + sin(walk_phase * 0.5) * 0.15 * k
+	tail_r.rotation.x = 0.15 * k - sin(walk_phase * 0.5) * 0.15 * k
+	cape.rotation.x = 0.35 * k + sin(walk_phase) * 0.06
 	squash = lerpf(squash, 0.0, 1.0 - exp(-10.0 * delta))
-	body.scale = Vector3(1.0 + squash, 1.12 - squash, 1.0 + squash)
-	leaf.rotation.z = -0.4 + sin(walk_phase * 0.5) * 0.3 * k
+	vis.scale = Vector3(1.0 + squash, 1.0 - squash, 1.0 + squash)
+
+
+func _face(p) -> void:
+	if p == null:
+		return
+	var d: Vector3 = p - global_position
+	if Vector2(d.x, d.z).length() < 0.01:
+		return
+	target_yaw = atan2(-d.x, -d.z)
+	vis.rotation.y = target_yaw
+
+
+func press_attack() -> void:
+	if atk_cd > 0.0 or dodge_t > 0.0 or parry_on:
+		return
+	var G := GameMain.I
+	atk_cd = ATK_CD
+	var e := G.nearest_enemy(global_position, 4.0, null)
+	if e:
+		_face(e.global_position)
+	atk_big = empowered
+	atk_hit_t = ATK_HIT_DELAY
+	if empowered:
+		set_empowered(false)
+	_swing_anim()
+	Sfx.play("slash_big" if atk_big else "slash", randf_range(0.92, 1.1))
+
+
+func _swing_anim() -> void:
+	if _pose_tw:
+		_pose_tw.kill()
+	swing.rotation = Vector3(0, -0.6, 0)
+	sword.rotation = Vector3(-PI / 2 + 0.1, 0, -PI / 2)
+	_pose_tw = create_tween()
+	_pose_tw.tween_property(swing, "rotation:y", 2.4, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pose_tw.tween_interval(0.08)
+	_pose_tw.tween_callback(_pose.bind(REST_SWING, REST_SWORD, 0.15))
+
+
+func _do_hit(big: bool) -> void:
+	var G := GameMain.I
+	var fwd := forward()
+	var reach := 2.9 if big else 2.3
+	var dmg := 1
+	if big:
+		dmg = 8 if G.has_relic("black_heart") else 3
+	var hit := false
+	for e in G.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var to := e.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d > reach + e.radius:
+			continue
+		if d > 0.6 and fwd.dot(to / d) < (-0.1 if big else 0.2):
+			continue
+		e.take_damage(dmg, fwd, big)
+		hit = true
+	var col := EMP_COL if big else Color("cfe3ff")
+	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, col, reach, big)
+	if hit:
+		G.on_player_hit_enemy(big)
 
 
 func press_parry() -> void:
-	if parry_active:
+	if parry_on or parry_cd > 0.0 or dodge_t > 0.0:
 		return
-	if parry_cd > 0.0:
-		return
-	parry_active = true
+	parry_on = true
 	parry_hit = false
 	parry_t = 0.0
-	var th = GameMain.I.nearest_threat(chest(), 8.0)
-	if th != null:
-		var d: Vector3 = th - global_position
-		target_yaw = atan2(-d.x, -d.z)
-		vis.rotation.y = target_yaw
-	_pan_to(PARRY_POS, PARRY_ROT, 0.05)
-	squash = -0.08
+	atk_hit_t = -1.0
+	_face(GameMain.I.nearest_threat(chest(), 8.0))
+	_pose(PARRY_SWING, PARRY_SWORD, maxf(parry_startup(), 0.04))
 	Sfx.play("swoosh", randf_range(0.9, 1.15), -4.0)
 
 
-## 공격이 닿았을 때 호출. 0 = 실패, 1 = 패링, 2 = 완벽 패링.
-## tti: 지금부터 실제로 몸에 닿기까지 남은 시간(초).
-func try_parry(tti: float) -> int:
-	if not parry_active:
-		return 0
+## 빨간 공격이 닿을 때 호출. 패링 판정 중이면 true.
+func try_parry(from: Vector3) -> bool:
+	if not parry_active():
+		return false
 	parry_hit = true
 	parry_cd = 0.0
-	var perfect := parry_t + tti <= perfect_window
-	rim_mat.emission_energy_multiplier = 5.0
-	create_tween().tween_property(rim_mat, "emission_energy_multiplier", 0.6, 0.3)
-	GameMain.I.on_parry(pan_world(), perfect)
-	return 2 if perfect else 1
-
-
-func hurt(from: Vector3) -> bool:
-	if invuln > 0.0 or dash_t > 0.0:
-		return false
-	invuln = 1.2
-	var away := global_position - from
-	away.y = 0.0
-	velocity += away.normalized() * 7.0
-	velocity.y = 4.0
-	squash = 0.25
-	GameMain.I.on_player_hurt(from)
+	_face(from)
+	set_empowered(true)
+	var spark := global_position + Vector3(0, 0.95, 0) + forward() * 0.55
+	GameMain.I.on_parry(spark)
 	return true
 
 
-func press_dash(dir: Vector3) -> void:
-	if dash_cd > 0.0 or dash_t > 0.0:
+func hurt(from: Vector3, dmg: int = 1) -> bool:
+	if iframes() or hp <= 0:
+		return false
+	hp = maxi(hp - dmg, 0)
+	invuln = 0.8
+	var away := global_position - from
+	away.y = 0.0
+	if away.length() > 0.01:
+		velocity += away.normalized() * 6.0
+	squash = 0.2
+	parry_on = false
+	_pose(REST_SWING, REST_SWORD, 0.1)
+	GameMain.I.on_player_hurt(dmg)
+	return true
+
+
+func press_dodge(dir: Vector3) -> void:
+	if stamina < 1.0 or dodge_t > 0.0:
 		return
+	stamina -= 1.0
 	var d := dir
 	if d.length() < 0.1:
-		d = Vector3(-sin(vis.rotation.y), 0, -cos(vis.rotation.y))
-	dash_dir = d.normalized()
-	dash_t = 0.2
-	dash_cd = dash_cd_max
+		d = -forward()
+	dodge_dir = d.normalized()
+	dodge_t = DODGE_TIME
+	parry_on = false
+	atk_hit_t = -1.0
 	squash = -0.15
-	target_yaw = atan2(-dash_dir.x, -dash_dir.z)
+	if dir.length() >= 0.1:
+		target_yaw = atan2(-dodge_dir.x, -dodge_dir.z)
+	_pose(REST_SWING, REST_SWORD, 0.1)
 	Sfx.play("dash")
-	Fx3D.burst(global_position + Vector3(0, 0.2, 0), Color(1, 1, 1), 10, 3.0, 0.1, 0.4, 0.0)
+	Fx3D.burst(global_position + Vector3(0, 0.3, 0), Color("cfe3ff"), 12, 3.0, 0.1, 0.4, 0.0)
 
 
-func _pan_to(pos: Vector3, rot: Vector3, dur: float) -> void:
-	if _pan_tw:
-		_pan_tw.kill()
-	_pan_tw = create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_pan_tw.tween_property(pan_pivot, "position", pos, dur)
-	_pan_tw.tween_property(pan_pivot, "rotation", rot, dur)
+func _pose(sw: Vector3, sd: Vector3, dur: float) -> void:
+	if _pose_tw:
+		_pose_tw.kill()
+	_pose_tw = create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_pose_tw.tween_property(swing, "rotation", sw, dur)
+	_pose_tw.tween_property(sword, "rotation", sd, dur)

@@ -1,0 +1,154 @@
+class_name Archer
+extends Enemy
+## 해골 궁수(원거리). 거리를 두고 화살을 쏩니다.
+## - 빨간 빛 화살: 패링하면 쏜 궁수에게 되돌아갑니다.
+## - 노란 빛 마법 화살: 패링 불가. 회피로 피하세요.
+
+const WIND := 0.85
+
+var state := "move"
+var t := 0.0
+var kind := "red"
+var shoot_cd := 1.5
+var strafe := 1.0
+var bow: Node3D
+var body: Node3D
+var nock: MeshInstance3D
+var yellow_chance := 0.25
+var arrow_speed := 12.0
+
+
+func _ready() -> void:
+	_setup_base(1.95, 0.4)
+	body = Node3D.new()
+	vis.add_child(body)
+	var bone := Color("f4efe6")
+	# 후드 망토
+	Toon.add(body, Toon.cyl(0.22, 0.4, 0.75, 18), Color("5a4a8a"), Vector3(0, 0.45, 0))
+	var ribs := Toon.add(body, Toon.sphere(0.2, 14), bone, Vector3(0, 0.72, -0.17), false)
+	ribs.scale = Vector3(1.0, 0.8, 0.4)
+	for i in 3:
+		Toon.add(body, Toon.box(Vector3(0.26, 0.025, 0.03)), Color("8a7fa0"), Vector3(0, 0.64 + i * 0.07, -0.25), false)
+	# 해골 머리
+	var head := Node3D.new()
+	head.position = Vector3(0, 1.2, 0)
+	body.add_child(head)
+	Toon.add(head, Toon.sphere(0.33, 22), bone)
+	var hood := Toon.add(head, Toon.sphere(0.37, 22), Color("5a4a8a"), Vector3(0, 0.06, 0.1))
+	hood.scale = Vector3(1.05, 1.0, 1.0)
+	for sx in [-1.0, 1.0]:
+		var sock := Toon.add(head, Toon.sphere(0.085, 12), Color("2b2236"), Vector3(0.12 * sx, -0.01, -0.29), false)
+		sock.scale = Vector3(1.0, 1.15, 0.5)
+		Toon.add(head, Toon.sphere(0.025, 8), Color("ff9ad1"), Vector3(0.12 * sx, -0.01, -0.33), true, 2.0)
+	var nose := Toon.add(head, Toon.cyl(0.0, 0.035, 0.06, 3), Color("2b2236"), Vector3(0, -0.1, -0.32), false)
+	nose.rotation.x = PI
+	for i in 4:
+		Toon.add(head, Toon.box(Vector3(0.04, 0.05, 0.02)), Color.WHITE, Vector3(-0.075 + i * 0.05, -0.2, -0.275), false)
+	# 활
+	bow = Node3D.new()
+	bow.position = Vector3(-0.38, 0.85, -0.25)
+	body.add_child(bow)
+	var bm := Toon.mat(Color("a8693f"), true, 0.0, 0.02)
+	glow_mats.append(bm)
+	for i in 7:
+		var a := lerpf(-1.05, 1.05, i / 6.0)
+		var seg := MeshInstance3D.new()
+		seg.mesh = Toon.cyl(0.03, 0.03, 0.2, 6)
+		seg.material_override = bm
+		seg.position = Vector3(0, sin(a) * 0.48, -cos(a) * 0.48 + 0.48 - 0.1)
+		seg.rotation.x = a
+		bow.add_child(seg)
+	var string := Toon.add(bow, Toon.cyl(0.006, 0.006, 0.82, 4), Color.WHITE, Vector3(0, 0, 0.1), false)
+	string.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	nock = Toon.add(bow, Toon.cyl(0.015, 0.015, 0.6, 6), Color("d8c8a8"), Vector3(0.0, 0, -0.1), false)
+	nock.rotation.x = PI / 2
+	nock.visible = false
+	_collect_mats(body)
+	strafe = 1.0 if randf() < 0.5 else -1.0
+
+
+func setup_floor(floor_n: int) -> void:
+	max_hp = 2 + floor_n / 4
+	hp = max_hp
+	yellow_chance = minf(0.2 + floor_n * 0.04, 0.45)
+	arrow_speed = minf(11.0 + floor_n * 0.4, 15.0)
+	shoot_cd = randf_range(0.8, 2.0)
+
+
+func aim_point() -> Vector3:
+	return global_position + Vector3(0, 1.0, 0)
+
+
+func interrupt(t_: float) -> void:
+	super.interrupt(t_)
+	state = "move"
+	shoot_cd = maxf(shoot_cd, 1.0)
+	nock.visible = false
+
+
+func _physics_process(delta: float) -> void:
+	if dead:
+		return
+	if _common(delta):
+		return
+	var G := GameMain.I
+	if not active or G.state != "play":
+		_move(Vector3.ZERO)
+		return
+	var p := G.player
+	var to := p.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	_face(p.global_position, delta, 8.0)
+	match state:
+		"move":
+			shoot_cd -= delta
+			var dir := to.normalized()
+			var v := Vector3(-dir.z, 0, dir.x) * strafe * 1.4
+			if d < 6.0:
+				v -= dir * 2.6
+			elif d > 10.0:
+				v += dir * 2.4
+			_move(v)
+			if get_slide_collision_count() > 0 and randf() < 0.05:
+				strafe = -strafe
+			if shoot_cd <= 0.0 and d < 17.0:
+				state = "aim"
+				t = 0.0
+				kind = "yellow" if randf() < yellow_chance else "red"
+				nock.visible = true
+				Sfx.play("warn" if kind == "red" else "warn_spike", 1.15, -5.0)
+		"aim":
+			t += delta
+			var k := minf(t / WIND, 1.0)
+			var flick := 1.0 if k > 0.75 and fmod(t, 0.08) < 0.04 else 0.0
+			set_glow(kind, k * 0.8 + flick * 0.4)
+			nock.position.z = lerpf(-0.1, 0.12, k)
+			_move(Vector3.ZERO)
+			if t >= WIND:
+				_fire()
+		"recover":
+			t += delta
+			_move(Vector3.ZERO)
+			if t > 0.45:
+				state = "move"
+
+
+func _fire() -> void:
+	var G := GameMain.I
+	state = "recover"
+	t = 0.0
+	set_glow("", 0.0)
+	nock.visible = false
+	shoot_cd = randf_range(1.8, 3.0)
+	var from := bow.global_position + Vector3(0, 0.05, 0)
+	var spd := arrow_speed * (0.85 if kind == "yellow" else 1.0)
+	var target := G.player.chest()
+	var pv := Vector3(G.player.velocity.x, 0, G.player.velocity.z)
+	for i in 2:
+		target = G.player.chest() + pv * (from.distance_to(target) / spd) * 0.8
+	var a := Arrow.new()
+	a.setup(from, target, spd, kind == "yellow", self)
+	G.world.add_child(a)
+	a.global_position = from
+	Sfx.play("arrow", randf_range(0.9, 1.1))

@@ -123,6 +123,54 @@ static func ring(pos: Vector3, color: Color, size: float = 1.6, flat: bool = fal
 	tw.chain().tween_callback(mi.queue_free)
 
 
+static var _arc: ArrayMesh
+
+
+static func _arc_mesh() -> ArrayMesh:
+	if _arc:
+		return _arc
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var n := 24
+	for i in n:
+		var a0 := lerpf(-1.5, 1.5, float(i) / n)
+		var a1 := lerpf(-1.5, 1.5, float(i + 1) / n)
+		var c0 := Color(1, 1, 1, float(i) / n)
+		var c1 := Color(1, 1, 1, float(i + 1) / n)
+		var in0 := Vector3(sin(a0) * 0.45, 0, -cos(a0) * 0.45)
+		var out0 := Vector3(sin(a0), 0, -cos(a0))
+		var in1 := Vector3(sin(a1) * 0.45, 0, -cos(a1) * 0.45)
+		var out1 := Vector3(sin(a1), 0, -cos(a1))
+		for v in [[in0, c0], [out0, c0], [out1, c1], [in0, c0], [out1, c1], [in1, c1]]:
+			st.set_color(v[1])
+			st.add_vertex(v[0])
+	_arc = st.commit()
+	return _arc
+
+
+## 검 휘두르기 궤적. yaw = 바라보는 방향.
+static func slash_arc(pos: Vector3, yaw: float, color: Color, radius: float, big: bool) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = _arc_mesh()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.vertex_color_use_as_albedo = true
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.albedo_color = color
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root().add_child(mi)
+	mi.global_position = pos
+	mi.rotation = Vector3(0.12 if big else 0.0, yaw, -0.15)
+	mi.scale = Vector3.ONE * radius * 0.85
+	var tw := mi.create_tween().set_parallel()
+	tw.tween_property(mi, "scale", Vector3.ONE * radius * 1.05, 0.22 if big else 0.16)
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.22 if big else 0.16)
+	tw.chain().tween_callback(mi.queue_free)
+
+
 static func pop_text(pos: Vector3, text: String, color: Color, k: float = 1.0) -> void:
 	var l := label(text, color, 96)
 	_root().add_child(l)

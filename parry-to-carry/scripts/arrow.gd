@@ -1,0 +1,101 @@
+class_name Arrow
+extends Node3D
+## 해골 궁수의 화살.
+## 빨간 화살은 패링하면 쏜 궁수에게 되돌아가 피해를 줍니다. 노란 마법 화살은 패링 불가.
+
+const HIT_R := 0.55
+const PARRY_R := 1.5
+
+var vel := Vector3.ZERO
+var spd := 12.0
+var yellow := false
+var deflected := false
+var shooter: Enemy
+var target: Enemy
+var life := 4.0
+var warned := false
+var light: OmniLight3D
+
+
+func setup(from: Vector3, to: Vector3, speed: float, is_yellow: bool, src: Enemy) -> void:
+	yellow = is_yellow
+	spd = speed
+	shooter = src
+	vel = (to - from).normalized() * speed
+
+
+func _ready() -> void:
+	var col := Enemy.YELLOW if yellow else Enemy.RED
+	if yellow:
+		var orb := Toon.add(self, Toon.sphere(0.16, 12), col, Vector3.ZERO, true, 3.0)
+		orb.scale = Vector3(0.8, 0.8, 1.8)
+		Toon.add(self, Toon.sphere(0.07, 8), Color.WHITE, Vector3(0, 0, -0.12), false, 2.0)
+	else:
+		var shaft := Toon.add(self, Toon.cyl(0.02, 0.02, 0.7, 6), Color("d8c8a8"), Vector3.ZERO, false)
+		shaft.rotation.x = PI / 2
+		var head := Toon.add(self, Toon.cyl(0.0, 0.06, 0.16, 4), col, Vector3(0, 0, -0.42), true, 3.0)
+		head.rotation.x = -PI / 2
+		for sx in [-1.0, 1.0]:
+			Toon.add(self, Toon.box(Vector3(0.12, 0.01, 0.14)), col, Vector3(0.04 * sx, 0, 0.3), false, 1.5)
+	light = OmniLight3D.new()
+	light.light_color = col
+	light.light_energy = 2.0
+	light.omni_range = 2.8
+	add_child(light)
+	_orient()
+
+
+func _orient() -> void:
+	if vel.length() > 0.01:
+		look_at(global_position + vel, Vector3.UP if absf(vel.normalized().y) < 0.95 else Vector3.RIGHT)
+
+
+func _physics_process(delta: float) -> void:
+	var G := GameMain.I
+	life -= delta
+	if life <= 0.0 or G.state != "play":
+		queue_free()
+		return
+	if deflected:
+		if not is_instance_valid(target) or target.dead:
+			target = G.nearest_enemy(global_position, 30.0, null)
+		if target:
+			vel = vel.lerp((target.aim_point() - global_position).normalized() * spd, 1.0 - exp(-12.0 * delta))
+		global_position += vel * delta
+		_orient()
+		if target and global_position.distance_to(target.aim_point()) < 0.8:
+			target.take_damage(3, vel, true)
+			queue_free()
+			return
+	else:
+		global_position += vel * delta
+		var p := G.player
+		var d := global_position.distance_to(p.chest())
+		if d < PARRY_R:
+			if not yellow:
+				if p.try_parry(global_position):
+					_deflect()
+					return
+			elif p.parry_on and not warned:
+				warned = true
+				G.dodge_only_warn(global_position)
+		if d < HIT_R and p.hurt(global_position, 1):
+			Fx3D.burst(global_position, light.light_color, 12, 4.0, 0.06)
+			queue_free()
+			return
+	if not G.inside_room(global_position) or global_position.y < 0.02 or G.hits_pillar(global_position):
+		Fx3D.burst(global_position, light.light_color, 8, 3.0, 0.05)
+		queue_free()
+
+
+func _deflect() -> void:
+	deflected = true
+	life = 3.0
+	target = shooter if is_instance_valid(shooter) and not shooter.dead else GameMain.I.nearest_enemy(global_position, 30.0, null)
+	spd = maxf(spd * 1.8, 18.0)
+	vel = ((target.aim_point() if target else global_position - vel) - global_position).normalized() * spd
+	light.light_color = Player.EMP_COL
+	for c in get_children():
+		if c is MeshInstance3D:
+			(c as MeshInstance3D).material_override = Toon.mat(Player.EMP_COL, false, 2.5)
+	_orient()

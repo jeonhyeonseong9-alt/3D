@@ -1,17 +1,172 @@
 class_name Enemy
-extends Node3D
-## 적 공통: 되받아친 탄의 목표가 되고, 기절할 수 있습니다.
+extends CharacterBody3D
+## 몬스터 공통: 체력, 피격 깜빡임, 밀려남, 경직, 공격 예고 빛.
+## 예고 빛: "red" = 패링 가능, "yellow" = 회피만 가능.
 
+const RED := Color(1.0, 0.18, 0.22)
+const YELLOW := Color(1.0, 0.82, 0.15)
+const HPBAR := preload("res://shaders/hpbar.gdshader")
+
+var hp := 3
+var max_hp := 3
 var dead := false
+var radius := 0.5
+var stun := 0.0
+var active := false
+var knock := Vector3.ZERO
+var vis: Node3D
+var hpbar: MeshInstance3D
+var glow: OmniLight3D
+var stun_lbl: Label3D
+var flash_mats: Array[StandardMaterial3D] = []
+var glow_mats: Array[StandardMaterial3D] = []
+var _flash := 0.0
+
+
+func _setup_base(bar_y: float, body_r: float) -> void:
+	collision_layer = 4
+	collision_mask = 1
+	radius = body_r
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = body_r
+	cap.height = maxf(1.2, body_r * 2.0)
+	col.shape = cap
+	col.position.y = cap.height * 0.5
+	add_child(col)
+	vis = Node3D.new()
+	add_child(vis)
+	hpbar = MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(0.9, 0.13)
+	hpbar.mesh = q
+	var sm := ShaderMaterial.new()
+	sm.shader = HPBAR
+	hpbar.material_override = sm
+	hpbar.position = Vector3(0, bar_y, 0)
+	hpbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	hpbar.visible = false
+	add_child(hpbar)
+	glow = OmniLight3D.new()
+	glow.omni_range = 4.5
+	glow.light_energy = 0.0
+	glow.position = Vector3(0, 1.3, -0.4)
+	add_child(glow)
+	stun_lbl = Fx3D.label("어질어질", Color("fff3a0"), 64)
+	stun_lbl.position = Vector3(0, bar_y + 0.4, 0)
+	stun_lbl.visible = false
+	add_child(stun_lbl)
+
+
+## 몸통 재질을 모아 둡니다(피격 시 하얗게 깜빡임). 무기 재질은 glow_mats에 따로.
+func _collect_mats(node: Node) -> void:
+	for c in node.get_children():
+		if c is MeshInstance3D:
+			var m := (c as MeshInstance3D).material_override as StandardMaterial3D
+			if m and not glow_mats.has(m):
+				m.emission_enabled = true
+				m.emission = Color.WHITE
+				m.emission_energy_multiplier = 0.0
+				flash_mats.append(m)
+		_collect_mats(c)
+
+
+func set_glow(kind: String, k: float) -> void:
+	if kind == "":
+		glow.light_energy = 0.0
+		for m in glow_mats:
+			m.emission_energy_multiplier = 0.0
+		return
+	var c := RED if kind == "red" else YELLOW
+	glow.light_color = c
+	glow.light_energy = 1.0 + k * 5.0
+	for m in glow_mats:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = 0.6 + k * 3.0
 
 
 func aim_point() -> Vector3:
-	return global_position + Vector3(0, 1.0, 0)
+	return global_position + Vector3(0, 0.9, 0)
 
 
-func take_hit(_from: Vector3) -> void:
-	pass
+func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
+	if dead:
+		return
+	hp -= dmg
+	hpbar.visible = true
+	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / max_hp, 0.0, 1.0))
+	knock = dir.normalized() * (7.0 if big else 3.0)
+	_flash = 1.0
+	Sfx.play("hit_enemy", randf_range(0.9, 1.1))
+	Fx3D.burst(aim_point(), Color("ffffff") if not big else Color("ffcf4a"), 14 if not big else 30, 5.0, 0.06)
+	Fx3D.pop_text(aim_point() + Vector3(0, 0.7, 0), str(dmg), Color("ffcf4a") if big else Color.WHITE, 0.9 if big else 0.6)
+	if big:
+		interrupt(0.6)
+	if hp <= 0:
+		die()
 
 
-func stun_for(_t: float) -> void:
-	pass
+## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리).
+func interrupt(t: float) -> void:
+	stun = maxf(stun, t)
+	set_glow("", 0.0)
+
+
+func stun_for(t: float) -> void:
+	if dead:
+		return
+	interrupt(t)
+	stun_lbl.visible = true
+
+
+func die() -> void:
+	dead = true
+	set_glow("", 0.0)
+	hpbar.visible = false
+	stun_lbl.visible = false
+	collision_layer = 0
+	GameMain.I.on_enemy_down(self)
+	Sfx.play("pop", randf_range(0.9, 1.1))
+	Fx3D.burst(aim_point(), Color("b9a6ff"), 30, 6.0, 0.1, 0.8)
+	var tw := create_tween()
+	tw.tween_property(vis, "scale", Vector3(1.4, 0.3, 1.4), 0.1)
+	tw.tween_property(vis, "scale", Vector3.ZERO, 0.15)
+	tw.tween_callback(queue_free)
+
+
+## 하위 클래스의 _physics_process 처음에 호출. 경직 중이면 true.
+func _common(delta: float) -> bool:
+	if _flash > 0.0:
+		_flash = maxf(_flash - delta * 6.0, 0.0)
+		for m in flash_mats:
+			m.emission_energy_multiplier = _flash * 1.5
+	knock = knock.move_toward(Vector3.ZERO, 30.0 * delta)
+	if stun > 0.0:
+		stun -= delta
+		vis.rotation.z = sin(stun * 18.0) * 0.12
+		if stun <= 0.0:
+			vis.rotation.z = 0.0
+			stun_lbl.visible = false
+		velocity = knock
+		velocity.y = 0.0
+		move_and_slide()
+		return true
+	return false
+
+
+func _move(v: Vector3) -> void:
+	velocity = v + knock
+	velocity.y = 0.0
+	move_and_slide()
+	global_position.y = 0.0
+
+
+func _face(target: Vector3, delta: float, rate: float = 10.0) -> void:
+	var d := target - global_position
+	if Vector2(d.x, d.z).length() > 0.01:
+		rotation.y = lerp_angle(rotation.y, atan2(-d.x, -d.z), 1.0 - exp(-rate * delta))
+
+
+func _fwd() -> Vector3:
+	return Vector3(-sin(rotation.y), 0, -cos(rotation.y))

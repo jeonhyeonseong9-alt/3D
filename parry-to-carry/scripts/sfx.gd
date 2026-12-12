@@ -30,6 +30,14 @@ func _ready() -> void:
 	lib["smash"] = _make(0.3, _s_smash)
 	lib["click"] = _make(0.06, _s_click)
 	lib["nope"] = _make(0.2, _s_nope)
+	lib["slash"] = _make(0.16, _s_slash)
+	lib["slash_big"] = _make(0.45, _s_slash_big)
+	lib["hit_enemy"] = _make(0.18, _s_hit_enemy)
+	lib["bell"] = _make(1.6, _s_bell)
+	lib["stun"] = _make(1.1, _s_stun)
+	lib["arrow"] = _make(0.25, _s_arrow)
+	lib["door"] = _make(1.0, _s_door)
+	lib["heal"] = _make(0.6, _s_heal)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -161,6 +169,62 @@ func _s_smash(t: float) -> float:
 
 func _s_click(t: float) -> float:
 	return sin(TAU * 1800.0 * t) * exp(-t * 60.0) * 0.4
+
+
+func _s_slash(t: float) -> float:
+	var n := _noise()
+	var env := pow(sin(PI * t / _dur), 2.0)
+	return (n - _lowpass(n, 0.12 + 0.3 * t / _dur)) * env * 0.55
+
+
+func _s_slash_big(t: float) -> float:
+	var n := _noise()
+	var env := pow(sin(PI * minf(t / 0.2, 1.0)), 2.0) if t < 0.2 else 0.0
+	var v := (n - _lowpass(n, 0.1)) * env * 0.5
+	v += sin(TAU * (70.0 - 30.0 * t) * t) * exp(-t * 7.0) * 0.6
+	v += sin(TAU * 2600.0 * t) * exp(-t * 12.0) * 0.12
+	return v
+
+
+func _s_hit_enemy(t: float) -> float:
+	return _sweep(t, 420.0, 110.0, 0.12) * exp(-t * 16.0) * 0.7 + _noise() * exp(-t * 45.0) * 0.45
+
+
+func _s_bell(t: float) -> float:
+	var f := 523.0
+	var v := sin(TAU * f * t) * 0.3 * exp(-t * 2.0)
+	v += sin(TAU * f * 2.0 * t) * 0.2 * exp(-t * 3.0)
+	v += sin(TAU * f * 2.76 * t) * 0.16 * exp(-t * 4.5)
+	v += sin(TAU * f * 5.4 * t) * 0.1 * exp(-t * 8.0)
+	return v + _noise() * exp(-t * 80.0) * 0.4
+
+
+func _s_stun(t: float) -> float:
+	var notes := [1568.0, 1319.0, 1047.0, 784.0]
+	var i := mini(int(t / 0.09), 3)
+	var f: float = notes[i]
+	var lt := t - i * 0.09
+	return (sin(TAU * f * t) + 0.4 * sin(TAU * f * 1.5 * t)) * exp(-lt * (8.0 if i < 3 else 3.0)) * 0.22
+
+
+func _s_arrow(t: float) -> float:
+	var v := sin(TAU * (240.0 - 60.0 * t) * t) * exp(-t * 18.0) * 0.5
+	v += sin(TAU * 960.0 * t) * exp(-t * 30.0) * 0.15
+	return v + _noise() * exp(-t * 70.0) * 0.3
+
+
+func _s_door(t: float) -> float:
+	var v := _lowpass(_noise(), 0.04) * 2.2 * minf(t * 8.0, 1.0) * exp(-t * 2.5)
+	if t > 0.8:
+		v += sin(TAU * 180.0 * t) * exp(-(t - 0.8) * 25.0) * 0.4
+	return v
+
+
+func _s_heal(t: float) -> float:
+	var notes := [784.0, 988.0, 1175.0, 1568.0]
+	var i := mini(int(t / 0.08), 3)
+	var f: float = notes[i]
+	return sin(TAU * f * t) * exp(-(t - i * 0.08) * 5.0) * 0.25
 
 
 func _s_nope(t: float) -> float:
