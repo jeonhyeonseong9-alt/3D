@@ -7,17 +7,23 @@ extends CharacterBody3D
 ##       빨간 빛 공격(검 베기, 빨간 화살)만 패링됩니다. 성공하면 다음 평타가 강화됩니다.
 ## 회피: 스태미나 2칸. 한 번에 1칸을 쓰고, 1칸은 1초에 다시 찹니다. 회피 중에는 무적.
 
-const SPEED := 5.0
-const ATK_CD := 0.52
-const ATK_HIT_DELAY := 0.16   # 뒤로 당겼다가 내리치는 예비 동작(묵직함)
+const SPEED := 5.4
+## 대검 휘두르기(끊김 없이 한 호흡으로 이어지는 큰 궤적)
+const ATK_ANIM := 0.5        # 한 번 휘두르는 전체 시간(관성으로 멈추는 동작 포함)
+const ATK_WIND := 0.11       # 예비 동작: 어깨 뒤로 검을 끌어올림
+const ATK_SWEEP_END := 0.3   # 크게 휘두르기가 끝나는 시점
+const ATK_HIT_T := 0.2       # 칼날이 정면을 지나며 맞는 순간
+const ATK_CHAIN := 0.32      # 이때부터 다음 베기로 반대 방향 이어 휘두르기 가능
+const WIND_SWORD := Vector3(-0.3, 0.0, -1.05)
+const SWEEP_SWORD := Vector3(-PI / 2 + 0.12, 0.0, -PI / 2)
 const PARRY_STARTUP := 0.12
 const PARRY_STARTUP_BH := 0.03
 const PARRY_ACTIVE := 0.38   # 패링 판정 시간(넉넉하게)
 const PARRY_RECOVER := 0.35
 const DODGE_SPEED := 13.5
 const DODGE_TIME := 0.3
-const ACCEL := 24.0          # 낮을수록 출발·정지가 묵직함
-const PARRY_RECOIL := 7.5    # 패링 성공 시 플레이어가 뒤로 밀리는 세기
+const ACCEL := 34.0          # 낮을수록 출발·정지가 묵직함
+const PARRY_RECOIL := 4.5    # 패링 성공 시 플레이어가 뒤로 밀리는 세기
 const STAMINA_MAX := 2.0
 const STAMINA_REGEN := 1.0
 const MAX_HP := 5
@@ -33,7 +39,14 @@ var input_enabled := false
 var bot_move := Vector2.ZERO
 var stamina := STAMINA_MAX
 var atk_cd := 0.0
-var atk_hit_t := -1.0
+var atk_hit_t := -1.0   # 양수면 이번 휘두르기의 타격이 아직 남음
+var atk_t := -1.0       # 휘두르기 진행 시간(-1 = 안 휘두름)
+var atk_dir := 1.0      # 1 = 오른쪽→왼쪽, -1 = 반대로 되돌려 벰
+var atk_buffer := 0.0   # 미리 누른 공격 입력(이어 베기)
+var _atk_t0 := 0.0
+var _atk_y0 := 0.0
+var _atk_q0 := Quaternion.IDENTITY
+var _atk_snd := false
 var atk_big := false
 var parry_on := false
 var parry_t := 9.0
@@ -190,20 +203,20 @@ func _build_sword() -> void:
 	Toon.add(sword, Toon.sphere(0.065, 12), SKIN)
 	Toon.add(sword, Toon.cyl(0.028, 0.028, 0.2, 10), Color("8a5a3c"), Vector3(0, 0.02, 0))
 	Toon.add(sword, Toon.sphere(0.045, 10), Color("ffcf3a"), Vector3(0, -0.1, 0))
-	Toon.add(sword, Toon.box(Vector3(0.3, 0.05, 0.07)), Color("ffcf3a"), Vector3(0, 0.13, 0))
+	Toon.add(sword, Toon.box(Vector3(0.38, 0.06, 0.08)), Color("ffcf3a"), Vector3(0, 0.13, 0))
 	var bl := MeshInstance3D.new()
-	bl.mesh = Toon.box(Vector3(0.075, 0.72, 0.025))
+	bl.mesh = Toon.box(Vector3(0.11, 0.95, 0.03))   # 넓고 긴 대검 날
 	blade_mat = Toon.mat(BLADE, true, 0.0, 0.02)
 	blade_mat.emission_enabled = true
 	blade_mat.emission = EMP_COL
 	blade_mat.emission_energy_multiplier = 0.0
 	bl.material_override = blade_mat
-	bl.position = Vector3(0, 0.51, 0)
+	bl.position = Vector3(0, 0.63, 0)
 	sword.add_child(bl)
 	var tip := MeshInstance3D.new()
-	tip.mesh = Toon.cyl(0.0, 0.053, 0.12, 4)
+	tip.mesh = Toon.cyl(0.0, 0.078, 0.15, 4)
 	tip.material_override = blade_mat
-	tip.position = Vector3(0, 0.93, 0)
+	tip.position = Vector3(0, 1.175, 0)
 	tip.rotation.y = PI / 4
 	tip.scale = Vector3(1.0, 1.0, 0.35)
 	sword.add_child(tip)
@@ -250,7 +263,7 @@ func reset_state(full: bool) -> void:
 		hp = MAX_HP
 	stamina = STAMINA_MAX
 	atk_cd = 0.0
-	atk_hit_t = -1.0
+	_cancel_attack()
 	parry_on = false
 	parry_cd = 0.0
 	dodge_t = 0.0
@@ -304,10 +317,23 @@ func _physics_process(delta: float) -> void:
 			if not parry_hit:
 				parry_cd = PARRY_RECOVER
 			_pose(REST_SWING, REST_SWORD, 0.16)
-	if atk_hit_t >= 0.0:
-		atk_hit_t -= delta
-		if atk_hit_t < 0.0:
+	if atk_t >= 0.0:
+		atk_t += delta
+		_attack_anim()
+		if atk_hit_t > 0.0 and atk_t >= ATK_HIT_T:
+			atk_hit_t = -1.0
 			_do_hit(atk_big)
+		if atk_t >= ATK_ANIM:
+			atk_t = -1.0
+			_pose(REST_SWING, REST_SWORD, 0.28)
+	elif hp > 0:
+		vis.rotation.x = lerpf(vis.rotation.x, 0.0, 1.0 - exp(-12.0 * delta))
+		vis.rotation.z = lerpf(vis.rotation.z, 0.0, 1.0 - exp(-12.0 * delta))
+	if atk_buffer > 0.0:
+		atk_buffer -= delta
+		if input_enabled and stagger_t <= 0.0 and not parry_on and (atk_t < 0.0 or atk_t >= ATK_CHAIN) and dodge_t <= DODGE_TIME * 0.5:
+			atk_buffer = 0.0
+			press_attack()
 
 	var inp := Vector2.ZERO
 	if input_enabled and stagger_t <= 0.0:
@@ -332,13 +358,13 @@ func _physics_process(delta: float) -> void:
 		# 구르기: 처음엔 빠르고 끝으로 갈수록 느려짐
 		hv = dodge_dir * DODGE_SPEED * (0.45 + 0.55 * dodge_t / DODGE_TIME)
 		if dodge_t <= 0.0:
-			dodge_rec = 0.12
+			dodge_rec = 0.05
 	else:
 		var mult := 1.0
 		if parry_on:
 			mult = 0.25
-		elif atk_cd > 0.12:
-			mult = 0.15
+		elif atk_t >= 0.0:
+			mult = 0.5   # 휘두르는 동안에도 관성으로 흘러가듯 이동
 		elif dodge_rec > 0.0:
 			mult = 0.35
 		hv = hv.move_toward(dir * SPEED * mult, ACCEL * delta)
@@ -380,10 +406,25 @@ func _face(p) -> void:
 
 
 func press_attack() -> void:
-	if atk_cd > 0.0 or dodge_t > 0.0 or parry_on:
+	if parry_on or stagger_t > 0.0:
+		return
+	var fast := false
+	if dodge_t > 0.0:
+		# 구르기 후반이면 바로 끊고 베기(회피 후 공격 딜레이 감소). 초반이면 입력을 기억해 둠.
+		if dodge_t > DODGE_TIME * 0.5:
+			atk_buffer = 0.35
+			return
+		dodge_t = 0.0
+		dodge_rec = 0.0
+		fast = true
+	elif dodge_rec > 0.0:
+		fast = true
+	if atk_t >= 0.0 and atk_t < ATK_CHAIN:
+		atk_buffer = 0.35   # 휘두르는 중에 누르면 이어 베기로 예약
 		return
 	var G := GameMain.I
-	atk_cd = ATK_CD
+	# 이어 베기면 반대 방향으로 되돌려 벱니다.
+	atk_dir = -atk_dir if atk_t >= 0.0 else 1.0
 	# 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줍니다. 없으면 카메라 방향으로 벱니다.
 	var cam_fwd := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
 	var best: Enemy = null
@@ -403,30 +444,63 @@ func press_attack() -> void:
 		target_yaw = G.cam_yaw
 		vis.rotation.y = target_yaw
 	atk_big = empowered
-	atk_hit_t = ATK_HIT_DELAY
 	if empowered:
 		set_empowered(false)
-	_swing_anim()
-	Sfx.play("slash_big" if atk_big else "slash", randf_range(0.92, 1.1))
-
-
-func _swing_anim() -> void:
 	if _pose_tw:
 		_pose_tw.kill()
-	# 예비 동작: 검을 뒤로 크게 당겼다가(0.13초) 단숨에 내리칩니다.
-	sword.rotation = Vector3(-PI / 2 + 0.1, 0, -PI / 2)
-	_pose_tw = create_tween()
-	_pose_tw.tween_property(swing, "rotation", Vector3(0, -1.25, 0), 0.13).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	_pose_tw.tween_property(swing, "rotation", Vector3(0, 2.5, 0), 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_pose_tw.tween_interval(0.14)
-	_pose_tw.tween_callback(_pose.bind(REST_SWING, REST_SWORD, 0.22))
+	# 회피 직후에는 예비 동작을 대부분 건너뛰고 바로 휘두름
+	_atk_t0 = ATK_WIND * 0.75 if fast else 0.0
+	atk_t = _atk_t0
+	atk_cd = ATK_CHAIN - _atk_t0
+	atk_hit_t = 1.0
+	atk_buffer = 0.0
+	_atk_y0 = swing.rotation.y
+	_atk_q0 = sword.quaternion
+	_atk_snd = false
+	Sfx.play("swoosh", 0.7, -8.0)
+
+
+func _cancel_attack() -> void:
+	atk_hit_t = -1.0
+	atk_t = -1.0
+	atk_buffer = 0.0
+
+
+## 대검 궤적: 예비 동작(끌어올림) → 큰 원을 그리며 휘두르기(가운데가 가장 빠름) → 관성으로 조금 더 돌다 멈춤.
+## 몸도 휘두르는 쪽으로 실립니다.
+func _attack_anim() -> void:
+	var back := -1.35 if atk_dir > 0.0 else 2.95
+	var end := 2.6 if atk_dir > 0.0 else -1.25
+	var q_wind := Quaternion(Basis.from_euler(WIND_SWORD))
+	var q_sweep := Quaternion(Basis.from_euler(SWEEP_SWORD))
+	var yaw: float
+	if atk_t < ATK_WIND:
+		var k := clampf((atk_t - _atk_t0) / maxf(ATK_WIND - _atk_t0, 0.001), 0.0, 1.0)
+		var e := sin(k * PI * 0.5)
+		yaw = lerpf(_atk_y0, back, e)
+		sword.quaternion = _atk_q0.slerp(q_wind, e)
+	elif atk_t < ATK_SWEEP_END:
+		if not _atk_snd:
+			_atk_snd = true
+			Sfx.play("slash_big" if atk_big else "slash", randf_range(0.8, 0.92))
+		var k := (atk_t - ATK_WIND) / (ATK_SWEEP_END - ATK_WIND)
+		yaw = lerpf(back, end, k * k * (3.0 - 2.0 * k))
+		sword.quaternion = q_wind.slerp(q_sweep, minf(k * 1.8, 1.0))
+	else:
+		var k := (atk_t - ATK_SWEEP_END) / (ATK_ANIM - ATK_SWEEP_END)
+		yaw = lerpf(end, end + 0.3 * atk_dir, 1.0 - (1.0 - k) * (1.0 - k))
+		sword.quaternion = q_sweep
+	swing.rotation = Vector3(0, yaw, 0)
+	var body_k := sin(PI * clampf(atk_t / ATK_ANIM, 0.0, 1.0))
+	vis.rotation.x = -0.14 * body_k
+	vis.rotation.z = 0.1 * body_k * atk_dir
 
 
 func _do_hit(big: bool) -> void:
 	var G := GameMain.I
 	var fwd := forward()
 	var reach := 3.1 if big else 2.5
-	push += fwd * (5.0 if big else 3.5)   # 한 발 내디디며 벰
+	push += fwd * (3.2 if big else 2.2)   # 몸을 실어 한 발 내디딤
 	var dmg := 1
 	if big:
 		dmg = 8 if G.has_relic("black_heart") else 3
@@ -444,7 +518,7 @@ func _do_hit(big: bool) -> void:
 		e.take_damage(dmg, fwd, big)
 		hit = true
 	var col := EMP_COL if big else Color("cfe3ff")
-	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, col, reach, big)
+	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, col, reach, big, atk_dir)
 	if hit:
 		G.on_player_hit_enemy(big)
 
@@ -455,7 +529,7 @@ func press_parry() -> void:
 	parry_on = true
 	parry_hit = false
 	parry_t = 0.0
-	atk_hit_t = -1.0
+	_cancel_attack()
 	_face(GameMain.I.nearest_threat(chest(), 8.0))
 	_pose(PARRY_SWING, PARRY_SWORD, maxf(parry_startup(), 0.04))
 	Sfx.play("swoosh", randf_range(0.9, 1.15), -4.0)
@@ -490,8 +564,8 @@ func hurt(from: Vector3, dmg: int = 1) -> bool:
 	if away.length() > 0.01:
 		push = away.normalized() * (6.0 + dmg * 2.0)
 	squash = 0.25
-	stagger_t = 0.28 + dmg * 0.08   # 맞으면 잠깐 비틀거려 조작 불가
-	atk_hit_t = -1.0
+	stagger_t = 0.18 + dmg * 0.05   # 맞으면 잠깐 비틀거려 조작 불가
+	_cancel_attack()
 	parry_on = false
 	_pose(REST_SWING, REST_SWORD, 0.1)
 	GameMain.I.on_player_hurt(dmg)
@@ -508,7 +582,7 @@ func press_dodge(dir: Vector3) -> void:
 	dodge_dir = d.normalized()
 	dodge_t = DODGE_TIME
 	parry_on = false
-	atk_hit_t = -1.0
+	_cancel_attack()
 	squash = -0.15
 	_pose(REST_SWING, REST_SWORD, 0.1)
 	Sfx.play("dash")

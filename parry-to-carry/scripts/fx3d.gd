@@ -149,7 +149,7 @@ static func _arc_mesh() -> ArrayMesh:
 
 
 ## 검 휘두르기 궤적. yaw = 바라보는 방향.
-static func slash_arc(pos: Vector3, yaw: float, color: Color, radius: float, big: bool) -> void:
+static func slash_arc(pos: Vector3, yaw: float, color: Color, radius: float, big: bool, dir: float = 1.0) -> void:
 	var mi := MeshInstance3D.new()
 	mi.mesh = _arc_mesh()
 	var m := StandardMaterial3D.new()
@@ -163,11 +163,12 @@ static func slash_arc(pos: Vector3, yaw: float, color: Color, radius: float, big
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_root().add_child(mi)
 	mi.global_position = pos
-	mi.rotation = Vector3(0.12 if big else 0.0, yaw, -0.15)
-	mi.scale = Vector3.ONE * radius * 0.85
+	mi.rotation = Vector3(0.12 if big else 0.0, yaw - 0.35 * dir, -0.15 * dir)
+	mi.scale = Vector3(dir, 1.0, 1.0) * radius * 0.85
 	var tw := mi.create_tween().set_parallel()
-	tw.tween_property(mi, "scale", Vector3.ONE * radius * 1.05, 0.22 if big else 0.16)
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.22 if big else 0.16)
+	tw.tween_property(mi, "scale", Vector3(dir, 1.0, 1.0) * radius * 1.05, 0.3 if big else 0.24)
+	tw.tween_property(mi, "rotation:y", yaw + 0.25 * dir, 0.3 if big else 0.24).set_ease(Tween.EASE_OUT)   # 궤적이 휘두르는 방향으로 흘러감
+	tw.tween_property(m, "albedo_color:a", 0.0, 0.3 if big else 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.chain().tween_callback(mi.queue_free)
 
 

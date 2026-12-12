@@ -32,6 +32,7 @@ var fade_rect: ColorRect
 var title_layer: Control
 var over_layer: Control
 var inventory: Inventory
+var settings: SettingsPanel
 var _btw: Tween
 var _t := 0.0
 
@@ -233,7 +234,7 @@ func _ready() -> void:
 	hud_root.add_child(hp)
 	var hv := VBoxContainer.new()
 	hp.add_child(hv)
-	hv.add_child(lbl("WASD 이동   좌클릭 평타   우클릭 패링   Space 회피   I 인벤토리", F_BODY, 15, Color.WHITE))
+	hv.add_child(lbl("WASD 이동   좌클릭 평타   우클릭 패링   Space 회피   I 인벤토리   Esc 소리 설정", F_BODY, 15, Color.WHITE))
 	var legend := HBoxContainer.new()
 	legend.add_theme_constant_override("separation", 14)
 	hv.add_child(legend)
@@ -273,24 +274,39 @@ func _process(delta: float) -> void:
 
 func _input(e: InputEvent) -> void:
 	var G := GameMain.I
-	if e.is_action_pressed("inventory"):
+	if e.is_action_pressed("inventory") and not settings:
 		if inventory:
 			close_inventory()
 		elif G.state == "play" or G.state == "cleared":
 			open_inventory()
 		get_viewport().set_input_as_handled()
-	elif inventory and e.is_action_pressed("ui_cancel"):
-		close_inventory()
+	elif e.is_action_pressed("ui_cancel"):
+		if inventory:
+			close_inventory()
+		elif settings:
+			close_settings()
+		elif G.state in ["play", "cleared", "title", "dead"]:
+			open_settings()
 		get_viewport().set_input_as_handled()
 
 
-func open_inventory() -> void:
-	if inventory:
-		return
-	var G := GameMain.I
-	G._reset_time()
+func _pause_for_overlay() -> void:
+	GameMain.I._reset_time()
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _resume_from_overlay() -> void:
+	get_tree().paused = false
+	var G := GameMain.I
+	if not G.test_mode and (G.state == "play" or G.state == "cleared"):
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+func open_inventory() -> void:
+	if inventory or settings:
+		return
+	_pause_for_overlay()
 	inventory = Inventory.new()
 	root.add_child(inventory)
 	Sfx.play("click")
@@ -301,9 +317,26 @@ func close_inventory() -> void:
 		return
 	inventory.queue_free()
 	inventory = null
-	get_tree().paused = false
-	if not GameMain.I.test_mode:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_resume_from_overlay()
+	Sfx.play("click")
+
+
+## 소리 설정 창 (Esc / 타이틀의 '소리 설정' 버튼)
+func open_settings() -> void:
+	if settings or inventory:
+		return
+	_pause_for_overlay()
+	settings = SettingsPanel.new()
+	root.add_child(settings)
+	Sfx.play("click")
+
+
+func close_settings() -> void:
+	if not settings:
+		return
+	settings.queue_free()
+	settings = null
+	_resume_from_overlay()
 	Sfx.play("click")
 
 
@@ -414,7 +447,13 @@ func show_title(cb: Callable) -> void:
 	v.add_child(bc)
 	var b := big_button("모험 시작", Color("ff7a3c"))
 	b.pressed.connect(cb)
-	bc.add_child(b)
+	var btns := HBoxContainer.new()
+	btns.add_theme_constant_override("separation", 16)
+	bc.add_child(btns)
+	btns.add_child(b)
+	var sb_btn := big_button("소리 설정", Color("6a5f82"), 200)
+	sb_btn.pressed.connect(open_settings)
+	btns.add_child(sb_btn)
 	var how := PanelContainer.new()
 	how.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.8), 16, 3, Color("6a5f82"), 0, 14))
 	var hc := CenterContainer.new()

@@ -71,7 +71,7 @@ func _ready() -> void:
 func setup_floor(floor_n: int) -> void:
 	max_hp = 2 + floor_n / 4
 	hp = max_hp
-	yellow_chance = minf(0.2 + floor_n * 0.04, 0.45)
+	yellow_chance = minf(0.04 + floor_n * 0.012, 0.1)   # 회피 전용 화살은 드물게
 	arrow_speed = minf(11.0 + floor_n * 0.4, 15.0)
 	shoot_cd = randf_range(0.8, 2.0)
 
@@ -98,7 +98,7 @@ func grant_token() -> void:
 	state = "aim"
 	t = 0.0
 	_flared = false
-	kind = "yellow" if randf() < yellow_chance else "red"
+	kind = "yellow" if kind != "yellow" and randf() < yellow_chance else "red"
 	nock.visible = true
 	Sfx.play("warn" if kind == "red" else "warn_spike", 1.15, -10.0)
 

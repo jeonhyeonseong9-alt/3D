@@ -11,6 +11,7 @@ var _dur := 1.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_setup_buses()
 	for i in 14:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
@@ -55,6 +56,7 @@ func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
 	pl.stream = lib[sound]
 	pl.pitch_scale = pitch
 	pl.volume_db = vol_db
+	pl.bus = "Cue" if CUE_SOUNDS.has(sound) else "SFX"
 	pl.play()
 
 
@@ -272,3 +274,58 @@ func _s_charge(t: float) -> float:
 	var v := sin(TAU * f * t) * 0.3 + sin(TAU * f * 2.01 * t) * 0.14
 	v += _lowpass(_noise(), 0.1 + 0.3 * k) * 0.35 * k
 	return v * trem * minf(t * 6.0, 1.0) * (0.35 + 0.65 * k)
+
+
+# ───────────────────────── 음량 (설정 창에서 조절, user://settings.cfg에 저장)
+
+## 공격 경고음(섬광 '팅'/'두웅', 예고음, 기 모으기)은 따로 조절할 수 있게 "Cue" 버스로 보냅니다.
+const CUE_SOUNDS := ["glint", "glint_y", "warn", "warn_spike", "charge"]
+const SETTINGS_PATH := "user://settings.cfg"
+const BUS_NAMES := {"Master": "전체 소리", "SFX": "효과음", "Cue": "공격 경고음"}
+
+var vol := {"Master": 0.8, "SFX": 1.0, "Cue": 1.0}
+var muted := false
+
+
+func _setup_buses() -> void:
+	for b in ["SFX", "Cue"]:
+		if AudioServer.get_bus_index(b) < 0:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, b)
+			AudioServer.set_bus_send(i, "Master")
+	var cf := ConfigFile.new()
+	if cf.load(SETTINGS_PATH) == OK:
+		for b in vol.keys():
+			vol[b] = clampf(float(cf.get_value("audio", b, vol[b])), 0.0, 1.0)
+		muted = bool(cf.get_value("audio", "muted", false))
+	_apply()
+
+
+func _apply() -> void:
+	for b in vol.keys():
+		var i := AudioServer.get_bus_index(b)
+		var v: float = vol[b]
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.0001)))
+		AudioServer.set_bus_mute(i, v <= 0.001 or (b == "Master" and muted))
+
+
+## 음량 설정(0~1). 바로 적용하고 저장합니다.
+func set_volume(bus: String, v: float) -> void:
+	vol[bus] = clampf(v, 0.0, 1.0)
+	_apply()
+	save()
+
+
+func set_muted(m: bool) -> void:
+	muted = m
+	_apply()
+	save()
+
+
+func save() -> void:
+	var cf := ConfigFile.new()
+	for b in vol.keys():
+		cf.set_value("audio", b, vol[b])
+	cf.set_value("audio", "muted", muted)
+	cf.save(SETTINGS_PATH)

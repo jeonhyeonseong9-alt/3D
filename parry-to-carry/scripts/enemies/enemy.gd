@@ -104,7 +104,7 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 	hp -= dmg
 	hpbar.visible = true
 	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / max_hp, 0.0, 1.0))
-	knock = dir.normalized() * (7.5 if big else 4.5)   # 맞으면 뒤로 밀림(패링 반동 11보다 약하게)
+	knock = dir.normalized() * (5.5 if big else 3.5)   # 맞으면 뒤로 밀림(패링 반동 7보다 약하게)
 	_flash = 1.0
 	Sfx.play("hit_enemy", randf_range(0.9, 1.1))
 	Fx3D.burst(aim_point(), Color("ffffff") if not big else Color("ffcf4a"), 14 if not big else 30, 5.0, 0.06)

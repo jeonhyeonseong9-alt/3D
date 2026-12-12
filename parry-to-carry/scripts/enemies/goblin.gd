@@ -8,7 +8,7 @@ extends Enemy
 const WIND_RED := 0.65
 const WIND_YELLOW := 1.9   # 노란 강공격: 기를 모으는 긴 준비 동작
 ## 패링당했을 때 뒤로 튕겨 나가는 세기(평타 넉백보다 큼)
-const PARRY_KNOCK := 11.0
+const PARRY_KNOCK := 7.0
 const SPIN_R := 2.9
 
 var state := "wait"   # wait(바깥 자리에서 대기), approach(토큰 받고 접근), wind(공격 준비), recover
@@ -98,7 +98,7 @@ func _ready() -> void:
 func setup_floor(floor_n: int) -> void:
 	max_hp = 3 + floor_n / 3
 	hp = max_hp
-	yellow_chance = minf(0.2 + floor_n * 0.04, 0.45)
+	yellow_chance = minf(0.05 + floor_n * 0.015, 0.14)   # 강공격은 드물게
 	speed = minf(2.8 + floor_n * 0.12, 4.0)
 
 
@@ -223,7 +223,8 @@ func _start_wind() -> void:
 	state = "wind"
 	t = 0.0
 	_flared = false
-	kind = "yellow" if randf() < yellow_chance else "red"
+	# 강공격은 드물게, 두 번 연속으로는 안 씀
+	kind = "yellow" if kind != "yellow" and randf() < yellow_chance else "red"
 	if kind == "red":
 		Sfx.play("warn", 1.0, -9.0)
 	else:

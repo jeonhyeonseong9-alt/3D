@@ -57,6 +57,7 @@ func until(cond: Callable, timeout: float) -> bool:
 func _run() -> void:
 	await wait(1.5)
 	await shot("01_title")
+	await _test_settings()
 	G.start_run()
 	await wait(1.4)
 	await shot("02_floor1")
@@ -65,6 +66,7 @@ func _run() -> void:
 	await wait(0.9)
 	await shot("06_cleared_" + G.state)
 	print("FLOOR1 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped)
+	await _test_dodge_attack()
 	await until(func(): return G.floor_n >= 2 and G.state == "play", 25.0)
 	# 노란 빛(회피 전용) 공격도 확인하려고 2층은 확률을 높입니다
 	for e in G.enemies:
@@ -253,3 +255,50 @@ func _on_parried() -> void:
 	await wait(0.55)
 	print("SLOWMO time_scale=%.2f" % Engine.time_scale)
 	shot("05c_slowmo")
+
+
+## 소리 설정 창: 열기 → 막대 조절 → 모두 끄기/켜기 → 닫기. 사용자의 원래 설정은 끝나고 되돌립니다.
+func _test_settings() -> void:
+	var orig: Dictionary = Sfx.vol.duplicate()
+	var orig_mute: bool = Sfx.muted
+	G.hud.open_settings()
+	await wait(0.3)
+	var sp := G.hud.settings
+	(sp.sliders["SFX"] as HSlider).value = 60
+	(sp.sliders["Cue"] as HSlider).value = 100
+	await wait(0.2)
+	await shot("01b_settings")
+	print("SETTINGS vol=", Sfx.vol, " sfx_db=%.1f" % AudioServer.get_bus_volume_db(AudioServer.get_bus_index("SFX")), " paused=", get_tree().paused)
+	sp._toggle_mute()
+	print("SETTINGS muted=", Sfx.muted, " master_mute=", AudioServer.is_bus_mute(0))
+	sp._toggle_mute()
+	G.hud.close_settings()
+	for b in orig.keys():
+		Sfx.vol[b] = orig[b]
+	Sfx.set_muted(orig_mute)
+	print("SETTINGS restored=", Sfx.vol, " paused=", get_tree().paused)
+
+
+## 회피 직후 평타: 구르기 후반에 누르면 바로 끊고 베기가 나가는지.
+func _test_dodge_attack() -> void:
+	bot = false
+	var p := G.player
+	p.bot_move = Vector2.ZERO
+	await wait(0.5)
+	p.press_dodge(Vector3.FORWARD)
+	await wait(0.2)
+	var t0 := Time.get_ticks_msec()
+	p.press_attack()
+	var started := p.atk_t >= 0.0
+	await until(func(): return p.atk_hit_t < 0.0, 1.0)
+	print("DODGE_ATTACK started=", started, " dodge_left=%.2f" % p.dodge_t, " hit_after_ms=", Time.get_ticks_msec() - t0)
+	# 이어 베기(반대 방향)
+	await wait(0.4)
+	p.press_attack()
+	await wait(0.2)
+	p.press_attack()
+	await wait(0.18)
+	await shot("06b_combo_swing")
+	print("COMBO atk_dir=", p.atk_dir)
+	await wait(0.5)
+	bot = true

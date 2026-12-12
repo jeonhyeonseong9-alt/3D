@@ -497,7 +497,7 @@ func player_died() -> void:
 func on_parry(pos: Vector3) -> void:
 	stats["parry"] += 1
 	parried.emit()
-	# 강렬한 임팩트: 무거운 금속음 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 2초 슬로우
+	# 강렬한 임팩트: 무거운 금속음 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 짧은 슬로우
 	Sfx.play("parry", randf_range(0.97, 1.05))
 	Sfx.play("parry_heavy", 1.0, 2.0)
 	Fx3D.flare(pos, Color(1.0, 0.85, 0.45), 5.5)
@@ -508,9 +508,9 @@ func on_parry(pos: Vector3) -> void:
 	Fx3D.ring(player.global_position + Vector3(0, 0.1, 0), Color("ffe9a0"), 3.6, true)
 	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
 	hud.flash_parry()
-	add_shake(0.75)
-	fov_kick(1.0)
-	hitstop(0.12)
+	add_shake(0.5)
+	fov_kick(0.6)
+	hitstop(0.08)
 	slowmo()
 	if has_relic("bell"):
 		# 종: 주변 광역 충격파(피해 + 밀쳐내기, 기절 없음)
@@ -526,7 +526,7 @@ func on_parry(pos: Vector3) -> void:
 				if d.length() < r + e.radius:
 					e.take_damage(1, d, false)
 					if not e.dead:
-						e.knock = d.normalized() * 9.0
+						e.knock = d.normalized() * 6.0
 	if has_relic("hourglass"):
 		parry_count += 1
 		if parry_count >= 5:
@@ -543,12 +543,12 @@ func on_parry(pos: Vector3) -> void:
 func on_player_hit_enemy(big: bool) -> void:
 	if big:
 		stats["big_hits"] += 1
-		add_shake(0.55)
-		fov_kick(0.6)
+		add_shake(0.4)
+		fov_kick(0.4)
 		hitstop(0.14)
 	else:
-		add_shake(0.22)
-		fov_kick(0.25)
+		add_shake(0.15)
+		fov_kick(0.15)
 		hitstop(0.1)
 
 
@@ -556,7 +556,7 @@ func on_player_hurt(dmg: int) -> void:
 	stats["hurt"] += 1
 	Sfx.play("hit")
 	Sfx.play("hit_enemy", 0.6)
-	add_shake(0.7)
+	add_shake(0.55)
 	fov_kick(0.5)
 	hud.flash_hurt()
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "-%d" % dmg, Color("ff6b6b"), 0.9)
@@ -585,10 +585,10 @@ func dodge_only_warn(pos: Vector3) -> void:
 # ───────────────────────── 시간 연출 (히트스톱 + 슬로우)
 # 실제 시간 기준으로 매 프레임 Engine.time_scale을 계산합니다. 둘이 겹치면 더 느린 쪽.
 
-const SLOW_MIN := 0.22    # 슬로우가 가장 깊을 때 속도
-const SLOW_IN := 0.12     # 느려지는 데 걸리는 시간(짧게)
-const SLOW_HOLD := 0.38   # 가장 느린 상태 유지
-const SLOW_TOTAL := 2.0   # 전체 2초 — 나머지 1.5초 동안 천천히 원래 속도로(페이드 아웃이 더 김)
+const SLOW_MIN := 0.45    # 슬로우가 가장 깊을 때 속도(가볍게)
+const SLOW_IN := 0.08     # 느려지는 데 걸리는 시간(짧게)
+const SLOW_HOLD := 0.15   # 가장 느린 상태 유지
+const SLOW_TOTAL := 1.0   # 전체 1초 — 나머지 0.77초 동안 원래 속도로(페이드 아웃이 더 김)
 
 var _hs_end := 0
 var _slow_start := -1
