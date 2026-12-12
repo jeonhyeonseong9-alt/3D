@@ -1,6 +1,6 @@
 class_name Archer
 extends Enemy
-## 해골 궁수(원거리). 거리를 두고 화살을 쏩니다.
+## 해골 궁수(원거리). 거리를 두고 옆걸음치다가, 공격 토큰을 받았을 때만 화살을 쏩니다.
 ## - 빨간 빛 화살: 패링하면 쏜 궁수에게 되돌아갑니다.
 ## - 노란 빛 마법 화살: 패링 불가. 회피로 피하세요.
 
@@ -16,6 +16,7 @@ var body: Node3D
 var nock: MeshInstance3D
 var yellow_chance := 0.25
 var arrow_speed := 12.0
+var _flared := false
 
 
 func _ready() -> void:
@@ -86,6 +87,22 @@ func interrupt(t_: float) -> void:
 	nock.visible = false
 
 
+func wants_token() -> bool:
+	if not active or dead or stun > 0.0 or state != "move" or shoot_cd > 0.0:
+		return false
+	return global_position.distance_to(GameMain.I.player.global_position) < 17.0
+
+
+func grant_token() -> void:
+	super.grant_token()
+	state = "aim"
+	t = 0.0
+	_flared = false
+	kind = "yellow" if randf() < yellow_chance else "red"
+	nock.visible = true
+	Sfx.play("warn" if kind == "red" else "warn_spike", 1.15, -10.0)
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
@@ -112,16 +129,13 @@ func _physics_process(delta: float) -> void:
 			_move(v)
 			if get_slide_collision_count() > 0 and randf() < 0.05:
 				strafe = -strafe
-			if shoot_cd <= 0.0 and d < 17.0:
-				state = "aim"
-				t = 0.0
-				kind = "yellow" if randf() < yellow_chance else "red"
-				nock.visible = true
-				Sfx.play("warn" if kind == "red" else "warn_spike", 1.15, -5.0)
 		"aim":
 			t += delta
 			var k := minf(t / WIND, 1.0)
-			var flick := 1.0 if k > 0.75 and fmod(t, 0.08) < 0.04 else 0.0
+			if not _flared and t >= WIND - FLARE_LEAD:
+				_flared = true
+				flash_cue(bow.global_position, kind)
+			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
 			set_glow(kind, k * 0.8 + flick * 0.4)
 			nock.position.z = lerpf(-0.1, 0.12, k)
 			_move(Vector3.ZERO)
@@ -137,6 +151,7 @@ func _physics_process(delta: float) -> void:
 func _fire() -> void:
 	var G := GameMain.I
 	state = "recover"
+	give_back_token()   # 한 발 쏘면 토큰을 돌려줍니다
 	t = 0.0
 	set_glow("", 0.0)
 	nock.visible = false

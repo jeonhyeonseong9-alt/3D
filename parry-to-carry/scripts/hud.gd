@@ -24,6 +24,8 @@ var banner_box: VBoxContainer
 var banner_main: Label
 var banner_sub: Label
 var hurt_rect: ColorRect
+var edge_rect: TextureRect
+var _edge_tw: Tween
 var fade_rect: ColorRect
 var title_layer: Control
 var over_layer: Control
@@ -94,6 +96,23 @@ func _ready() -> void:
 	hurt_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	hurt_rect.color = Color(1.0, 0.15, 0.25, 0.0)
 	root.add_child(hurt_rect)
+	edge_rect = TextureRect.new()
+	edge_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	edge_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	edge_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	var gt := GradientTexture2D.new()
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(1.0, 0.5)
+	gt.width = 256
+	gt.height = 256
+	var gr := Gradient.new()
+	gr.offsets = PackedFloat32Array([0.0, 0.72, 1.0])
+	gr.colors = PackedColorArray([Color(1, 1, 1, 0), Color(1, 1, 1, 0), Color(1, 1, 1, 1)])
+	gt.gradient = gr
+	edge_rect.texture = gt
+	edge_rect.modulate = Color(1, 1, 1, 0)
+	root.add_child(edge_rect)
 	hud_root = Control.new()
 	hud_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(hud_root)
@@ -431,3 +450,45 @@ func hide_over() -> void:
 		over_layer.queue_free()
 		over_layer = null
 	hud_root.visible = true
+
+
+## 적의 공격 섬광에 맞춰 화면 가장자리를 같은 색으로 번쩍이고,
+## 공격하는 적이 화면 밖에 있으면 그쪽 가장자리에 "!" 표시를 띄웁니다.
+func threat_cue(world_pos: Vector3, color: Color) -> void:
+	if _edge_tw:
+		_edge_tw.kill()
+	edge_rect.modulate = Color(color.r, color.g, color.b, 0.5)
+	_edge_tw = create_tween()
+	_edge_tw.set_ignore_time_scale(true)
+	_edge_tw.tween_property(edge_rect, "modulate:a", 0.0, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or cam.is_position_in_frustum(world_pos):
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var local := cam.global_transform.affine_inverse() * world_pos
+	var dir := Vector2(local.x, -local.y)
+	if dir.length() < 0.001:
+		dir = Vector2(0, 1)
+	dir = dir.normalized()
+	var half := vp * 0.5 - Vector2(70, 70)
+	var k := minf(half.x / maxf(absf(dir.x), 0.001), half.y / maxf(absf(dir.y), 0.001))
+	var mark := Panel.new()
+	mark.size = Vector2(76, 76)
+	mark.pivot_offset = mark.size * 0.5
+	mark.position = vp * 0.5 + dir * k - mark.size * 0.5
+	mark.add_theme_stylebox_override("panel", sb(color, 38, 5, INK))
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := lbl("!", F_DISP, 54, Color.WHITE, 12)
+	l.size = mark.size
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	mark.add_child(l)
+	hud_root.add_child(mark)
+	mark.scale = Vector2.ONE * 0.3
+	var tw := mark.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(mark, "scale", Vector2.ONE * 1.15, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mark, "scale", Vector2.ONE, 0.08)
+	tw.tween_interval(0.35)
+	tw.tween_property(mark, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(mark.queue_free)

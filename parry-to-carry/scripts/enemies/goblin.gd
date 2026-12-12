@@ -1,6 +1,7 @@
 class_name Goblin
 extends Enemy
-## 칼 든 고블린(근접).
+## 칼 든 고블린(근접). 공격 토큰이 없으면 플레이어 둘레 바깥 자리에서 옆걸음치며 기다리고,
+## 토큰을 받으면 안쪽으로 들어와 한 번 휘두른 뒤 토큰을 돌려주고 물러납니다.
 ## - 빨간 빛 베기: 패링 가능. 패링당하면 크게 휘청입니다.
 ## - 노란 빛 회전베기: 패링 불가, 주변 전체 범위. 회피로 피하세요.
 
@@ -8,7 +9,7 @@ const WIND_RED := 0.65
 const WIND_YELLOW := 0.9
 const SPIN_R := 2.9
 
-var state := "chase"
+var state := "wait"   # wait(바깥 자리에서 대기), approach(토큰 받고 접근), wind(공격 준비), recover
 var t := 0.0
 var kind := "red"
 var atk_cd := 0.6
@@ -19,6 +20,8 @@ var ring_mat: StandardMaterial3D
 var hop := 0.0
 var yellow_chance := 0.25
 var speed := 3.0
+var sway := 0.0
+var _flared := false
 
 
 func _ready() -> void:
@@ -76,10 +79,21 @@ func setup_floor(floor_n: int) -> void:
 
 func interrupt(t_: float) -> void:
 	super.interrupt(t_)
-	state = "chase"
-	atk_cd = 0.8
+	state = "wait"
+	atk_cd = maxf(atk_cd, 0.8)
 	weapon.rotation = Vector3.ZERO
+	body.rotation.y = 0.0
 	ring_mat.albedo_color.a = 0.0
+
+
+func wants_token() -> bool:
+	return active and not dead and stun <= 0.0 and state == "wait" and atk_cd <= 0.0
+
+
+func grant_token() -> void:
+	super.grant_token()
+	state = "approach"
+	t = 0.0
 
 
 func _physics_process(delta: float) -> void:
@@ -96,17 +110,44 @@ func _physics_process(delta: float) -> void:
 	to.y = 0.0
 	var d := to.length()
 	match state:
-		"chase":
+		"wait":
+			# 바깥 원의 내 자리로 가서, 옆으로 조금씩 움직이며 기다립니다.
 			_face(p.global_position, delta)
 			atk_cd -= delta
+			wait_t += delta
+			sway += delta
+			var target := slot_pos if slot_pos != Vector3.INF else p.global_position - to.normalized() * GameMain.OUTER_R
+			var around := Vector3(-to.z, 0, to.x).normalized() if d > 0.01 else Vector3.RIGHT
+			target += around * sin(sway * 0.9 + hop) * 0.9
+			var off := target - global_position
+			off.y = 0.0
 			var v := Vector3.ZERO
-			if d > 1.8:
-				v = to.normalized() * speed
-				hop += delta * 10.0
-				body.position.y = absf(sin(hop)) * 0.15
+			if off.length() > 0.25:
+				var sp := speed if off.length() > 1.2 else 1.3
+				v = off.normalized() * minf(sp, off.length() * 4.0)
+			# 너무 가까우면(토큰 없음) 뒤로 물러남
+			if d < GameMain.INNER_R + 0.6:
+				v += -to.normalized() * 2.0
+			_walk_anim(v, delta)
 			_move(v)
-			if d < 2.3 and atk_cd <= 0.0:
+		"approach":
+			# 토큰을 받았으니 안쪽 자리로 들어와 공격
+			_face(p.global_position, delta, 14.0)
+			t += delta
+			var target := G.inner_slot(self)
+			var off := target - global_position
+			off.y = 0.0
+			var v := Vector3.ZERO
+			if off.length() > 0.2:
+				v = off.normalized() * speed * 1.3
+			_walk_anim(v, delta)
+			_move(v)
+			if d < 2.3:
 				_start_wind()
+			elif t > 3.5:
+				give_back_token()
+				state = "wait"
+				atk_cd = 0.5
 		"wind":
 			t += delta
 			var dur := WIND_RED if kind == "red" else WIND_YELLOW
@@ -119,8 +160,11 @@ func _physics_process(delta: float) -> void:
 				body.rotation.y = lerpf(0.0, 0.8, k)
 				ring_mat.albedo_color.a = 0.25 + 0.5 * k
 				ring.scale = Vector3.ONE * lerpf(0.6, 1.0, k)
-			var flick := 1.0 if k > 0.75 and fmod(t, 0.08) < 0.04 else 0.0
-			set_glow(kind, k * 0.8 + flick * 0.4)
+			if not _flared and t >= dur - FLARE_LEAD:
+				_flared = true
+				flash_cue(weapon.global_position + Vector3(0, 0.45, 0), kind)
+			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
+			set_glow(kind, k * 0.8 + flick * 0.5)
 			body.position.x = sin(t * 60.0) * 0.03 * k
 			_move(Vector3.ZERO)
 			if t >= dur:
@@ -132,21 +176,32 @@ func _physics_process(delta: float) -> void:
 				body.rotation.y = lerp_angle(body.rotation.y, 0.0, 1.0 - exp(-8.0 * delta))
 			_move(Vector3.ZERO)
 			if t > 0.75:
-				state = "chase"
-				atk_cd = randf_range(0.4, 1.0)
+				# 물러나서 다시 기다림
+				state = "wait"
+				atk_cd = randf_range(1.4, 2.6)
+
+
+func _walk_anim(v: Vector3, delta: float) -> void:
+	if v.length() > 0.3:
+		hop += delta * (6.0 + v.length() * 1.5)
+		body.position.y = absf(sin(hop)) * 0.13
+	else:
+		body.position.y = lerpf(body.position.y, 0.0, 1.0 - exp(-10.0 * delta))
 
 
 func _start_wind() -> void:
 	state = "wind"
 	t = 0.0
+	_flared = false
 	kind = "yellow" if randf() < yellow_chance else "red"
-	Sfx.play("warn" if kind == "red" else "warn_spike", 1.0, -3.0)
+	Sfx.play("warn" if kind == "red" else "warn_spike", 1.0, -9.0)
 
 
 func _strike() -> void:
 	var G := GameMain.I
 	var p := G.player
 	state = "recover"
+	give_back_token()   # 한 번 휘두르면 토큰을 돌려줍니다
 	t = 0.0
 	set_glow("", 0.0)
 	body.position.x = 0.0

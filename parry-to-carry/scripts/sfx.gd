@@ -38,6 +38,8 @@ func _ready() -> void:
 	lib["arrow"] = _make(0.25, _s_arrow)
 	lib["door"] = _make(1.0, _s_door)
 	lib["heal"] = _make(0.6, _s_heal)
+	lib["glint"] = _make(0.6, _s_glint)
+	lib["glint_y"] = _make(0.7, _s_glint_y)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -229,3 +231,21 @@ func _s_heal(t: float) -> float:
 
 func _s_nope(t: float) -> float:
 	return _lowpass(signf(sin(TAU * 150.0 * t)), 0.3) * exp(-t * 8.0) * 0.35
+
+
+## 빨간 섬광: 날카롭게 '팅' 하는 금속음 — 지금 패링!
+func _s_glint(t: float) -> float:
+	var v := sin(TAU * 2960.0 * t) * 0.34 * exp(-t * 9.0)
+	v += sin(TAU * 4440.0 * t) * 0.22 * exp(-t * 14.0)
+	v += sin(TAU * 1480.0 * t) * 0.2 * exp(-t * 6.0)
+	v += sin(TAU * 6100.0 * t) * 0.1 * exp(-t * 30.0)
+	return v + _noise() * exp(-t * 120.0) * 0.6
+
+
+## 노란 섬광: 낮게 울리는 '두웅' 경고음 — 피하세요!
+func _s_glint_y(t: float) -> float:
+	var trem := 0.75 + 0.25 * sin(TAU * 22.0 * t)
+	var v := sin(TAU * 392.0 * t) * 0.34 * exp(-t * 4.0) * trem
+	v += sin(TAU * 587.0 * t) * 0.22 * exp(-t * 5.0) * trem
+	v += sin(TAU * 1760.0 * t) * 0.14 * exp(-t * 16.0)
+	return v + _noise() * exp(-t * 90.0) * 0.5

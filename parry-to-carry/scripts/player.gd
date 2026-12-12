@@ -42,6 +42,9 @@ var dodge_dir := Vector3.ZERO
 var invuln := 0.0
 var empowered := false
 var target_yaw := 0.0
+## 공격·패링 때 적 쪽으로 몸을 돌린 뒤, 이 시간이 지나면 다시 카메라 방향으로 돌아갑니다.
+var face_t := 0.0
+var _death_tw: Tween
 var walk_phase := 0.0
 var squash := 0.0
 var _time := 0.0
@@ -247,7 +250,15 @@ func reset_state(full: bool) -> void:
 	velocity = Vector3.ZERO
 	bot_move = Vector2.ZERO
 	target_yaw = 0.0
-	vis.rotation.y = 0.0
+	face_t = 0.0
+	# 쓰러짐 연출(눕기)을 되돌립니다. 이게 빠져서 다시 시작할 때 누운 채로 움직이던 버그가 있었음.
+	if _death_tw:
+		_death_tw.kill()
+		_death_tw = null
+	vis.rotation = Vector3.ZERO
+	vis.position = Vector3.ZERO
+	vis.scale = Vector3.ONE
+	squash = 0.0
 	vis.visible = true
 	set_empowered(false)
 	_pose(REST_SWING, REST_SWORD, 0.01)
@@ -285,11 +296,13 @@ func _physics_process(delta: float) -> void:
 
 	var inp := Vector2.ZERO
 	if input_enabled:
-		inp = (Input.get_vector("move_left", "move_right", "move_forward", "move_back") + bot_move).limit_length(1.0)
+		inp = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	var yaw := G.cam_yaw
 	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 	var right := Vector3(cos(yaw), 0, -sin(yaw))
 	var dir := right * inp.x - fwd * inp.y
+	if input_enabled and bot_move != Vector2.ZERO:
+		dir = (dir + Vector3(bot_move.x, 0, bot_move.y)).limit_length(1.0)
 	if input_enabled:
 		if Input.is_action_just_pressed("attack"):
 			press_attack()
@@ -314,9 +327,11 @@ func _physics_process(delta: float) -> void:
 	velocity.y = -0.5 if is_on_floor() else velocity.y - 28.0 * delta
 	move_and_slide()
 
-	if dir.length() > 0.1 and not parry_on and atk_cd <= 0.15 and dodge_t <= 0.0:
-		target_yaw = atan2(-dir.x, -dir.z)
-	vis.rotation.y = lerp_angle(vis.rotation.y, target_yaw, 1.0 - exp(-18.0 * delta))
+	# 화면 고정: 평소에는 몸이 카메라가 보는 방향을 따라 돕니다(이동은 옆걸음·뒷걸음).
+	face_t = maxf(face_t - delta, 0.0)
+	if input_enabled and face_t <= 0.0 and not parry_on:
+		target_yaw = G.cam_yaw
+	vis.rotation.y = lerp_angle(vis.rotation.y, target_yaw, 1.0 - exp(-20.0 * delta))
 
 	# 걷기 모션
 	var spd := Vector2(velocity.x, velocity.z).length()
@@ -340,6 +355,7 @@ func _face(p) -> void:
 		return
 	target_yaw = atan2(-d.x, -d.z)
 	vis.rotation.y = target_yaw
+	face_t = 0.4
 
 
 func press_attack() -> void:
@@ -347,9 +363,24 @@ func press_attack() -> void:
 		return
 	var G := GameMain.I
 	atk_cd = ATK_CD
-	var e := G.nearest_enemy(global_position, 4.0, null)
-	if e:
-		_face(e.global_position)
+	# 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줍니다. 없으면 카메라 방향으로 벱니다.
+	var cam_fwd := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
+	var best: Enemy = null
+	var best_d := 3.4
+	for e in G.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var to := e.global_position - global_position
+		to.y = 0.0
+		var d := to.length()
+		if d < best_d and (d < 0.8 or cam_fwd.dot(to / d) > cos(deg_to_rad(75.0))):
+			best_d = d
+			best = e
+	if best:
+		_face(best.global_position)
+	elif input_enabled:
+		target_yaw = G.cam_yaw
+		vis.rotation.y = target_yaw
 	atk_big = empowered
 	atk_hit_t = ATK_HIT_DELAY
 	if empowered:
@@ -448,8 +479,6 @@ func press_dodge(dir: Vector3) -> void:
 	parry_on = false
 	atk_hit_t = -1.0
 	squash = -0.15
-	if dir.length() >= 0.1:
-		target_yaw = atan2(-dodge_dir.x, -dodge_dir.z)
 	_pose(REST_SWING, REST_SWORD, 0.1)
 	Sfx.play("dash")
 	Fx3D.burst(global_position + Vector3(0, 0.3, 0), Color("cfe3ff"), 12, 3.0, 0.1, 0.4, 0.0)
@@ -461,3 +490,11 @@ func _pose(sw: Vector3, sd: Vector3, dur: float) -> void:
 	_pose_tw = create_tween().set_parallel().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_pose_tw.tween_property(swing, "rotation", sw, dur)
 	_pose_tw.tween_property(sword, "rotation", sd, dur)
+
+
+## 쓰러짐 연출: 앞으로 털썩 눕습니다. reset_state에서 되돌림.
+func play_death() -> void:
+	if _death_tw:
+		_death_tw.kill()
+	_death_tw = create_tween()
+	_death_tw.tween_property(vis, "rotation:x", PI / 2, 0.4)

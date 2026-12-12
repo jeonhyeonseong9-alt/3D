@@ -182,3 +182,42 @@ static func pop_text(pos: Vector3, text: String, color: Color, k: float = 1.0) -
 	tw.parallel().tween_property(l, "modulate:a", 0.0, 0.4).set_delay(0.2)
 	tw.parallel().tween_property(l, "outline_modulate:a", 0.0, 0.4).set_delay(0.2)
 	tw.tween_callback(l.queue_free)
+
+
+static var FLARE: Shader = preload("res://shaders/flare.gdshader")
+
+
+## 공격 직전 섬광(빨강 = 패링 타이밍, 노랑 = 회피 타이밍). 벽 너머에서도 보입니다.
+static func flare(pos: Vector3, color: Color, size: float = 3.4) -> void:
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(1, 1)
+	mi.mesh = q
+	var m := ShaderMaterial.new()
+	m.shader = FLARE
+	m.render_priority = 20
+	m.set_shader_parameter("col", color)
+	m.set_shader_parameter("power", 1.6)
+	m.set_shader_parameter("spin", randf_range(-0.15, 0.15))
+	m.set_shader_parameter("ring_r", 0.15)
+	mi.material_override = m
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_root().add_child(mi)
+	mi.global_position = pos
+	mi.scale = Vector3.ONE * size * 0.25
+	var tw := mi.create_tween().set_parallel()
+	tw.tween_property(mi, "scale", Vector3.ONE * size, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): m.set_shader_parameter("ring_r", v), 0.15, 0.85, 0.32).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_method(func(v: float): m.set_shader_parameter("spin", v), 0.0, 0.35, 0.4)
+	tw.tween_method(func(v: float): m.set_shader_parameter("power", v), 1.6, 0.0, 0.42).set_delay(0.06).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(mi.queue_free)
+	# 순간 밝기
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = 6.0
+	l.omni_range = 5.0
+	_root().add_child(l)
+	l.global_position = pos
+	var lt := l.create_tween()
+	lt.tween_property(l, "light_energy", 0.0, 0.3)
+	lt.tween_callback(l.queue_free)

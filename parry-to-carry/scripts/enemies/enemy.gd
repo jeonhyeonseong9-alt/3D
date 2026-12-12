@@ -6,6 +6,8 @@ extends CharacterBody3D
 const RED := Color(1.0, 0.18, 0.22)
 const YELLOW := Color(1.0, 0.82, 0.15)
 const HPBAR := preload("res://shaders/hpbar.gdshader")
+## 공격이 닿기 몇 초 전에 섬광을 터뜨릴지(빨강이면 이때 패링, 노랑이면 이때 회피).
+const FLARE_LEAD := 0.42
 
 var hp := 3
 var max_hp := 3
@@ -21,6 +23,12 @@ var stun_lbl: Label3D
 var flash_mats: Array[StandardMaterial3D] = []
 var glow_mats: Array[StandardMaterial3D] = []
 var _flash := 0.0
+## 공격 토큰: 토큰을 받은 적만 공격합니다(GameMain이 나눠 줌).
+var has_token := false
+## 토큰 없이 기다릴 때 서 있을 포위 자리(바깥 원). GameMain이 정해 줌.
+var slot_pos := Vector3.INF
+var slot_idx := -1
+var wait_t := 0.0
 
 
 func _setup_base(bar_y: float, body_r: float) -> void:
@@ -107,10 +115,35 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 		die()
 
 
-## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리).
+## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리). 토큰도 돌려줍니다.
 func interrupt(t: float) -> void:
 	stun = maxf(stun, t)
 	set_glow("", 0.0)
+	give_back_token()
+
+
+## 토큰을 원하는지(하위 클래스에서 정함).
+func wants_token() -> bool:
+	return false
+
+
+## 토큰을 받았을 때 호출됩니다.
+func grant_token() -> void:
+	has_token = true
+	wait_t = 0.0
+
+
+func give_back_token() -> void:
+	if has_token:
+		GameMain.I.release_token(self)
+
+
+## 공격 타이밍 섬광: 화면에서 놓칠 수 없도록 큰 십자 빛 + 전용 효과음 + 화면 가장자리 경고.
+func flash_cue(pos: Vector3, kind: String) -> void:
+	var c := RED if kind == "red" else YELLOW
+	Fx3D.flare(pos, c.lightened(0.1), 3.6 if kind == "red" else 4.2)
+	Sfx.play("glint" if kind == "red" else "glint_y")
+	GameMain.I.hud.threat_cue(pos, c)
 
 
 func stun_for(t: float) -> void:
@@ -122,6 +155,7 @@ func stun_for(t: float) -> void:
 
 func die() -> void:
 	dead = true
+	give_back_token()
 	set_glow("", 0.0)
 	hpbar.visible = false
 	stun_lbl.visible = false

@@ -9,6 +9,9 @@ var out := ""
 var _busy := false
 var _log_t := 0
 var _flags := {}
+var _max_atk := 0
+var _max_tok := 0
+var _max_atk_all := 0
 
 
 func _ready() -> void:
@@ -95,17 +98,48 @@ func _run() -> void:
 	await until(func(): return G.floor_n >= 4 or G.state == "dead", 120.0)
 	print("RUN floor=", G.floor_n, " state=", G.state, " hp=", G.player.hp, " ", G.stats, " equipped=", G.equipped)
 	if G.state != "dead":
-		await wait(1.0)
-		await shot("10_floor%d" % G.floor_n)
+		# 포위 확인: 플레이어가 가만히 서 있으면(무적) 적들이 사방을 에워싸고, 토큰 2개만큼만 들어와 공격
 		bot = false
+		G.player.bot_move = Vector2.ZERO
+		G.player.invuln = 99.0
+		var mid := Vector3(0, 0.05, 0)
+		for zz in [0.0, 2.0, -2.0, 3.5]:
+			if not G.hits_pillar(Vector3(0, 0, zz)):
+				mid.z = zz
+				break
+		G.player.global_position = mid
+		_max_atk = 0
+		_max_tok = 0
+		await wait(5.0)
+		await until(func(): return G.token_holders.is_empty(), 6.0)
+		G.spring.spring_length = 15.0
+		G.cam_pitch = -1.45
+		await wait(0.3)
+		await shot("10_surround_floor%d" % G.floor_n)
+		await wait(3.0)
+		var waiting := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and e is Goblin and (e as Goblin).state == "wait":
+				waiting += 1
+		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " max_attackers=", _max_atk, " max_tokens=", _max_tok)
+		G.cam_pitch = -0.62
+		G.spring.spring_length = 6.8
 		G.player.invuln = 0.0
 		G.player.dodge_t = 0.0
 		G.player.hp = 1
 		G.player.hurt(G.player.global_position + Vector3(1, 0, 0), 1)
 	await wait(2.0)
 	await shot("11_gameover")
+	# 다시 도전 → 캐릭터가 똑바로 서 있어야 함(예전 버그: 누운 채로 시작)
+	G.start_run()
+	await wait(1.5)
+	var rx := G.player.vis.rotation.x
+	print("RESTART state=", G.state, " floor=", G.floor_n, " vis_rot_x=%.3f" % rx, " upright=", absf(rx) < 0.01)
+	await shot("12_restart")
+	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ")")
 	print("TEST DONE")
 	get_tree().quit()
+
 
 
 func _process(_d: float) -> void:
@@ -124,7 +158,30 @@ func _go(p: Player, target: Vector3, stop: float = 0.2) -> void:
 		p.bot_move = Vector2(n.x, n.z)
 
 
+func _measure() -> void:
+	if G.state != "play":
+		return
+	var atk := 0
+	for e in G.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var g := e as Goblin
+		if g and (g.state == "wind" or g.state == "approach"):
+			atk += 1
+			if g.state == "wind" and g._flared:
+				var dur := Goblin.WIND_RED if g.kind == "red" else Goblin.WIND_YELLOW
+				if g.t - (dur - Enemy.FLARE_LEAD) > 0.05:
+					_once("03c_flare_" + g.kind)
+		var a := e as Archer
+		if a and a.state == "aim":
+			atk += 1
+	_max_atk = maxi(_max_atk, atk)
+	_max_atk_all = maxi(_max_atk_all, atk)
+	_max_tok = maxi(_max_tok, G.token_holders.size())
+
+
 func _physics_process(_d: float) -> void:
+	_measure()
 	if not bot or get_tree().paused:
 		return
 	var p := G.player
@@ -174,6 +231,9 @@ func _physics_process(_d: float) -> void:
 		return
 	var dist := t.global_position.distance_to(p.global_position)
 	var keep := 1.7 if t is Goblin else 1.4
+	# 사람처럼 마우스로 카메라를 목표 쪽으로 돌림(화면 고정이라 몸도 따라 돎)
+	var to_t := t.global_position - p.global_position
+	G.cam_yaw = lerp_angle(G.cam_yaw, atan2(-to_t.x, -to_t.z), 0.06)
 	_go(p, t.global_position, keep)
 	if dist < 2.3:
 		if p.empowered:

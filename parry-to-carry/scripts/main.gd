@@ -13,6 +13,12 @@ signal parried
 
 const SLOT_FLOORS := [1, 3, 5]
 const WALL_H := 3.6
+## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
+const ATTACK_TOKENS := 2
+## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
+const INNER_R := 1.8
+const OUTER_R := 4.4
+const OUTER_SLOTS := 10
 
 var state := "title"   # title, play, cleared, transition, dead
 var floor_n := 1
@@ -47,6 +53,9 @@ var chest_opened := false
 var _hs_id := 0
 var _t := 0.0
 var _intro := 0.0
+var token_holders: Array[Enemy] = []
+var _token_gap := 0.0
+var _slot_timer := 0.0
 
 
 func _ready() -> void:
@@ -190,6 +199,11 @@ func _physics_process(delta: float) -> void:
 			if _intro <= 0.0:
 				for e in enemies:
 					e.active = true
+		_update_tokens(delta)
+		_slot_timer -= delta
+		if _slot_timer <= 0.0:
+			_slot_timer = 0.25
+			_assign_slots()
 		_separate_enemies()
 	elif state == "cleared":
 		var pp := player.global_position
@@ -197,6 +211,114 @@ func _physics_process(delta: float) -> void:
 			open_chest()
 		if pp.z < -room_d * 0.5 + 0.9 and absf(pp.x) < 1.6:
 			next_floor()
+
+
+# ───────────────────────── 공격 토큰 / 포위 자리 (게임 화면에는 보이지 않음)
+
+## 토큰이 남아 있으면, 공격하고 싶은 적 중 화면 앞쪽에 보이는 적에게 먼저 줍니다.
+func _update_tokens(delta: float) -> void:
+	for e in token_holders.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			token_holders.erase(e)
+	_token_gap -= delta
+	if token_holders.size() >= ATTACK_TOKENS or _token_gap > 0.0:
+		return
+	var best: Enemy = null
+	var best_s := INF
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or e.has_token or not e.wants_token():
+			continue
+		var s := _token_score(e)
+		if s < best_s:
+			best_s = s
+			best = e
+	if best:
+		token_holders.append(best)
+		best.grant_token()
+		_token_gap = 0.3   # 두 공격이 완전히 겹치지 않게 살짝 간격
+
+
+func _token_score(e: Enemy) -> float:
+	var p := e.aim_point()
+	var s := e.global_position.distance_to(player.global_position) * 0.3 - e.wait_t * 0.4
+	if not cam.is_position_in_frustum(p):
+		return s + 30.0   # 화면 밖(뒤쪽) 적은 맨 나중
+	var vp := get_viewport().get_visible_rect().size
+	var sp := cam.unproject_position(p)
+	return s + (sp - vp * 0.5).length() / vp.x * 4.0
+
+
+func release_token(e: Enemy) -> void:
+	token_holders.erase(e)
+	e.has_token = false
+
+
+## 토큰이 없는 근접 적마다 바깥 원에서 가장 가까운 빈자리를 나눠 줍니다(사방을 에워쌈).
+func _assign_slots() -> void:
+	var waiters: Array[Enemy] = []
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and e is Goblin and not e.has_token:
+			waiters.append(e)
+	if waiters.is_empty():
+		return
+	var pp := player.global_position
+	var n := maxi(OUTER_SLOTS, waiters.size())
+	var slots: Array[Vector3] = []
+	for i in n:
+		var a := TAU * i / n
+		var dir := Vector3(sin(a), 0, cos(a))
+		var pos := pp + dir * OUTER_R
+		if not inside_room(pos) or hits_pillar(pos):
+			pos = pp + dir * OUTER_R * 0.7
+			if not inside_room(pos) or hits_pillar(pos):
+				pos = Vector3.INF
+		slots.append(pos)
+	# 가까운 짝부터 묶기(지금 자리는 조금 우대해서 자리가 덜 바뀜)
+	var pairs := []
+	for wi in waiters.size():
+		var w := waiters[wi]
+		for si in n:
+			if slots[si] == Vector3.INF:
+				continue
+			var c := w.global_position.distance_to(slots[si])
+			if w.slot_idx == si:
+				c -= 1.0
+			pairs.append([c, wi, si])
+	pairs.sort_custom(func(a, b): return a[0] < b[0])
+	var used_w := {}
+	var used_s := {}
+	for pr in pairs:
+		if used_w.has(pr[1]) or used_s.has(pr[2]):
+			continue
+		used_w[pr[1]] = true
+		used_s[pr[2]] = true
+		var w := waiters[pr[1]]
+		w.slot_idx = pr[2]
+		w.slot_pos = slots[pr[2]]
+	for wi in waiters.size():
+		if not used_w.has(wi):
+			var w := waiters[wi]
+			w.slot_idx = -1
+			var away := w.global_position - pp
+			away.y = 0.0
+			w.slot_pos = pp + away.normalized() * OUTER_R * 1.3
+
+
+## 토큰을 가진 적이 들어올 안쪽 자리: 자기 방향 그대로, 다른 공격자와 겹치면 옆으로 비킴.
+func inner_slot(e: Enemy) -> Vector3:
+	var pp := player.global_position
+	var dir := e.global_position - pp
+	dir.y = 0.0
+	dir = dir.normalized() if dir.length() > 0.01 else Vector3.BACK
+	for o in token_holders:
+		if o == e or not is_instance_valid(o) or not (o is Goblin):
+			continue
+		var od := o.global_position - pp
+		od.y = 0.0
+		if od.length() > 0.01 and dir.angle_to(od) < 0.9:
+			var side := 1.0 if dir.cross(od).y < 0.0 else -1.0
+			dir = dir.rotated(Vector3.UP, side * 0.9)
+	return pp + dir * INNER_R
 
 
 func _separate_enemies() -> void:
@@ -290,6 +412,8 @@ func _enter_floor() -> void:
 	for i in 3:
 		if floor_n >= SLOT_FLOORS[i]:
 			slots_open = i + 1
+	token_holders.clear()
+	_token_gap = 0.8
 	build_room()
 	_spawn_enemies()
 	player.set_gems(equipped)
@@ -341,8 +465,7 @@ func player_died() -> void:
 	Engine.time_scale = 0.25
 	Sfx.play("break", 0.8)
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "털썩...", Color("ff6b6b"), 1.1)
-	var tw := player.vis.create_tween()
-	tw.tween_property(player.vis, "rotation:x", PI / 2, 0.4)
+	player.play_death()
 	await get_tree().create_timer(1.2, true, false, true).timeout
 	Engine.time_scale = 1.0
 	hud.show_over(floor_n, stats, start_run)
