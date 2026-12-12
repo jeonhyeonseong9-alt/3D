@@ -13,6 +13,7 @@ var _max_atk := 0
 var _max_tok := 0
 var _max_atk_all := 0
 var _min_ts := 1.0
+var _map_floor := 0
 
 
 func _ready() -> void:
@@ -105,12 +106,7 @@ func _run() -> void:
 		bot = false
 		G.player.bot_move = Vector2.ZERO
 		G.player.invuln = 99.0
-		var mid := Vector3(0, 0.05, 0)
-		for zz in [0.0, 2.0, -2.0, 3.5]:
-			if not G.hits_pillar(Vector3(0, 0, zz)):
-				mid.z = zz
-				break
-		G.player.global_position = mid
+		G.player.global_position = G.open_spot(G.player.global_position, 0.05) + Vector3(0, 0.05, 0)
 		_max_atk = 0
 		_max_tok = 0
 		await wait(5.0)
@@ -124,7 +120,22 @@ func _run() -> void:
 		for e in G.enemies:
 			if is_instance_valid(e) and e is Goblin and (e as Goblin).state == "wait":
 				waiting += 1
-		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " max_attackers=", _max_atk, " max_tokens=", _max_tok)
+		var cf := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
+		var front := 0
+		var side := 0
+		var back := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and e is Goblin:
+				var dv := e.global_position - G.player.global_position
+				dv.y = 0.0
+				var dd := cf.dot(dv.normalized())
+				if dd > 0.5:
+					front += 1
+				elif dd < -0.5:
+					back += 1
+				else:
+					side += 1
+		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " goblins front/side/back=", front, "/", side, "/", back, " max_attackers=", _max_atk, " max_tokens=", _max_tok)
 		G.cam_pitch = -0.62
 		G.spring.spring_length = 6.8
 		G.player.invuln = 0.0
@@ -146,6 +157,9 @@ func _run() -> void:
 
 
 func _process(_d: float) -> void:
+	if G.state == "play" and G.floor_n != _map_floor and _intro_ok():
+		_map_floor = G.floor_n
+		_map_shot()
 	if Time.get_ticks_msec() > _log_t:
 		_log_t = Time.get_ticks_msec() + 5000
 		print("T%d %s floor=%d hp=%d stam=%.1f emp=%s %s" % [Time.get_ticks_msec() / 1000, G.state, G.floor_n, G.player.hp, G.player.stamina, G.player.empowered, G.stats])
@@ -157,7 +171,7 @@ func _go(p: Player, target: Vector3, stop: float = 0.2) -> void:
 	if d.length() < stop:
 		p.bot_move = Vector2.ZERO
 	else:
-		var n := d.normalized()
+		var n := G.dungeon.steer(p.global_position, target)   # 벽에 막히면 돌아감
 		p.bot_move = Vector2(n.x, n.z)
 
 
@@ -193,7 +207,7 @@ func _physics_process(_d: float) -> void:
 		if G.chest and not G.chest_opened:
 			_go(p, G.chest.global_position)
 		else:
-			_go(p, Vector3(0, 0, -G.room_d * 0.5 - 1.0), 0.0)
+			_go(p, G.gate_pos + Vector3(0, 0, -1.0), 0.0)
 		return
 	if G.state != "play":
 		return
@@ -302,3 +316,27 @@ func _test_dodge_attack() -> void:
 	print("COMBO atk_dir=", p.atk_dir)
 	await wait(0.5)
 	bot = true
+
+
+func _intro_ok() -> bool:
+	return G._intro > 0.3 and not _busy
+
+
+## 층마다 위에서 내려다본 지도 사진(방 모양 확인)
+func _map_shot() -> void:
+	var sl := G.spring.spring_length
+	var pitch := G.cam_pitch
+	var pos := G.cam_rig.position
+	await wait(0.5)
+	G.spring.collision_mask = 0
+	G.spring.spring_length = 40.0
+	G.cam_pitch = -1.5
+	await get_tree().process_frame
+	G.cam_rig.position = Vector3(0, 1.1, 2.0)
+	await get_tree().process_frame
+	await shot("map_floor%d_%s" % [G.floor_n, G.dungeon.shape])
+	print("MAP floor=", G.floor_n, " shape=", G.dungeon.shape, " size=", G.dungeon.gw * 2, "x", G.dungeon.gh * 2, "m floor_cells=", G.dungeon.floor_cells().size())
+	G.spring.spring_length = sl
+	G.spring.collision_mask = 1
+	G.cam_pitch = pitch
+	G.cam_rig.position = pos

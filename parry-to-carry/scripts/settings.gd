@@ -6,7 +6,7 @@ extends Control
 
 const INK := Hud.INK
 const GOLD := Hud.GOLD
-const SAMPLE := {"Master": "parry", "SFX": "slash", "Cue": "glint"}
+const SAMPLE := {"Master": "clash", "SFX": "slash", "Cue": "glint"}
 
 var sliders := {}
 var pct_lbls := {}

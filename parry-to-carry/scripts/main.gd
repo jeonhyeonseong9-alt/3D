@@ -44,6 +44,8 @@ var torches: Array[OmniLight3D] = []
 var pillars: Array[Vector3] = []   # x, z, 반지름
 var room_w := 18.0
 var room_d := 22.0
+var dungeon: Dungeon
+var gate_pos := Vector3.ZERO
 var gate_bars: Node3D
 var gate_col: CollisionShape3D
 var portal_light: OmniLight3D
@@ -57,8 +59,7 @@ var token_holders: Array[Enemy] = []
 var _token_gap := 0.0
 var _slot_timer := 0.0
 var ring_rot := 0.0
-var _ring_dir := 1.0
-var _ring_flip := 5.0
+var _ring_base := 0.0
 
 
 func _ready() -> void:
@@ -208,11 +209,9 @@ func _physics_process(delta: float) -> void:
 					e.active = true
 		_update_tokens(delta)
 		_slot_timer -= delta
-		ring_rot += delta * 0.42 * _ring_dir
-		_ring_flip -= delta
-		if _ring_flip <= 0.0:
-			_ring_flip = randf_range(3.5, 7.0)
-			_ring_dir = -_ring_dir
+		# 포위 원의 기준 = 카메라 앞쪽(천천히 따라감) + 좌우 서성임
+		_ring_base = lerp_angle(_ring_base, cam_yaw + PI, 1.0 - exp(-1.2 * delta))
+		ring_rot = _ring_base + sin(_t * 0.45) * 0.45
 		if _slot_timer <= 0.0:
 			_slot_timer = 0.25
 			_assign_slots()
@@ -221,7 +220,7 @@ func _physics_process(delta: float) -> void:
 		var pp := player.global_position
 		if chest and not chest_opened and Vector2(pp.x - chest.global_position.x, pp.z - chest.global_position.z).length() < 1.7:
 			open_chest()
-		if pp.z < -room_d * 0.5 + 0.9 and absf(pp.x) < 1.6:
+		if Vector2(pp.x - gate_pos.x, pp.z - gate_pos.z).length() < 1.4:
 			next_floor()
 
 
@@ -247,14 +246,29 @@ func _update_tokens(delta: float) -> void:
 	if best:
 		token_holders.append(best)
 		best.grant_token()
-		_token_gap = 0.3   # 두 공격이 완전히 겹치지 않게 살짝 간격
+		_token_gap = 0.55   # 두 공격이 겹치지 않게 간격(엇박자로 들어옴)
 
 
 func _token_score(e: Enemy) -> float:
+	var pp := player.global_position
+	var s := e.global_position.distance_to(pp) * 0.3 - e.wait_t * 0.5
+	if not dungeon.has_los(e.global_position, pp):
+		s += 40.0   # 벽 너머 적은 거의 안 줌
+	# 이미 공격 중인 적과 같은 방향이면 뒤로 미룸(한쪽에 몰려 때리지 않게)
+	var my := e.global_position - pp
+	my.y = 0.0
+	for h in token_holders:
+		if not is_instance_valid(h):
+			continue
+		var hd := h.global_position - pp
+		hd.y = 0.0
+		if my.length() > 0.01 and hd.length() > 0.01:
+			var ang := my.angle_to(hd)
+			if ang < 1.3:
+				s += (1.3 - ang) * 8.0
 	var p := e.aim_point()
-	var s := e.global_position.distance_to(player.global_position) * 0.3 - e.wait_t * 0.4
 	if not cam.is_position_in_frustum(p):
-		return s + 30.0   # 화면 밖(뒤쪽) 적은 맨 나중
+		return s + 8.0   # 화면 밖(뒤쪽) 적은 나중에, 오래 기다리면 차례가 옴
 	var vp := get_viewport().get_visible_rect().size
 	var sp := cam.unproject_position(p)
 	return s + (sp - vp * 0.5).length() / vp.x * 4.0
@@ -265,9 +279,10 @@ func release_token(e: Enemy) -> void:
 	e.has_token = false
 
 
-## 토큰이 없는 근접 적마다 포위 자리를 나눠 줍니다.
-## 자리는 플레이어 둘레 두 겹(가까운 원 2.8m — 평타가 닿는 거리, 먼 원 4.0m)이고,
-## 원 전체가 천천히 돌아서(가끔 방향을 바꿈) 적들이 플레이어 주위를 빙빙 돌며 에워쌉니다.
+## 토큰이 없는 근접 적마다 포위 자리를 나눠 줍니다(사방에 골고루).
+## 기다리는 적 수만큼 플레이어 둘레를 고르게 나눈 자리를 만들되, 첫 자리는 항상 카메라 앞쪽이라
+## 뒤쪽에도 적이 서지만 전부 뒤로 몰리지는 않습니다(4마리면 앞1·옆2·뒤1, 3마리면 앞1·뒤쪽 양옆2).
+## 원의 기준 방향은 카메라 앞쪽을 천천히 따라가고, 좌우로 조금씩 흔들려 적들이 서성이며 에워쌉니다.
 func _assign_slots() -> void:
 	var waiters: Array[Enemy] = []
 	for e in enemies:
@@ -276,27 +291,39 @@ func _assign_slots() -> void:
 	if waiters.is_empty():
 		return
 	var pp := player.global_position
+	var n := waiters.size()
 	var angs: Array[float] = []
 	var radii: Array[float] = []
-	var extra: Array[float] = []
+	var n1 := mini(n, 6)
 	for ring in 2:
-		var cnt := 7 if ring == 0 else 9
+		var cnt := n1 if ring == 0 else n - n1
+		if cnt <= 0:
+			continue
+		var step := TAU / cnt if cnt >= 3 else 2.5   # 2마리면 앞 + 뒤쪽 대각선
 		var r := OUTER_R if ring == 0 else OUTER_R2
 		for i in cnt:
-			var a := TAU * (i + 0.5 * ring) / cnt
-			var pos := pp + Vector3(sin(a + ring_rot), 0, cos(a + ring_rot)) * r
-			if not inside_room(pos) or hits_pillar(pos):
+			var k := (i + 1) / 2 * (1 if i % 2 == 1 else -1)   # 0, +1, -1, +2, -2 …
+			var a := k * step + (0.0 if ring == 0 else step * 0.5)
+			var ok := false
+			for tr in [[a, r], [a, r * 0.75], [a + 0.35, r], [a - 0.35, r]]:
+				var ta: float = tr[0]
+				var trr: float = tr[1]
+				var pos := pp + Vector3(sin(ta + ring_rot), 0, cos(ta + ring_rot)) * trr
+				if inside_room(pos) and not hits_pillar(pos) and dungeon.has_los(pp, pos):
+					angs.append(ta)
+					radii.append(trr)
+					ok = true
+					break
+			if not ok:
 				continue
-			angs.append(a)
-			radii.append(r)
-			extra.append(0.0 if ring == 0 else 1.6)   # 가까운 원을 먼저 채움
+	# 가까운 짝부터 묶기(지금 자리는 조금 우대해서 덜 바뀜)
 	var pairs := []
-	for wi in waiters.size():
+	for wi in n:
 		var w := waiters[wi]
 		for si in angs.size():
 			var sp := pp + Vector3(sin(angs[si] + ring_rot), 0, cos(angs[si] + ring_rot)) * radii[si]
-			var c := w.global_position.distance_to(sp) + extra[si]
-			if is_equal_approx(w.slot_ang, angs[si]) and is_equal_approx(w.slot_r, radii[si]):
+			var c := w.global_position.distance_to(sp)
+			if absf(angle_difference(w.slot_ang, angs[si])) < 0.2 and is_equal_approx(w.slot_r, radii[si]):
 				c -= 1.0
 			pairs.append([c, wi, si])
 	pairs.sort_custom(func(a, b): return a[0] < b[0])
@@ -310,7 +337,7 @@ func _assign_slots() -> void:
 		var w := waiters[pr[1]]
 		w.slot_ang = angs[pr[2]]
 		w.slot_r = radii[pr[2]]
-	for wi in waiters.size():
+	for wi in n:
 		if not used_w.has(wi):
 			var w := waiters[wi]
 			var away := w.global_position - pp
@@ -497,9 +524,8 @@ func player_died() -> void:
 func on_parry(pos: Vector3) -> void:
 	stats["parry"] += 1
 	parried.emit()
-	# 강렬한 임팩트: 무거운 금속음 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 짧은 슬로우
-	Sfx.play("parry", randf_range(0.97, 1.05))
-	Sfx.play("parry_heavy", 1.0, 2.0)
+	# 강렬한 임팩트: 칼날 부딪히는 쨍 소리 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 짧은 슬로우
+	Sfx.play("clash", randf_range(0.96, 1.06), 1.0)
 	Fx3D.flare(pos, Color(1.0, 0.85, 0.45), 5.5)
 	Fx3D.burst(pos, Color("ffe9a0"), 70, 11.0, 0.07, 0.7)
 	Fx3D.burst(pos, Color("ff6b6b"), 30, 7.0, 0.05, 0.5)
@@ -685,7 +711,7 @@ func nearest_enemy(from: Vector3, maxd: float, exclude: Enemy) -> Enemy:
 
 
 func inside_room(p: Vector3) -> bool:
-	return absf(p.x) < room_w * 0.5 and absf(p.z) < room_d * 0.5 and p.y < WALL_H
+	return dungeon != null and dungeon.is_floor(p) and p.y < WALL_H
 
 
 func hits_pillar(p: Vector3) -> bool:
@@ -699,7 +725,10 @@ func hits_pillar(p: Vector3) -> bool:
 
 func _spawn_chest() -> void:
 	chest = Node3D.new()
-	chest.position = Vector3(0, 0, -1.0)
+	# 플레이어 근처에서 출구 쪽으로 몇 걸음 앞의 트인 바닥
+	var toward := gate_pos - player.global_position
+	toward.y = 0.0
+	chest.position = open_spot(player.global_position + toward.limit_length(4.0), 2.0)
 	world.add_child(chest)
 	chest_opened = false
 	Toon.add(chest, Toon.box(Vector3(1.1, 0.6, 0.7)), Color("a8693f"), Vector3(0, 0.3, 0))
@@ -835,87 +864,168 @@ func build_room() -> void:
 	world = Node3D.new()
 	add_child(world)
 	var rng := RandomNumberGenerator.new()
-	rng.seed = floor_n * 7919 + randi() % 1000
-	room_w = float(rng.randi_range(8, 11) * 2)
-	room_d = float(rng.randi_range(10, 13) * 2)
-	var hw := room_w * 0.5
-	var hd := room_d * 0.5
+	rng.seed = floor_n * 7919 + randi() % 100000
+	dungeon = Dungeon.new()
+	dungeon.generate(rng)
+	var D := dungeon
+	room_w = D.gw * Dungeon.C
+	room_d = D.gh * Dungeon.C
 	var floor_tex := _stone_tex(128, 128, false, floor_n)
 	var wall_tex := _stone_tex(128, 128, true, floor_n + 99)
+	var floor_mat := _tex_mat(floor_tex, Vector2(0.25, 0.25))
+	floor_mat.uv1_triplanar = true
+	floor_mat.uv1_world_triplanar = true
+	floor_mat.uv1_scale = Vector3(0.25, 0.25, 0.25)   # 4m마다 반복(가로·세로 같게)
+	var wall_mat := _tex_mat(wall_tex, Vector2(0.25, 0.5))
+	wall_mat.uv1_triplanar = true
+	wall_mat.uv1_world_triplanar = true
+	wall_mat.uv1_scale = Vector3(0.25, 0.5, 0.25)
 
-	# 바닥
-	var fl := MeshInstance3D.new()
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(room_w, room_d)
-	fl.mesh = pm
-	fl.material_override = _tex_mat(floor_tex, Vector2(room_w / 4.0, room_d / 4.0))
-	world.add_child(fl)
-	_static_box(Vector3(room_w + 2.0, 1.0, room_d + 2.0), Vector3(0, -0.5, 0))
+	# 바닥(가로줄로 묶어서) + 벽 돌덩이(바닥이 아닌 칸 전부, 가로줄로 묶어서)
+	_static_box(Vector3(room_w + 4.0, 1.0, room_d + 4.0), Vector3(0, -0.5, 0))
+	for y in D.gh:
+		var x := 0
+		while x < D.gw:
+			var v := D.is_floor_cell(x, y)
+			var s := x
+			while x < D.gw and D.is_floor_cell(x, y) == v:
+				x += 1
+			var len_m := (x - s) * Dungeon.C
+			var cx := D.origin.x + s * Dungeon.C + len_m * 0.5
+			var cz := D.origin.y + (y + 0.5) * Dungeon.C
+			if v:
+				var fl := MeshInstance3D.new()
+				var pm := PlaneMesh.new()
+				pm.size = Vector2(len_m, Dungeon.C)
+				fl.mesh = pm
+				fl.material_override = floor_mat
+				fl.position = Vector3(cx, 0, cz)
+				world.add_child(fl)
+			else:
+				var size := Vector3(len_m, WALL_H, Dungeon.C)
+				var mi := MeshInstance3D.new()
+				mi.mesh = Toon.box(size)
+				mi.material_override = wall_mat
+				mi.position = Vector3(cx, WALL_H * 0.5, cz)
+				world.add_child(mi)
+				_static_box(size, mi.position)
 
-	# 벽(북쪽 가운데에 출구, 남쪽 가운데에 막힌 입구 장식)
-	var t := 1.0
-	_wall(Vector3(t, WALL_H, room_d + 2.0 * t), Vector3(-hw - t * 0.5, WALL_H * 0.5, 0), wall_tex)
-	_wall(Vector3(t, WALL_H, room_d + 2.0 * t), Vector3(hw + t * 0.5, WALL_H * 0.5, 0), wall_tex)
-	_wall(Vector3(room_w, WALL_H, t), Vector3(0, WALL_H * 0.5, hd + t * 0.5), wall_tex)
-	var seg := (room_w - 3.0) * 0.5
-	_wall(Vector3(seg, WALL_H, t), Vector3(-1.5 - seg * 0.5, WALL_H * 0.5, -hd - t * 0.5), wall_tex)
-	_wall(Vector3(seg, WALL_H, t), Vector3(1.5 + seg * 0.5, WALL_H * 0.5, -hd - t * 0.5), wall_tex)
-	_wall(Vector3(3.0, WALL_H - 2.8, t), Vector3(0, 2.8 + (WALL_H - 2.8) * 0.5, -hd - t * 0.5), wall_tex)
-	_build_gate(hd)
-	# 남쪽 막힌 입구(장식)
-	var sdoor := Toon.add(world, Toon.box(Vector3(2.2, 2.6, 0.2)), Color("6b4a35"), Vector3(0, 1.3, hd - 0.05))
-	sdoor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# 출구(북쪽 벽면)와 시작 위치(남쪽)
+	var gc := D.center(D.gate_cell)
+	var face_z := gc.z - Dungeon.C * 0.5
+	_build_gate(Vector3(gc.x, 0, face_z))
+	gate_pos = Vector3(gc.x, 0, face_z + 0.9)
+	var sc := D.center(D.spawn_cell)
+	if not D.is_floor_cell(D.spawn_cell.x, D.spawn_cell.y + 1):
+		var sdoor := Toon.add(world, Toon.box(Vector3(2.2, 2.6, 0.2)), Color("6b4a35"), Vector3(sc.x, 1.3, sc.z + Dungeon.C * 0.5 - 0.1))
+		sdoor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
-	# 횃불
-	var spots: Array[Vector3] = []
-	var nz := int(room_d / 6.5)
-	for i in nz:
-		var z := -hd + (i + 0.75) * room_d / float(nz)
-		spots.append(Vector3(-hw + 0.15, 2.3, z))
-		spots.append(Vector3(hw - 0.15, 2.3, z))
-	spots.append(Vector3(-2.4, 2.3, -hd + 0.15))
-	spots.append(Vector3(2.4, 2.3, -hd + 0.15))
-	for p in spots:
-		_torch(p, hw, hd)
+	# 횃불: 벽에 붙은 바닥 칸의 벽면에, 서로 7m 이상 떨어지게
+	var wall_spots := []   # [바닥 칸, 벽 방향]
+	for c in D.floor_cells():
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not D.is_floor_cell(c.x + d.x, c.y + d.y):
+				wall_spots.append([c, d])
+	_shuffle(wall_spots, rng)
+	var placed: Array[Vector3] = []
+	for ws in wall_spots:
+		if placed.size() >= 12:
+			break
+		var c: Vector2i = ws[0]
+		var d: Vector2i = ws[1]
+		var out := Vector3(d.x, 0, d.y)
+		var p := D.center(c) + out * (Dungeon.C * 0.5 - 0.15)
+		if p.distance_to(gate_pos) < 3.0 or (c == D.spawn_cell and d.y == 1):
+			continue
+		var ok := true
+		for q in placed:
+			if q.distance_to(p) < 7.0:
+				ok = false
+				break
+		if ok:
+			placed.append(p)
+			_torch(Vector3(p.x, 2.3, p.z), -out)
 
-	# 기둥
-	var layout := rng.randi_range(0, 2)
-	var cands: Array[Vector2] = []
-	if layout == 1:
-		cands.append_array([Vector2(-hw * 0.5, 0), Vector2(hw * 0.5, 0)])
-	elif layout == 2:
-		cands.append_array([Vector2(-hw * 0.5, -hd * 0.4), Vector2(hw * 0.5, -hd * 0.4), Vector2(-hw * 0.5, hd * 0.35), Vector2(hw * 0.5, hd * 0.35)])
-	for c in cands:
-		_pillar(c)
+	# 기둥: 넓게 트인 칸에, 시작·출구에서 떨어져서
+	var open_cells: Array[Vector2i] = []
+	for c in D.floor_cells():
+		if D.openness(c, 1) == 9 and D.center(c).distance_to(sc) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
+			open_cells.append(c)
+	_shuffle(open_cells, rng)
+	var n_pillar := rng.randi_range(2, 5)
+	for c in open_cells:
+		if pillars.size() >= n_pillar:
+			break
+		var p := D.center(c)
+		var ok := true
+		for pl in pillars:
+			if Vector2(pl.x - p.x, pl.y - p.z).length() < 7.0:
+				ok = false
+				break
+		if ok:
+			_pillar(Vector2(p.x, p.z))
 
-	# 통, 상자 장식
-	for i in rng.randi_range(4, 7):
-		var side := -1.0 if i % 2 == 0 else 1.0
-		var pz := rng.randf_range(-hd + 1.5, hd - 1.5)
-		var px := side * (hw - 0.7)
+	# 통, 상자 장식(벽 쪽에 붙여서)
+	var deco := 0
+	for ws in wall_spots:
+		if deco >= rng.randi_range(7, 11):
+			break
+		var c: Vector2i = ws[0]
+		var d: Vector2i = ws[1]
+		var p := D.center(c) + Vector3(d.x, 0, d.y) * (Dungeon.C * 0.5 - 0.6)
+		if p.distance_to(gate_pos) < 3.5 or p.distance_to(sc) < 3.0 or hits_pillar(p) or rng.randf() < 0.5:
+			continue
+		deco += 1
 		if rng.randf() < 0.5:
-			Toon.add(world, Toon.cyl(0.38, 0.38, 0.9, 16), Color("9a6a44"), Vector3(px, 0.45, pz))
-			Toon.add(world, Toon.torus(0.36, 0.42), Color("5a5a6a"), Vector3(px, 0.65, pz), false)
-			_static_box(Vector3(0.76, 1.0, 0.76), Vector3(px, 0.5, pz))
+			Toon.add(world, Toon.cyl(0.38, 0.38, 0.9, 16), Color("9a6a44"), Vector3(p.x, 0.45, p.z))
+			Toon.add(world, Toon.torus(0.36, 0.42), Color("5a5a6a"), Vector3(p.x, 0.65, p.z), false)
+			_static_box(Vector3(0.76, 1.0, 0.76), Vector3(p.x, 0.5, p.z))
 		else:
-			var bx := Toon.add(world, Toon.box(Vector3(0.8, 0.8, 0.8)), Color("b8854f"), Vector3(px, 0.4, pz))
+			var bx := Toon.add(world, Toon.box(Vector3(0.8, 0.8, 0.8)), Color("b8854f"), Vector3(p.x, 0.4, p.z))
 			bx.rotation.y = rng.randf_range(-0.4, 0.4)
-			_static_box(Vector3(0.8, 0.8, 0.8), Vector3(px, 0.4, pz))
+			_static_box(Vector3(0.8, 0.8, 0.8), Vector3(p.x, 0.4, p.z))
 	# 뼈다귀 장식
-	for i in 5:
-		var bone := Toon.add(world, Toon.cyl(0.04, 0.04, 0.5, 6), Color("efe6d6"), Vector3(rng.randf_range(-hw + 1, hw - 1), 0.05, rng.randf_range(-hd + 1, hd - 1)), false)
+	var fcs := D.floor_cells()
+	for i in 10:
+		var c: Vector2i = fcs[rng.randi() % fcs.size()]
+		var p := D.center(c) + Vector3(rng.randf_range(-0.8, 0.8), 0.05, rng.randf_range(-0.8, 0.8))
+		var bone := Toon.add(world, Toon.cyl(0.04, 0.04, 0.5, 6), Color("efe6d6"), p, false)
 		bone.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
 
-	player.global_position = Vector3(0, 0.05, hd - 4.0)
+	player.global_position = sc + Vector3(0, 0.05, 0)
 	player.velocity = Vector3.ZERO
 	cam_yaw = 0.0
 	cam_pitch = -0.62
 	cam_rig.position = player.global_position + Vector3(0, 1.1, 0)
 
 
-func _build_gate(hd: float) -> void:
+func _shuffle(arr: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(arr.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp = arr[i]
+		arr[i] = arr[j]
+		arr[j] = tmp
+
+
+## 가장 넓게 트인 바닥 위치(테스트·상자 위치용)
+func open_spot(near: Vector3, dist_w: float = 0.35) -> Vector3:
+	var best := dungeon.spawn_cell
+	var best_s := -INF
+	for c in dungeon.floor_cells():
+		var p := dungeon.center(c)
+		if hits_pillar(p):
+			continue
+		var s := dungeon.openness(c, 2) * 1.0 - p.distance_to(near) * dist_w
+		if s > best_s:
+			best_s = s
+			best = c
+	return dungeon.center(best)
+
+
+## 출구: 북쪽 벽면(face) 앞에 붙여 세움. 방을 정리하면 창살이 내려가고 포털이 빛남.
+func _build_gate(face: Vector3) -> void:
 	var g := Node3D.new()
-	g.position = Vector3(0, 0, -hd - 0.5)
+	g.position = face + Vector3(0, 0, 0.55)
 	world.add_child(g)
 	for sx in [-1.0, 1.0]:
 		Toon.add(g, Toon.box(Vector3(0.4, 3.0, 1.2)), Color("3e3650"), Vector3(1.6 * sx, 1.5, 0))
@@ -941,18 +1051,13 @@ func _build_gate(hd: float) -> void:
 	lab.position = Vector3(0, 3.1, 0.3)
 	lab.no_depth_test = false
 	g.add_child(lab)
-	gate_col = _static_box(Vector3(3.0, 3.0, 0.4), Vector3(0, 1.5, -hd - 0.1))
+	gate_col = _static_box(Vector3(3.0, 3.0, 0.3), face + Vector3(0, 1.5, 0.3))
 
 
-func _torch(p: Vector3, hw: float, hd: float) -> void:
+func _torch(p: Vector3, inward: Vector3) -> void:
 	var tn := Node3D.new()
 	tn.position = p
 	world.add_child(tn)
-	var inward := Vector3.ZERO
-	if absf(p.x) > hw - 0.5:
-		inward = Vector3(-signf(p.x), 0, 0)
-	else:
-		inward = Vector3(0, 0, 1)
 	Toon.add(tn, Toon.box(Vector3(0.14, 0.3, 0.14)), Color("3a3240"), Vector3.ZERO)
 	var stick := Toon.add(tn, Toon.cyl(0.05, 0.04, 0.45, 8), Color("8a5a3c"), inward * 0.18 + Vector3(0, 0.1, 0))
 	stick.rotation = Vector3(inward.z * 0.5, 0, -inward.x * 0.5)
@@ -1006,8 +1111,9 @@ func _pillar(c: Vector2) -> void:
 func _spawn_enemies() -> void:
 	var n := mini(2 + floor_n, 9)
 	var n_arch := clampi(int(round(n * 0.35)), 1, 4)
-	var hw := room_w * 0.5
-	var hd := room_d * 0.5
+	var cands := dungeon.floor_cells()
+	cands.shuffle()
+	var used: Array[Vector3] = []
 	for i in n:
 		var e: Enemy
 		if i < n_arch:
@@ -1016,16 +1122,20 @@ func _spawn_enemies() -> void:
 		else:
 			var g := Goblin.new()
 			e = g
-		var pos := Vector3.ZERO
-		for tries in 30:
-			pos = Vector3(randf_range(-hw + 1.5, hw - 1.5), 0, randf_range(-hd + 1.5, hd * 0.2))
-			if pos.distance_to(player.global_position) > 7.0 and not hits_pillar(pos) and Vector2(pos.x, pos.z).length() > 0.0:
-				var ok := true
-				for o in enemies:
-					if o.global_position.distance_to(pos) < 1.6:
-						ok = false
-				if ok:
+		var pos := dungeon.center(cands[0])
+		for c in cands:
+			var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
+			if p.distance_to(player.global_position) < 9.0 or hits_pillar(p) or dungeon.openness(c) < 6:
+				continue
+			var ok := true
+			for o in used:
+				if o.distance_to(p) < 3.0:
+					ok = false
 					break
+			if ok:
+				pos = p
+				break
+		used.append(pos)
 		world.add_child(e)
 		e.global_position = pos
 		e.call("setup_floor", floor_n)

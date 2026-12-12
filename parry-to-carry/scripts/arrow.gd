@@ -4,7 +4,7 @@ extends Node3D
 ## 빨간 화살은 패링하면 쏜 궁수에게 되돌아가 피해를 줍니다. 노란 마법 화살은 패링 불가.
 
 const HIT_R := 0.55
-const PARRY_R := 1.9
+const PARRY_R := 2.6   # 화살 패링 판정 거리(넉넉하게)
 
 var vel := Vector3.ZERO
 var spd := 12.0

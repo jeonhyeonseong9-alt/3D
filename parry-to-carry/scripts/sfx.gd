@@ -43,6 +43,7 @@ func _ready() -> void:
 	lib["glint_y"] = _make(0.7, _s_glint_y)
 	lib["parry_heavy"] = _make(1.4, _s_parry_heavy)
 	lib["charge"] = _make(1.5, _s_charge)
+	lib["clash"] = _make(0.8, _s_clash)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -329,3 +330,22 @@ func save() -> void:
 		cf.set_value("audio", b, vol[b])
 	cf.set_value("audio", "muted", muted)
 	cf.save(SETTINGS_PATH)
+
+
+## 패링 성공: 칼날끼리 부딪히는 '쨍' — 아주 짧은 고음 타격 + 밝은 금속 배음이 경쾌하게 울리다 사라짐
+func _s_clash(t: float) -> float:
+	var fs := [2380.0, 3710.0, 3752.0, 5190.0, 6940.0, 8830.0]
+	var amps := [0.2, 0.19, 0.13, 0.13, 0.09, 0.06]
+	var decs := [6.0, 7.5, 7.5, 11.0, 16.0, 24.0]
+	var v := 0.0
+	for i in fs.size():
+		v += sin(TAU * float(fs[i]) * t) * float(amps[i]) * exp(-t * float(decs[i]))
+	var n := _noise()
+	var hp := n - _lowpass(n, 0.25)   # 고음만 남긴 잡음 = '챙' 하는 순간
+	v += hp * exp(-t * 70.0) * 0.95
+	v += sin(TAU * 1240.0 * t) * 0.1 * exp(-t * 14.0)
+	# 미끄러지는 두 번째 '찡'(25ms 뒤)
+	if t > 0.025:
+		var t2 := t - 0.025
+		v += sin(TAU * 4420.0 * t2) * 0.1 * exp(-t2 * 12.0)
+	return clampf(v, -1.0, 1.0)

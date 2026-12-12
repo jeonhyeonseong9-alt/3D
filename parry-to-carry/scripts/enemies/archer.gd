@@ -71,7 +71,7 @@ func _ready() -> void:
 func setup_floor(floor_n: int) -> void:
 	max_hp = 2 + floor_n / 4
 	hp = max_hp
-	yellow_chance = minf(0.04 + floor_n * 0.012, 0.1)   # 회피 전용 화살은 드물게
+	yellow_chance = 0.06   # 회피 전용 화살 확률은 층과 상관없이 고정
 	arrow_speed = minf(11.0 + floor_n * 0.4, 15.0)
 	shoot_cd = randf_range(0.8, 2.0)
 
@@ -90,7 +90,8 @@ func interrupt(t_: float) -> void:
 func wants_token() -> bool:
 	if not active or dead or stun > 0.0 or state != "move" or shoot_cd > 0.0:
 		return false
-	return global_position.distance_to(GameMain.I.player.global_position) < 17.0
+	var pp := GameMain.I.player.global_position
+	return global_position.distance_to(pp) < 17.0 and GameMain.I.dungeon.has_los(aim_point(), pp + Vector3(0, 0.9, 0))
 
 
 func grant_token() -> void:
@@ -122,7 +123,9 @@ func _physics_process(delta: float) -> void:
 			shoot_cd -= delta
 			var dir := to.normalized()
 			var v := Vector3(-dir.z, 0, dir.x) * strafe * 1.4
-			if d < 6.0:
+			if not G.dungeon.has_los(global_position, p.global_position):
+				v = G.dungeon.steer(global_position, p.global_position) * 2.6   # 벽 너머면 보이는 곳까지 돌아옴
+			elif d < 6.0:
 				v -= dir * 2.6
 			elif d > 10.0:
 				v += dir * 2.4

@@ -98,7 +98,7 @@ func _ready() -> void:
 func setup_floor(floor_n: int) -> void:
 	max_hp = 3 + floor_n / 3
 	hp = max_hp
-	yellow_chance = minf(0.05 + floor_n * 0.015, 0.14)   # 강공격은 드물게
+	yellow_chance = 0.08   # 강공격 확률은 층과 상관없이 고정(드물게)
 	speed = minf(2.8 + floor_n * 0.12, 4.0)
 
 
@@ -157,7 +157,7 @@ func _physics_process(delta: float) -> void:
 			var v := Vector3.ZERO
 			if off.length() > 0.15:
 				var sp := speed if off.length() > 1.5 else 2.3
-				v = off.normalized() * minf(sp, off.length() * 5.0)
+				v = G.dungeon.steer(global_position, target) * minf(sp, off.length() * 5.0)   # 벽에 막히면 돌아감
 			# 토큰 없이 너무 붙으면 살짝 물러남
 			if d < GameMain.INNER_R + 0.5:
 				v += -to.normalized() * 2.0
@@ -172,7 +172,7 @@ func _physics_process(delta: float) -> void:
 			off.y = 0.0
 			var v := Vector3.ZERO
 			if off.length() > 0.2:
-				v = off.normalized() * speed * 1.3
+				v = G.dungeon.steer(global_position, target) * speed * 1.3
 			_walk_anim(v, delta)
 			_move(v)
 			if d < 2.3:
@@ -246,10 +246,12 @@ func _strike() -> void:
 	if kind == "red":
 		create_tween().tween_property(weapon, "rotation:x", -1.6, 0.07)
 		Fx3D.slash_arc(global_position + Vector3(0, 0.7, 0), rotation.y, Color(1.0, 0.4, 0.4), 2.4, false)
+		# 패링 판정은 넉넉하게(3.6m, 방향 무관), 맞는 판정은 3.0m 앞쪽
+		if d < 3.6 and p.try_parry(global_position + Vector3(0, 0.8, 0)):
+			_parried()
+			Sfx.play("slash", 0.8)
+			return
 		if d < 3.0 and (d < 0.6 or _fwd().dot(to / d) > 0.1):
-			if p.try_parry(global_position + Vector3(0, 0.8, 0)):
-				_parried()
-				return
 			p.hurt(global_position, 1)
 		Sfx.play("slash", 0.8)
 	else:
