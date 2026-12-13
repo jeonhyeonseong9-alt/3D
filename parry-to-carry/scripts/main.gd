@@ -23,6 +23,7 @@ const FIN_TIME := 4.0
 const FIN_PER_CLICK := 0.1
 const FIN_DECAY := 0.3
 const BARRAGE_CAM_RATE := 5.0   # 난타 중 카메라가 녹타 쪽으로 돌아가는 빠르기
+const AIR_PITCH := -0.22         # 공중의 녹타를 볼 때 카메라 기울기(평소보다 덜 내려다봄)
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
@@ -47,6 +48,8 @@ var finisher_on := false
 var fin_gauge := 0.0
 var fin_left := 0.0
 var _real_us := 0
+var _cam_air := 0.0
+var _cam_air_off := Vector3.ZERO
 var world: Node3D
 var fx_root: Node3D
 var player: Player
@@ -201,8 +204,8 @@ func _process(delta: float) -> void:
 	if state == "title":
 		cam_yaw = sin(_t * 0.25) * 0.35
 	cam_yaw += Input.get_axis("cam_right", "cam_left") * 2.4 * delta
-	cam_rig.position = cam_rig.position.lerp(player.global_position + Vector3(0, 1.1, 0), 1.0 - exp(-10.0 * delta))
-	cam_rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
+	cam_rig.position = cam_rig.position.lerp(player.global_position + Vector3(0, 1.1, 0) + _cam_air_off * _cam_air, 1.0 - exp(-10.0 * delta))
+	cam_rig.rotation = Vector3(lerpf(cam_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
 	shake = maxf(shake - delta * 2.4, 0.0)
 	var s := shake * shake
 	cam.h_offset = randf_range(-1.0, 1.0) * s * 0.3
@@ -213,10 +216,18 @@ func _process(delta: float) -> void:
 	var now_us := Time.get_ticks_usec()
 	_update_finisher(clampf((now_us - _real_us) / 1000000.0, 0.0, 0.1) if _real_us > 0 else 0.0)
 	_real_us = now_us
+	# 녹타가 공중에 뜨면 카메라가 올려다보며(조금 위·앞으로 옮겨) 녹타와 플레이어를 함께 담음
+	var air := 0.0
+	if is_instance_valid(boss) and state == "play":
+		air = boss.air_k()
+		if air > 0.0:
+			var hb := boss.global_position - player.global_position
+			_cam_air_off = Vector3(hb.x * 0.25, boss.global_position.y * 0.85, hb.z * 0.25)
+	_cam_air = lerpf(_cam_air, air, 1.0 - exp(-7.0 * minf(rd, 0.05)))
 	# 보스 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
 	if is_instance_valid(boss) and boss.in_barrage() and state == "play":
 		cam_yaw = lerp_angle(cam_yaw, boss.cam_yaw_target, 1.0 - exp(-BARRAGE_CAM_RATE * minf(rd, 0.05)))
-		cam_rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
+	cam_rig.rotation = Vector3(lerpf(cam_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
 	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
 	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():

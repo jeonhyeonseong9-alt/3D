@@ -13,7 +13,7 @@ const GAP_MIN := 0.5
 const GAP_MAX := 0.64
 ## 첫 베기를 패링당했을 때는 살짝만 밀림(바로 두 번째 베기로 이어짐)
 const FIRST_PARRY_KNOCK := 2.5
-const WAVE_MIN_D := 4.5
+const WAVE_MIN_D := 4.0
 const WAVE_WIND := 1.15     # 검기 준비 시간(쌍칼을 머리 위로 X자로 모음)
 const WAVE_LOCK := 0.35     # 발사 몇 초 전에 방향 고정(이후 띠가 깜빡임)
 const DASH_SPEED := 13.0
@@ -24,8 +24,9 @@ var gap := 0.56
 var blade_r: Node3D
 var blade_l: Node3D
 ## 검기 확률(일반 고블린 강공격 8%와 비슷하게 / 붙어 있을 때는 더 낮게)
-var wave_chance := 0.08
-var backdash_chance := 0.04
+var wave_chance := 0.35      # 멀리서 공격 차례를 받으면 그 자리에서 검기
+var backdash_chance := 0.2   # 붙어 있으면 뒤로 빠진 뒤 검기
+var _heavy_last := false     # 강공격은 두 번 연속으로 안 씀
 var lane: Telegraph
 var wave_dir := Vector3.FORWARD
 var wave_len := 10.0
@@ -84,18 +85,21 @@ func grant_token() -> void:
 	super.grant_token()   # 보통은 다가가서 2연속 베기
 	var G := GameMain.I
 	var p := G.player.global_position
-	if global_position.distance_to(p) >= WAVE_MIN_D and randf() < wave_chance and G.dungeon.has_los(global_position, p):
-		_start_wave()   # 멀리 있으면 가끔 그 자리에서 검기
+	if not _heavy_last and global_position.distance_to(p) >= WAVE_MIN_D and randf() < wave_chance and G.dungeon.has_los(global_position, p):
+		_heavy_last = true
+		_start_wave()   # 멀리 있으면 그 자리에서 검기
 
 
-## 가까이 붙어서 공격할 차례: 보통은 2연속 베기, 드물게 뒤로 빠진 뒤 검기.
+## 가까이 붙어서 공격할 차례: 보통은 2연속 베기, 가끔 뒤로 빠진 뒤 검기.
 func _start_wind() -> void:
 	combo = 0
 	weapon = blade_r
 	swing_dir = 1.0
-	if randf() < backdash_chance:
+	if not _heavy_last and randf() < backdash_chance:
+		_heavy_last = true
 		_start_backdash()
 		return
+	_heavy_last = false
 	state = "wind"
 	t = 0.0
 	_flared = false

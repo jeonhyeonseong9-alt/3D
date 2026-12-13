@@ -442,6 +442,7 @@ func _test_twin() -> void:
 	await wait(0.3)
 	tg.atk_cd = 0.3
 	tg.backdash_chance = 0.0   # 이 테스트는 2연속 베기만
+	tg.wave_chance = 0.0
 	_twin = tg
 	_twin_hits.clear()
 	p.hp = 99
@@ -636,7 +637,7 @@ func _test_twin_wave() -> void:
 			far += 1
 		if randf() < tg.backdash_chance:
 			near += 1
-	print("TWIN_WAVE chances far=%.3f near=%.3f (goblin heavy=%.2f) sample far=%d near=%d of %d" % [tg.wave_chance, tg.backdash_chance, 0.08, far, near, n])
+	print("TWIN_WAVE chances far=%.3f near=%.3f (goblin heavy=%.2f) sample far=%d near=%d of %d" % [tg.wave_chance, tg.backdash_chance, Goblin.HEAVY_CHANCE, far, near, n])
 	parry_only = false
 	bot = false
 
@@ -850,6 +851,10 @@ func _test_boss() -> void:
 	var cam_off := []
 	var on_screen := 0
 	var cam_bi := -1
+	var air_frames := 0
+	var air_seen := 0
+	var air_shot := false
+	var dive_shot := false
 	while b.state == "barrage" and G.state == "play":
 		if b.bi < b.plan.size() - 1:
 			min_slow = minf(min_slow, G.slow_factor())
@@ -864,6 +869,17 @@ func _test_boss() -> void:
 			b.stun_for(5.0)
 			await get_tree().process_frame
 			print("ARMOR hyper: armor=", b.armor_now(), " state=", b.state, " hp ", hb, "->", b.hp, " stun=", b.stun, " dizzy_label=", b.stun_lbl.visible)
+		# 공중에 떠 있을 때도 카메라가 녹타를 담는지
+		if b.air_k() > 0.6:
+			air_frames += 1
+			if G.cam.is_position_in_frustum(b.aim_point() + Vector3(0, 1.0, 0)):
+				air_seen += 1
+			if not air_shot and G._cam_air > 0.9:
+				air_shot = true
+				shot("26b_barrage_air")
+		if not dive_shot and b.bi < b.plan.size() and b.plan[b.bi]["motion"] == "dive" and b.time_to_hit() < 0.13 and b.time_to_hit() > 0.05:
+			dive_shot = true
+			shot("26c_barrage_dive")
 		# 카메라 자동 회전: 타격 순간 녹타가 화면 안에 있는지
 		if b.time_to_hit() < 0.03 and cam_bi != b.bi and b.bi < b.plan.size():
 			cam_bi = b.bi
@@ -901,6 +917,7 @@ func _test_boss() -> void:
 	print("BARRAGE turns: small(<=60)=", small, " big(>=110)=", bigs, " other=", angs.size() - small - bigs - angs.count(0), " shadow_motion=", motions.has("shadow"), " arc_motion=", motions.has("arc"))
 	print("BARRAGE camera: off_deg_at_hit=", cam_off, " boss_on_screen=", on_screen, "/", cam_off.size())
 	print("BARRAGE dizzy: max_stun=%.2f dizzy_label_frames=%d" % [max_stun, dizzy_frames])
+	print("BARRAGE air: frames_in_air=", air_frames, " boss_on_screen_in_air=", air_seen, " min_gap=", gaps.min() if not gaps.is_empty() else 0.0)
 	# 최종 공격: 일부러 느리게 눌러 실패 → 녹타가 다시 일어섬
 	await until(func(): return G.finisher_on, 3.0)
 	await wait(0.4)

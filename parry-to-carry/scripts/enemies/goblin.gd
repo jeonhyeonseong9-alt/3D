@@ -20,6 +20,7 @@ var body: Node3D
 var ring: MeshInstance3D
 var ring_mat: StandardMaterial3D
 var hop := 0.0
+const HEAVY_CHANCE := 0.2   # 회전베기 강공격(두 번 연속은 없음)
 var yellow_chance := 0.25
 var speed := 3.0
 var sway := 0.0
@@ -102,7 +103,7 @@ func _ready() -> void:
 func setup_floor(floor_n: int) -> void:
 	max_hp = 3 + floor_n / 3
 	hp = max_hp
-	yellow_chance = 0.08   # 강공격 확률은 층과 상관없이 고정(드물게)
+	yellow_chance = HEAVY_CHANCE   # 강공격 확률은 층과 상관없이 고정
 	speed = minf(2.8 + floor_n * 0.12, 4.0)
 
 
@@ -232,7 +233,7 @@ func _start_wind() -> void:
 	state = "wind"
 	t = 0.0
 	_flared = false
-	# 강공격은 드물게, 두 번 연속으로는 안 씀
+	# 강공격은 가끔, 두 번 연속으로는 안 씀
 	kind = "yellow" if kind != "yellow" and randf() < yellow_chance else "red"
 	if kind == "red":
 		Sfx.play("warn", 1.0, -9.0)

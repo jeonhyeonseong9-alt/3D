@@ -40,9 +40,12 @@ const THROW_LOCK := 0.15
 const DAGGER_SPEED := 15.0
 ## 난타
 const BARRAGE_N := 17                      # 마지막 일격 전까지의 공격 횟수(쌍타는 2번으로 셈)
-const BARRAGE_GAPS := [0.55, 0.7, 0.9, 1.2]  # 공격 사이 간격 후보(같은 간격 연속 금지, 1.2 = 멈칫 페이크)
+const BARRAGE_GAPS := [0.7, 0.85, 1.0, 1.3]  # 공격 사이 간격 후보(같은 간격 연속 금지, 1.3 = 멈칫 페이크)
+const BARRAGE_MIN_GAP := 0.65              # 뒤로 갈수록 빨라져도 이보다 짧아지지 않음
+const BARRAGE_FLARE := 0.5                 # 난타 섬광은 타격 0.5초 전(평소 0.42초보다 여유 있게)
+const AIR_H := 2.8                         # 내려찍기 전 공중 높이
 const MOTIONS := ["dash", "dive", "pass", "twin", "arc"]   # arc = 둘레를 휙 돌며 파고듦
-const TWIN_GAP := 0.28                     # 회전 2연타의 두 번째 타격까지
+const TWIN_GAP := 0.42                     # 회전 2연타의 두 번째 타격까지
 const MOVE_T := 0.2                        # 타격 직전 파고드는 시간
 const FINAL_GAP := 1.5
 const TURN_SMALL := [0.44, 0.96]           # 평소 방향 전환(라디안, 약 25~55°)
@@ -104,6 +107,8 @@ var cam_yaw_target := 0.0   # 난타 중 카메라가 돌아갈 방향
 var _arc_c := Vector3.ZERO
 var _arc_a0 := 0.0
 var _arc_a1 := 0.0
+var _dive_side := 1.0
+var roll := 0.0
 # 고속 이동
 var lean := 0.0
 var _dash_t := 0.0
@@ -231,6 +236,11 @@ func in_barrage() -> bool:
 	return state == "barrage"
 
 
+## 난타 중 공중에 떠 있는 정도(0 = 땅, 1 = 내려찍기 전 높이). 카메라가 올려다볼 때 씀.
+func air_k() -> float:
+	return clampf(global_position.y / AIR_H, 0.0, 1.0) if state == "barrage" else 0.0
+
+
 ## 지금 막 공격하려는 중인지(플레이어가 패링할 때 이쪽을 봄)
 func is_threat() -> bool:
 	return state in ["wind", "barrage", "throw", "charge"]
@@ -324,6 +334,7 @@ func _reset_motion() -> void:
 	_dash_t = 0.0
 	_blink_t = 0.0
 	lean = 0.0
+	roll = 0.0
 	body.position.y = 0.0
 	vis.visible = true
 
@@ -344,6 +355,7 @@ func _process(delta: float) -> void:
 	hand_l.rotation = hand_l.rotation.lerp(pose_l, k)
 	body.rotation.y = lerp_angle(body.rotation.y, twist, k)
 	body.rotation.x = lerpf(body.rotation.x, lean, 1.0 - exp(-12.0 * delta))
+	body.rotation.z = lerpf(body.rotation.z, roll, 1.0 - exp(-12.0 * delta))
 
 
 func _physics_process(delta: float) -> void:
@@ -1138,7 +1150,7 @@ func _start_barrage() -> void:
 
 
 ## 난타 계획: 간격·동작·방향을 매번 섞습니다.
-## - 간격: BARRAGE_GAPS에서 고르되 직전과 같은 간격 금지, 뒤로 갈수록 조금씩 빨라짐(최소 0.5초)
+## - 간격: BARRAGE_GAPS에서 고르되 직전과 같은 간격 금지, 뒤로 갈수록 조금씩 빨라짐(최소 BARRAGE_MIN_GAP)
 ## - 동작: 직전과 같은 동작 금지, 회전 2연타는 두 번째 타격이 0.28초 뒤에 한 번 더
 ## - 방향: 대부분 직전 방향에서 25~55°씩 완만하게(같은 쪽으로 돌다가 가끔 반대로),
 ##   아주 가끔(2~3번, 최소 4타 간격) 120~165°로 크게 틀어 뒤쪽에서 기습
@@ -1165,8 +1177,8 @@ func _build_plan() -> void:
 			while is_equal_approx(g, last_gap):
 				g = BARRAGE_GAPS[randi() % BARRAGE_GAPS.size()]
 			last_gap = g
-			var tempo := lerpf(1.0, 0.85, float(count) / BARRAGE_N)
-			tt += maxf(g * tempo, 0.5)
+			var tempo := lerpf(1.0, 0.92, float(count) / BARRAGE_N)
+			tt += maxf(g * tempo, BARRAGE_MIN_GAP)
 			ang += _turn(n_att in big, turn)
 			if randf() < 0.25:
 				turn = -turn
@@ -1210,6 +1222,10 @@ func _barrage(delta: float) -> void:
 	var mt := MOVE_T * (1.6 if mv == "final" else 1.0)
 	if mv == "arc":
 		mt = 0.34
+	elif mv == "dive":
+		mt = 0.3
+	elif mv == "final":
+		mt = 0.38
 	var to := p.global_position - global_position
 	to.y = 0.0
 	if to.length() > 0.05:
@@ -1223,6 +1239,9 @@ func _barrage(delta: float) -> void:
 				global_position = _arc_c + Vector3(cos(a), 0, sin(a)) * lerpf(3.6, 1.9, k * k)
 			else:
 				global_position = _from.lerp(_to, k * k)
+				if mv == "dive" or mv == "final":
+					lean = 0.55                # 앞으로 기울여
+					roll = -0.5 * _dive_side    # 비스듬히 베며 내려옴
 			_ghost_t -= delta
 			if _ghost_t <= 0.0:
 				_ghost_t = 0.035
@@ -1232,7 +1251,7 @@ func _barrage(delta: float) -> void:
 	if mv == "twin" or mv == "twin2":
 		body.rotation.y += delta * 16.0   # 빙글빙글 돌며 두 번
 	# 3) 섬광(타격 0.42초 전)
-	if not _flared and bt >= H - FLARE_LEAD:
+	if not _flared and bt >= H - BARRAGE_FLARE:
 		_flared = true
 		flash_cue(global_position + Vector3(0, 2.2, 0), "red")
 	var wk := clampf(1.0 - (H - bt) / 0.6, 0.0, 1.0)
@@ -1247,19 +1266,21 @@ func _barrage_appear(s: Dictionary) -> void:
 	var pp := G.player.global_position
 	pp.y = 0.0
 	var mv: String = s["motion"]
+	lean = 0.0
+	roll = 0.0
 	var far := 2.0
 	var near := 1.9
 	match mv:
 		"dash", "pass":
 			far = 6.0
 		"dive":
-			far = 2.6
+			far = 4.6
 		"twin":
 			far = 2.3
 		"arc":
 			far = 3.6
 		"final":
-			far = 3.2
+			far = 4.8
 			near = 1.8
 	# 방이 막혀 있으면 45°씩 돌려 빈 쪽에서 나타남
 	var ang: float = s["ang"]
@@ -1281,7 +1302,11 @@ func _barrage_appear(s: Dictionary) -> void:
 	cam_yaw_target = atan2(-u2.x, -u2.z)
 	match mv:
 		"dive", "final":
-			_from.y = 5.5 if mv == "dive" else 7.0
+			# 옆 위쪽에서 비스듬히 베며 내려옴(수직 낙하가 아니라 사선으로 빗겨 침)
+			_dive_side = 1.0 if randf() < 0.5 else -1.0
+			_from = pp + u2.rotated(Vector3.UP, 0.55 * _dive_side) * far
+			_from.y = AIR_H if mv == "dive" else AIR_H + 0.6
+			lean = -0.25   # 공중에서 몸을 젖힌 채 대기
 		"arc":
 			# 최종 방향에서 약 63° 비켜난 곳에서 시작해 둘레를 돌며 들어옴
 			_arc_c = pp
@@ -1318,6 +1343,8 @@ func _barrage_hit(s: Dictionary) -> void:
 	var p := G.player
 	var mv: String = s["motion"]
 	bi += 1
+	lean = 0.0
+	roll = 0.0
 	_flared = false
 	set_glow("", 0.0)
 	pose_rate = 40.0
