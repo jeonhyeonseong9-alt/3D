@@ -8,6 +8,12 @@ const YELLOW := Color(1.0, 0.82, 0.15)
 const HPBAR := preload("res://shaders/hpbar.gdshader")
 ## 공격이 닿기 몇 초 전에 섬광을 터뜨릴지(빨강이면 이때 패링, 노랑이면 이때 회피).
 const FLARE_LEAD := 0.42
+## 시야: 플레이어가 이 안에 들어와야 알아차리고(머리 위 빨간 "!") 공격을 시작합니다.
+const SIGHT_R := 10.0      # 앞쪽 시야 거리(벽 너머는 안 보임)
+const SIGHT_COS := 0.34    # 앞쪽 약 140° 부채꼴
+const HEAR_R := 3.5        # 이보다 가까우면 뒤쪽이어도 알아챔
+const REACT_T := 0.55      # "!"를 띄우고 공격을 시작하기까지
+const ARMOR_COL := Color(1.0, 0.55, 0.1)
 
 var hp := 3
 var max_hp := 3
@@ -20,6 +26,20 @@ var armor := ""   # 기본 아머(armor_now 참고)
 var engaged := false   # 근접 적: 플레이어 가까이 붙어 공격 차례를 기다리는 중(아니면 바깥 원에서 서성임)
 var bench_t := 0.0     # 공격을 마치고 바깥에서 쉬는 시간
 var _armor_pop_ms := 0
+## 시야 / 경계
+var alerted := false
+var react_t := 0.0
+var home := Vector3.ZERO
+var _idle_t := 0.0
+var _idle_target := Vector3.ZERO
+var _bar_y := 1.8
+## 체력 숫자
+var hp_lbl: Label3D
+var _shown_hp := -999
+## 슈퍼아머 주황 테두리
+var _outline_on := false
+var _outline_meshes: Array[MeshInstance3D] = []
+static var _outline_mat: StandardMaterial3D
 var vis: Node3D
 var hpbar: MeshInstance3D
 var glow: OmniLight3D
@@ -57,8 +77,12 @@ func _setup_base(bar_y: float, body_r: float) -> void:
 	hpbar.material_override = sm
 	hpbar.position = Vector3(0, bar_y, 0)
 	hpbar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	hpbar.visible = false
 	add_child(hpbar)
+	_bar_y = bar_y
+	# 체력 숫자(막대 위)
+	hp_lbl = Fx3D.label("", Color.WHITE, 40)
+	hp_lbl.position = Vector3(0, bar_y + 0.2, 0)
+	add_child(hp_lbl)
 	glow = OmniLight3D.new()
 	glow.omni_range = 4.5
 	glow.light_energy = 0.0
@@ -109,8 +133,9 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 		armor_pop()
 		return
 	hp -= dmg
-	hpbar.visible = true
-	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / max_hp, 0.0, 1.0))
+	_update_hp_ui()
+	if not alerted:
+		alert(0.15)
 	knock = dir.normalized() * (5.5 if big else 3.5)   # 맞으면 뒤로 밀림(패링 반동 7보다 약하게)
 	_flash = 1.0
 	Sfx.play("hit_enemy", randf_range(0.9, 1.1))
@@ -118,7 +143,6 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 	Fx3D.pop_text(aim_point() + Vector3(0, 0.7, 0), str(dmg), Color("ffcf4a") if big else Color.WHITE, 0.9 if big else 0.6)
 	if armor_now() == "super":
 		knock = Vector3.ZERO
-		armor_pop()
 	elif big:
 		interrupt(0.6)
 	if hp <= 0:
@@ -131,15 +155,9 @@ func armor_now() -> String:
 	return armor
 
 
-## 슈퍼아머로 버텼을 때 머리 위에 작게 알림(너무 자주 뜨지 않게). 하이퍼아머는 글자 없이 조용히 무시.
+## 아머로 버팀: 글자는 띄우지 않음(슈퍼아머는 몸의 주황 테두리로 늘 보임, 하이퍼아머는 조용히 무시).
 func armor_pop() -> void:
-	if armor_now() != "super":
-		return
-	var now := Time.get_ticks_msec()
-	if now - _armor_pop_ms < 450:
-		return
-	_armor_pop_ms = now
-	Fx3D.pop_text(aim_point() + Vector3(0, 1.2 + radius, 0), "슈퍼아머", Color("ffd0a0"), 0.55)
+	pass
 
 
 ## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리). 토큰도 돌려줍니다.
@@ -185,7 +203,9 @@ func die() -> void:
 	give_back_token()
 	set_glow("", 0.0)
 	hpbar.visible = false
+	hp_lbl.visible = false
 	stun_lbl.visible = false
+	_set_outline(false)
 	collision_layer = 0
 	GameMain.I.on_enemy_down(self)
 	Sfx.play("pop", randf_range(0.9, 1.1))
@@ -198,6 +218,11 @@ func die() -> void:
 
 ## 하위 클래스의 _physics_process 처음에 호출. 경직 중이면 true.
 func _common(delta: float) -> bool:
+	if hp != _shown_hp:
+		_update_hp_ui()
+	var sa := armor_now() == "super"
+	if sa != _outline_on:
+		_set_outline(sa)
 	if _flash > 0.0:
 		_flash = maxf(_flash - delta * 6.0, 0.0)
 		for m in flash_mats:
@@ -231,3 +256,121 @@ func _face(target: Vector3, delta: float, rate: float = 10.0) -> void:
 
 func _fwd() -> Vector3:
 	return Vector3(-sin(rotation.y), 0, -cos(rotation.y))
+
+
+# ───────────────────────── 체력 숫자 · 슈퍼아머 테두리
+
+func _update_hp_ui() -> void:
+	_shown_hp = hp
+	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / maxf(max_hp, 1), 0.0, 1.0))
+	hp_lbl.text = "%d / %d" % [maxi(hp, 0), max_hp]
+
+
+## 슈퍼아머 동안 몸 전체에 주황 테두리(뒤집은 껍데기를 조금 크게 겹쳐 그림)
+func _set_outline(on: bool) -> void:
+	_outline_on = on
+	if _outline_mat == null:
+		_outline_mat = StandardMaterial3D.new()
+		_outline_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_outline_mat.cull_mode = BaseMaterial3D.CULL_FRONT
+		_outline_mat.grow = true
+		_outline_mat.grow_amount = 0.09
+		_outline_mat.albedo_color = ARMOR_COL
+		_outline_mat.emission_enabled = true
+		_outline_mat.emission = ARMOR_COL
+		_outline_mat.emission_energy_multiplier = 2.0
+	if _outline_meshes.is_empty():
+		_gather_meshes(vis)
+	for m in _outline_meshes:
+		if is_instance_valid(m):
+			m.material_overlay = _outline_mat if on else null
+
+
+func _gather_meshes(n: Node) -> void:
+	for c in n.get_children():
+		if c is MeshInstance3D and (c as MeshInstance3D).visible:
+			_outline_meshes.append(c)
+		_gather_meshes(c)
+
+
+# ───────────────────────── 시야 · 경계
+
+## 아직 플레이어를 못 봤으면 제자리 근처를 어슬렁거리며 시야를 살핌. 본 직후 잠깐("!")은 멈춰서 노려봄.
+## true를 돌려주면 이번 프레임의 평소 행동(공격 등)은 건너뜀.
+func sentry(delta: float) -> bool:
+	var G := GameMain.I
+	if alerted:
+		if react_t > 0.0:
+			react_t -= delta
+			_face(G.player.global_position, delta, 9.0)
+			_idle_anim(Vector3.ZERO, delta)
+			_move(Vector3.ZERO)
+			return true
+		return false
+	if home == Vector3.ZERO:
+		home = global_position
+		_idle_target = global_position
+	_idle_t -= delta
+	if _idle_t <= 0.0:
+		_idle_t = randf_range(1.6, 3.6)
+		if randf() < 0.6:
+			for i in 6:
+				var a := randf() * TAU
+				var c := home + Vector3(sin(a), 0, cos(a)) * randf_range(1.0, 2.8)
+				if G.inside_room(c) and not G.hits_pillar(c):
+					_idle_target = c
+					break
+		else:
+			_idle_target = global_position
+			rotation.y += randf_range(-1.6, 1.6)   # 두리번
+	var off := _idle_target - global_position
+	off.y = 0.0
+	var v := Vector3.ZERO
+	if off.length() > 0.3:
+		v = G.dungeon.steer(global_position, _idle_target) * 1.2
+		_face(global_position + v, delta, 5.0)
+	_idle_anim(v, delta)
+	_move(v)
+	if can_see_player():
+		alert()
+	return true
+
+
+func can_see_player() -> bool:
+	var G := GameMain.I
+	var to := G.player.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	if d < HEAR_R:
+		return true
+	if d > SIGHT_R or d < 0.01:
+		return false
+	if _fwd().dot(to / d) < SIGHT_COS:
+		return false
+	return G.dungeon.has_los(global_position + Vector3(0, 0.5, 0), G.player.global_position)
+
+
+## 플레이어를 알아챔: 머리 위에 빨간 "!"를 잠깐 띄우고, react초 뒤 공격 시작
+func alert(react: float = REACT_T) -> void:
+	if alerted or dead:
+		return
+	alerted = true
+	react_t = react
+	wait_t = 0.0
+	var mark := Fx3D.label("!", RED, 150)
+	mark.position = Vector3(0, _bar_y + 0.75, 0)
+	add_child(mark)
+	mark.scale = Vector3.ONE * 0.2
+	var tw := mark.create_tween()
+	tw.tween_property(mark, "scale", Vector3.ONE * 1.15, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mark, "scale", Vector3.ONE, 0.08)
+	tw.tween_interval(0.55)
+	tw.tween_property(mark, "modulate:a", 0.0, 0.25)
+	tw.parallel().tween_property(mark, "outline_modulate:a", 0.0, 0.25)
+	tw.tween_callback(mark.queue_free)
+	Sfx.play("glint", 1.6, -10.0)
+
+
+## 어슬렁거릴 때 걷기 모션(하위 클래스에서)
+func _idle_anim(_v: Vector3, _delta: float) -> void:
+	pass

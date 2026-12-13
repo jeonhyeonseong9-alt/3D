@@ -5,6 +5,9 @@ extends Node3D
 
 const HIT_R := 0.55
 const PARRY_R := 2.6   # 화살 패링 판정 거리(넉넉하게)
+## 되받아친 화살 대미지(README 대미지 표와 같게)
+const DEFLECT_DMG := 3        # 빨간 화살 패링 → 쏜 궁수에게
+const HEAVY_DEFLECT_DMG := 6  # 노란 화살 차징 패링(회심의 방패) → 쏜 궁수에게만, 훨씬 빠르게
 
 var vel := Vector3.ZERO
 var spd := 12.0
@@ -16,6 +19,7 @@ var life := 4.0
 var warned := false
 var light: OmniLight3D
 var dagger := false
+var heavy_back := false   # 노란 화살을 차징 패링으로 되받아침
 
 
 func setup(from: Vector3, to: Vector3, speed: float, is_yellow: bool, src: Enemy) -> void:
@@ -66,14 +70,14 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 		return
 	if deflected:
-		if not is_instance_valid(target) or target.dead:
+		if (not is_instance_valid(target) or target.dead) and not heavy_back:
 			target = G.nearest_enemy(global_position, 30.0, null)
-		if target:
+		if is_instance_valid(target) and not target.dead:
 			vel = vel.lerp((target.aim_point() - global_position).normalized() * spd, 1.0 - exp(-12.0 * delta))
 		global_position += vel * delta
 		_orient()
-		if target and global_position.distance_to(target.aim_point()) < 0.8:
-			target.take_damage(3, vel, true)
+		if is_instance_valid(target) and not target.dead and global_position.distance_to(target.aim_point()) < 0.8:
+			target.take_damage(HEAVY_DEFLECT_DMG if heavy_back else DEFLECT_DMG, vel, true)
 			queue_free()
 			return
 	else:
@@ -85,6 +89,9 @@ func _physics_process(delta: float) -> void:
 				if p.try_parry(global_position):
 					_deflect()
 					return
+			elif p.try_parry(global_position, true):
+				_deflect(true)
+				return
 			elif p.parry_on and not warned:
 				warned = true
 				G.dodge_only_warn(global_position)
@@ -97,14 +104,21 @@ func _physics_process(delta: float) -> void:
 		queue_free()
 
 
-func _deflect() -> void:
+func _deflect(heavy: bool = false) -> void:
 	deflected = true
+	heavy_back = heavy
 	life = 3.0
-	target = shooter if is_instance_valid(shooter) and not shooter.dead else GameMain.I.nearest_enemy(global_position, 30.0, null)
-	spd = maxf(spd * 1.8, 18.0)
+	if heavy:
+		# 쏜 궁수에게만 훨씬 빠르게 되돌아감(다른 적은 맞지 않음)
+		target = shooter if is_instance_valid(shooter) and not shooter.dead else null
+		spd = maxf(spd * 3.2, 38.0)
+	else:
+		target = shooter if is_instance_valid(shooter) and not shooter.dead else GameMain.I.nearest_enemy(global_position, 30.0, null)
+		spd = maxf(spd * 1.8, 18.0)
 	vel = ((target.aim_point() if target else global_position - vel) - global_position).normalized() * spd
-	light.light_color = Player.EMP_COL
+	var bc := Player.SPIN_COL if heavy else Player.EMP_COL
+	light.light_color = bc
 	for c in get_children():
 		if c is MeshInstance3D:
-			(c as MeshInstance3D).material_override = Toon.mat(Player.EMP_COL, false, 2.5)
+			(c as MeshInstance3D).material_override = Toon.mat(bc, false, 2.5)
 	_orient()

@@ -61,8 +61,9 @@ func openness(c: Vector2i, r: int = 1) -> int:
 
 func generate(rng: RandomNumberGenerator, force_shape: String = "") -> void:
 	_fields.clear()
-	var W := rng.randi_range(14, 17)
-	var H := rng.randi_range(16, 19)
+	# 예전(14~17 x 16~19칸 = 약 30x35m)보다 넓게: 19~23 x 22~26칸(약 42x48m)
+	var W := rng.randi_range(19, 23)
+	var H := rng.randi_range(22, 26)
 	if force_shape == "arena":
 		W = 13
 		H = 15
@@ -122,7 +123,9 @@ func generate(rng: RandomNumberGenerator, force_shape: String = "") -> void:
 	_pick_spawn_and_gate()
 	# 넓은 방에는 돌덩이 장애물을 몇 개 둠(길이 끊기면 취소)
 	if shape in ["hall", "octagon", "cross"]:
-		for i in rng.randi_range(2, 4):
+		# 넓이에 비례하되 예전(2~4개 / 약 270칸)보다 조금 성기게
+		var nb := int(round(rng.randf_range(2.0, 4.0) * (W * H) / 270.0 * 0.75))
+		for i in nb:
 			var bw := rng.randi_range(1, 2)
 			var bh := rng.randi_range(1, 2)
 			var bx := rng.randi_range(3, W - 3 - bw)

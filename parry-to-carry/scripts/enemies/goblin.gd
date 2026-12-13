@@ -118,7 +118,7 @@ func interrupt(t_: float) -> void:
 
 
 func wants_token() -> bool:
-	return active and not dead and stun <= 0.0 and state == "wait" and atk_cd <= 0.0
+	return active and alerted and react_t <= 0.0 and not dead and stun <= 0.0 and state == "wait" and atk_cd <= 0.0
 
 
 func grant_token() -> void:
@@ -136,6 +136,8 @@ func _physics_process(delta: float) -> void:
 	if not active or G.state != "play":
 		_move(Vector3.ZERO)
 		return
+	if sentry(delta):
+		return   # 아직 플레이어를 못 봄(또는 막 알아챈 순간)
 	var p := G.player
 	var to := p.global_position - global_position
 	to.y = 0.0
@@ -221,6 +223,10 @@ func _physics_process(delta: float) -> void:
 				atk_cd = randf_range(1.4, 2.6)
 
 
+func _idle_anim(v: Vector3, delta: float) -> void:
+	_walk_anim(v, delta)
+
+
 ## 기다리는 동안 추가 행동(쌍칼 고블린: 바깥 원에서 검기)
 func _wait_extra(_delta: float, _d: float) -> void:
 	pass
@@ -285,6 +291,10 @@ func _strike() -> void:
 		G.add_shake(0.5)
 		G.fov_kick(0.4)
 		if d < SPIN_R + 0.3:
+			# 회심의 방패 + 차징 패링이면 회전베기도 일반 패링처럼 받아냄
+			if p.try_parry(global_position + Vector3(0, 0.8, 0), true):
+				_parried()
+				return
 			if p.parry_on:
 				G.dodge_only_warn(p.chest())
 			p.hurt(global_position, 2)

@@ -1,6 +1,6 @@
 class_name Inventory
 extends Control
-## 인벤토리 창: 왼쪽 검 그림 둘레에 유물 장착 칸 3개, 오른쪽에 보관함.
+## 인벤토리 창: 왼쪽 검 그림 둘레에 유물 장착 칸 4개(발동 2 · 지속 2까지), 오른쪽에 보관함과 공격 대미지 표.
 ## - 보관함의 유물을 누르면 빈 장착 칸에 끼웁니다. 칸이 꽉 찼으면 선택한 뒤 바꿀 칸을 누릅니다.
 ## - 장착 칸을 누르면 유물을 빼서 보관함으로 돌려보냅니다.
 ## 창이 열려 있는 동안 게임은 멈춥니다.
@@ -10,7 +10,7 @@ const GOLD := Hud.GOLD
 const SWORD: Texture2D = preload("res://assets/ui/sword.svg")
 const AREA := Vector2(440, 430)
 const SWORD_RECT := Rect2(162, 30, 115, 300)
-const SLOT_CENTERS := [Vector2(75, 242), Vector2(365, 242), Vector2(220, 378)]
+const SLOT_CENTERS := [Vector2(75, 150), Vector2(365, 150), Vector2(75, 290), Vector2(365, 290)]
 const DEFAULT_MSG := "유물을 누르면 빈 칸에 장착돼요  ·  장착 칸을 누르면 보관함으로 돌아가요"
 
 var G: GameMain
@@ -21,6 +21,7 @@ var d_icon: TextureRect
 var d_name: Label
 var d_desc: Label
 var msg: Label
+var dmg_lbl: Label
 
 
 func _ready() -> void:
@@ -69,7 +70,7 @@ func _ready() -> void:
 	var cap := Hud.lbl("검 · 유물 장착 칸", Hud.F_BOLD, 18, Color("c9bfe6"))
 	cap.position = Vector2(16, 10)
 	area.add_child(cap)
-	for seg in [[Vector2(172, 242), Vector2(123, 242)], [Vector2(267, 242), Vector2(317, 242)], [Vector2(220, 322), Vector2(220, 332)]]:
+	for seg in [[Vector2(180, 150), Vector2(123, 150)], [Vector2(260, 150), Vector2(317, 150)], [Vector2(180, 290), Vector2(123, 290)], [Vector2(260, 290), Vector2(317, 290)]]:
 		var ln := Line2D.new()
 		ln.points = PackedVector2Array([seg[0], seg[1]])
 		ln.width = 6
@@ -82,7 +83,7 @@ func _ready() -> void:
 	sw.position = SWORD_RECT.position
 	sw.size = SWORD_RECT.size
 	area.add_child(sw)
-	for i in 3:
+	for i in 4:
 		var b := Button.new()
 		b.focus_mode = Control.FOCUS_NONE
 		b.size = Vector2(96, 96)
@@ -110,8 +111,14 @@ func _ready() -> void:
 		b.mouse_entered.connect(_hover_cell.bind(i))
 		grid.add_child(b)
 		cell_btns.append(b)
-	var info := Hud.lbl("검은 1층에서 1칸, 3층에서 2칸,\n5층에서 3칸까지 열립니다.", Hud.F_BOLD, 16, Color("9a90ad"))
+	var info := Hud.lbl("칸은 1·5·9·15층에서 열려요  ·  발동 2개 · 지속 2개까지", Hud.F_BOLD, 15, Color("9a90ad"))
 	right.add_child(info)
+	# 공격 대미지(지금 장착한 유물 반영)
+	var dpan := PanelContainer.new()
+	dpan.add_theme_stylebox_override("panel", Hud.sb(Color("1a1426"), 14, 2, Color("4a4060"), 0, 8))
+	right.add_child(dpan)
+	dmg_lbl = Hud.lbl("", Hud.F_BOLD, 15, Color("e6dcff"))
+	dpan.add_child(dmg_lbl)
 
 	# 아래: 설명
 	var dp := PanelContainer.new()
@@ -161,7 +168,8 @@ func _style(b: Button, bg: Color, border: Color, bw: int, r: int) -> void:
 
 
 func refresh() -> void:
-	for i in 3:
+	_refresh_dmg()
+	for i in 4:
 		var b := slot_btns[i]
 		for c in b.get_children():
 			c.queue_free()
@@ -175,7 +183,10 @@ func refresh() -> void:
 		elif id != "":
 			var col := Relics.color_of(id)
 			_style(b, col.darkened(0.6), col, 5, 48)
-			_icon_in(b, Relics.icon(id), 64)
+			_icon_in(b, Relics.icon(id), 60)
+			var tl := Hud.lbl(Relics.TYPE_NAME[Relics.type_of(id)], Hud.F_BOLD, 13, Relics.TYPE_COL[Relics.type_of(id)], 5)
+			tl.position = Vector2(34, 74)
+			b.add_child(tl)
 		else:
 			var target := selected != ""
 			_style(b, Color("2e2540"), Color.WHITE if target else GOLD, 5 if target else 4, 48)
@@ -191,7 +202,10 @@ func refresh() -> void:
 			var id: String = items[i]
 			var sel := id == selected
 			_style(b, Color("3a3150"), GOLD if sel else Relics.color_of(id).darkened(0.2), 6 if sel else 3, 20)
-			_icon_in(b, Relics.icon(id), 66)
+			_icon_in(b, Relics.icon(id), 60)
+			var tl := Hud.lbl(Relics.TYPE_NAME[Relics.type_of(id)], Hud.F_BOLD, 13, Relics.TYPE_COL[Relics.type_of(id)], 5)
+			tl.position = Vector2(34, 74)
+			b.add_child(tl)
 		else:
 			_style(b, Color("2a2238"), Color("3e3550"), 2, 20)
 
@@ -209,7 +223,7 @@ func _show_detail(id: String) -> void:
 		d_desc.text = "가진 유물 %d개 · 장착 %d / %d칸. 유물에 마우스를 올리면 설명이 보여요." % [n, n - G.unequipped().size(), G.slots_open]
 		return
 	d_icon.texture = Relics.icon(id)
-	d_name.text = Relics.name_of(id)
+	d_name.text = "%s  ·  %s 유물" % [Relics.name_of(id), Relics.TYPE_NAME[Relics.type_of(id)]]
 	d_name.add_theme_color_override("font_color", Relics.color_of(id))
 	d_desc.text = Relics.LIST[id]["desc"]
 
@@ -232,7 +246,14 @@ func _on_cell(i: int) -> void:
 		return
 	var id: String = items[i]
 	var free := G.first_free_slot()
-	if free >= 0:
+	if free >= 0 and not G.can_equip(id, free) and selected != id:
+		selected = id
+		Sfx.play("nope")
+		_say("%s 유물은 2개까지예요 · 바꿔 낄 같은 종류 칸을 누르세요" % Relics.TYPE_NAME[Relics.type_of(id)])
+		refresh()
+		_show_detail(id)
+		return
+	if free >= 0 and G.can_equip(id, free):
 		G.equip(id, free)
 		selected = ""
 		Sfx.play("pickup")
@@ -254,6 +275,10 @@ func _on_slot(i: int) -> void:
 		_say("지하 %d층에 도달하면 열리는 칸이에요" % GameMain.SLOT_FLOORS[i])
 		return
 	if selected != "":
+		if not G.can_equip(selected, i):
+			Sfx.play("nope")
+			_say("%s 유물은 2개까지예요 · 같은 종류가 끼워진 칸을 누르세요" % Relics.TYPE_NAME[Relics.type_of(selected)])
+			return
 		var old: String = G.equipped[i]
 		G.equip(selected, i)
 		Sfx.play("pickup")
@@ -268,3 +293,15 @@ func _on_slot(i: int) -> void:
 		Sfx.play("click")
 		_say("%s 해제 · 보관함으로 옮겼어요" % Relics.name_of(id))
 	refresh()
+
+
+## 공격 대미지 표(지금 장착한 유물 반영). README의 대미지 표와 같은 수치.
+func _refresh_dmg() -> void:
+	var p := G.player
+	var lines := ["공격 대미지", "평타 %d   ·   강화 평타(패링 후) %d" % [p.dmg_normal(), p.dmg_big()],
+		"회전베기(차징 패링 후) %d   ·   튕긴 화살 %d" % [p.dmg_spin(), Arrow.DEFLECT_DMG]]
+	if G.has_relic("bell"):
+		lines.append("고대의 종 충격파 %d" % Relics.BELL_DMG)
+	if G.has_relic("crit_shield"):
+		lines.append("되받아친 마법 화살 %d   ·   튕겨낸 검기 %d" % [Arrow.HEAVY_DEFLECT_DMG, SwordWave.REFLECT_DMG])
+	dmg_lbl.text = "\n".join(lines)

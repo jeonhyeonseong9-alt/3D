@@ -7,6 +7,10 @@ extends Enemy
 ## 쏘기 직전(LOCK초 전)에 조준이 고정되며 레이저가 깜빡이고, 화살은 정확히 그 선을 따라 날아갑니다.
 
 const WIND := 0.85
+## 노란 마법 화살: 플레이어가 알아챌 수 있게 훨씬 오래 기를 모은 뒤 쏨(대신 화살이 조금 더 빠름)
+const WIND_YELLOW := 1.5
+const RED_SPEED_K := 0.88      # 빨간 화살: 예전보다 조금 느리게
+const YELLOW_SPEED_K := 1.08   # 노란 화살: 예전(0.85)보다 조금 빠르게
 ## 쏘기 몇 초 전에 조준(레이저)을 고정할지
 const LOCK := 0.15
 
@@ -95,7 +99,7 @@ func interrupt(t_: float) -> void:
 
 
 func wants_token() -> bool:
-	if not active or dead or stun > 0.0 or state != "move" or shoot_cd > 0.0:
+	if not active or not alerted or react_t > 0.0 or dead or stun > 0.0 or state != "move" or shoot_cd > 0.0:
 		return false
 	var pp := GameMain.I.player.global_position
 	return global_position.distance_to(pp) < 17.0 and GameMain.I.dungeon.has_los(aim_point(), pp + Vector3(0, 0.9, 0))
@@ -115,6 +119,11 @@ func grant_token() -> void:
 	aim_dir = _predict_dir()
 
 
+## 지금 준비 중인 화살의 준비 시간
+func wind() -> float:
+	return WIND_YELLOW if kind == "yellow" else WIND
+
+
 func _physics_process(delta: float) -> void:
 	if dead:
 		return
@@ -124,6 +133,8 @@ func _physics_process(delta: float) -> void:
 	if not active or G.state != "play":
 		_move(Vector3.ZERO)
 		return
+	if sentry(delta):
+		return   # 아직 플레이어를 못 봄
 	var p := G.player
 	var to := p.global_position - global_position
 	to.y = 0.0
@@ -145,23 +156,26 @@ func _physics_process(delta: float) -> void:
 				strafe = -strafe
 		"aim":
 			t += delta
-			var k := minf(t / WIND, 1.0)
-			if not _flared and t >= WIND - FLARE_LEAD:
+			var W := wind()
+			var k := minf(t / W, 1.0)
+			if kind == "yellow" and fmod(t, 0.1) < delta:
+				Fx3D.converge(_muzzle(), YELLOW, 1.4 - k * 0.6)   # 노란 화살: 기 모으기
+			if not _flared and t >= W - FLARE_LEAD:
 				_flared = true
 				flash_cue(bow.global_position, kind)
 			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
 			set_glow(kind, k * 0.8 + flick * 0.4)
 			nock.position.z = lerpf(-0.1, 0.12, k)
 			# 레이저: 고정 전에는 플레이어를 따라가고, 고정 후에는 깜빡임
-			if t < WIND - LOCK:
+			if t < W - LOCK:
 				aim_dir = _predict_dir()
 			var la := 0.35 + 0.45 * k
-			if t >= WIND - LOCK:
+			if t >= W - LOCK:
 				la = 1.0 if fmod(t, 0.06) < 0.03 else 0.55
 			if laser:
 				laser.laser(_muzzle(), aim_dir, 30.0, la)
 			_move(Vector3.ZERO)
-			if t >= WIND:
+			if t >= W:
 				_fire()
 		"recover":
 			t += delta
@@ -192,19 +206,13 @@ func _muzzle() -> Vector3:
 
 
 func _arrow_spd() -> float:
-	return arrow_speed * (0.85 if kind == "yellow" else 1.0)
+	return arrow_speed * (YELLOW_SPEED_K if kind == "yellow" else RED_SPEED_K)
 
 
-## 플레이어가 움직이는 쪽을 조금 앞질러 겨눈 방향
+## 겨누는 방향: 플레이어의 지금 위치(움직임을 앞질러 예측하지 않음 — 레이저가 보여 주는 선 그대로 날아감)
 func _predict_dir() -> Vector3:
 	var p := GameMain.I.player
-	var from := _muzzle()
-	var spd := _arrow_spd()
-	var target := p.chest()
-	var pv := Vector3(p.velocity.x, 0, p.velocity.z)
-	for i in 2:
-		target = p.chest() + pv * (from.distance_to(target) / spd) * 0.8
-	return (target - from).normalized()
+	return (p.chest() - _muzzle()).normalized()
 
 
 func _clear_laser() -> void:

@@ -140,6 +140,9 @@ var _after_dur := 0.0
 
 func _ready() -> void:
 	_setup_base(3.4, 1.0)
+	alerted = true          # 보스는 처음부터 플레이어를 노림(시야 판정 없음)
+	hpbar.visible = false    # 체력은 화면 위 보스 막대에 숫자로
+	hp_lbl.visible = false
 	radius = 1.45   # 망토 폭(겹침 방지·피격 거리)
 	glow.position = Vector3(0, 2.2, -1.0)
 	glow.omni_range = 7.0
@@ -535,41 +538,100 @@ func _pick_flit(u: Vector3, d: float) -> void:
 
 # ───────────────────────── 행동 고르기
 
-func _choose(d: float) -> void:
-	var r := randf()
-	if d > RANGED_D:
-		if r < 0.35:
-			_start_charge()
-		elif r < 0.72:
-			_start_throw()
-		else:
-			_start_rain()
-		return
-	if d > 3.9:
-		# 중거리: 휙 파고들며 연속 베기 / 돌진 찌르기 / 거리 두기 / 장거리 돌진
-		if r < 0.34:
-			_combo(_offbeat_combo() if randf() < 0.7 else _short_combo())
-		elif r < 0.56:
-			_combo([{"w": 0.8, "move": "dash"}])
-		elif r < 0.72:
-			_start_retreat()
-		elif r < 0.86 and d > 4.6:
-			_start_charge()
-		else:
-			action_cd = 0.3   # 조금 더 휙휙 돌다가
-		return
-	if r < 0.08:
-		_combo([{"w": 1.5, "move": "spin", "kind": "yellow"}])
-	elif r < 0.22:
-		_start_retreat()
-	elif phase2 and r < 0.36:
-		_start_step(true)
-	elif r < 0.42:
-		_combo([{"w": 0.75, "move": "stab"}])
-	elif r < 0.8:
-		_combo(_offbeat_combo())
+## 녹타의 공격 패턴. 가장 덜 쓴 패턴을 우선 골라 골고루 쓰고, 같은 패턴은 MAX_REPEAT번까지만 연속으로 씀.
+const PATTERNS := ["offbeat", "short", "dash_stab", "stab", "spin", "charge", "throw", "rain"]
+const MAX_REPEAT := 2
+const MELEE_PATS := ["offbeat", "short", "dash_stab", "stab", "spin"]
+var pat_count := {}
+var pattern_log: Array[String] = []
+var _last_pat := ""
+var _pat_run := 0
+var _pending := ""
+var _pending_t := 0.0
+
+
+func _pick_pattern() -> String:
+	var list: Array = PATTERNS.duplicate()
+	if phase2:
+		list.append("step")   # 2페이즈: 그림자 걸음(뒤로 돌아 찌르기)
+	var mn := 999
+	for p in list:
+		mn = mini(mn, int(pat_count.get(p, 0)))
+	var cands: Array[String] = []
+	var ws: Array[float] = []
+	var total := 0.0
+	for p in list:
+		if p == _last_pat and _pat_run >= MAX_REPEAT:
+			continue
+		var w := 1.0 / pow(1.0 + float(pat_count.get(p, 0)) - mn, 3.0)
+		cands.append(p)
+		ws.append(w)
+		total += w
+	var r := randf() * total
+	var pick: String = cands[cands.size() - 1]
+	for i in cands.size():
+		r -= ws[i]
+		if r <= 0.0:
+			pick = cands[i]
+			break
+	pat_count[pick] = int(pat_count.get(pick, 0)) + 1
+	if pick == _last_pat:
+		_pat_run += 1
 	else:
-		_combo(_short_combo())
+		_last_pat = pick
+		_pat_run = 1
+	pattern_log.append(pick)
+	return pick
+
+
+func _choose(d: float) -> void:
+	var pat := _pending
+	if pat == "":
+		pat = _pick_pattern()
+		_pending_t = 0.0
+	_pending = ""
+	_run_pattern(pat, d)
+
+
+## 고른 패턴을 거리에 맞춰 실행. 원거리 패턴인데 가까우면 뒤로 크게 빠진 뒤 던지고,
+## 근접 패턴인데 멀면 다가가는 동안 미뤄 둠(오래 걸리면 그림자 걸음으로 붙음).
+func _run_pattern(pat: String, d: float) -> void:
+	if pat in MELEE_PATS:
+		var reach := 3.9 if pat == "spin" else 6.0
+		if d > reach:
+			_pending = pat
+			_pending_t += 0.25
+			action_cd = 0.25
+			if _pending_t > 2.5:
+				_pending = ""
+				_start_step(false)   # 그림자 걸음으로 붙어 찌르기(이번 패턴 대신)
+			return
+	match pat:
+		"offbeat":
+			_combo(_offbeat_combo())
+		"short":
+			_combo(_short_combo())
+		"dash_stab":
+			_combo([{"w": 0.8, "move": "dash"}])
+		"stab":
+			_combo([{"w": 0.75, "move": "stab" if d < 3.9 else "dash"}])
+		"spin":
+			_combo([{"w": 1.5, "move": "spin", "kind": "yellow"}])
+		"charge":
+			if d > 4.6:
+				_start_charge()
+			else:
+				_start_retreat("charge")
+		"throw", "rain":
+			if d > RANGED_D:
+				if pat == "throw":
+					_start_throw()
+				else:
+					_start_rain()
+			else:
+				_start_retreat(pat)
+		"step":
+			_start_step(true)
 
 
 ## 엇박 4연타: 빠른 베기 세 번(오른손·왼손·오른손) 뒤, 단검을 치켜든 채 떨며 한참 멈칫했다가 찌르기.
@@ -898,7 +960,7 @@ func _after_ranged() -> void:
 
 # ───────────────────────── 거리 두기: 뒤로 크게 뛰어 빠진 뒤 원거리 공격
 
-func _start_retreat() -> void:
+func _start_retreat(next: String = "") -> void:
 	var G := GameMain.I
 	var pp := G.player.global_position
 	var away := global_position - pp
@@ -918,7 +980,7 @@ func _start_retreat() -> void:
 	t = 0.0
 	_ghost_t = 0.0
 	var r := randf()
-	_retreat_next = "throw" if r < 0.45 else ("rain" if r < 0.7 else "charge")
+	_retreat_next = next if next != "" else ("throw" if r < 0.45 else ("rain" if r < 0.7 else "charge"))
 	pose_rate = 12.0
 	pose_r = Vector3(2.0, 0, -1.0)   # 양팔을 벌리고 뒤로 공중제비
 	pose_l = Vector3(2.0, 0, 1.0)

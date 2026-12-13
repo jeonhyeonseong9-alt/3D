@@ -98,7 +98,7 @@ func _run() -> void:
 	await wait(1.4)
 	await shot("02_floor1")
 	bot = true
-	await until(func(): return G.state != "play", 100.0)
+	await until(func(): return G.state != "play", 150.0)
 	await wait(0.9)
 	await shot("06_cleared_" + G.state)
 	print("FLOOR1 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped)
@@ -110,7 +110,7 @@ func _run() -> void:
 		e.set("yellow_chance", 0.7)
 	await wait(1.2)
 	await shot("07_floor2")
-	await until(func(): return G.state == "cleared" and G.chest_opened, 110.0)
+	await until(func(): return G.state == "cleared" and G.chest_opened, 170.0)
 	await wait(1.0)
 	print("FLOOR2 ", G.state, " ", G.stats, " owned=", G.owned, " equipped=", G.equipped, " slots=", G.slots_open)
 
@@ -135,7 +135,7 @@ func _run() -> void:
 	G.hud.close_inventory()
 	bot = true
 
-	await until(func(): return G.floor_n >= 4 or G.state == "dead", 180.0)
+	await until(func(): return G.floor_n >= 4 or G.state == "dead", 260.0)
 	print("RUN floor=", G.floor_n, " state=", G.state, " hp=", G.player.hp, " ", G.stats, " equipped=", G.equipped)
 	if G.state != "dead":
 		# 포위 확인: 플레이어가 가만히 서 있으면(무적) 적들이 사방을 에워싸고, 토큰 2개만큼만 들어와 공격
@@ -143,6 +143,9 @@ func _run() -> void:
 		G.player.bot_move = Vector2.ZERO
 		G.player.invuln = 99.0
 		G.player.global_position = G.open_spot(G.player.global_position, 0.05) + Vector3(0, 0.05, 0)
+		for e in G.enemies:
+			if is_instance_valid(e) and not e.dead:
+				e.alert(0.1)   # 포위 대형 확인: 모두 플레이어를 알아챈 상태로
 		_max_atk = 0
 		_max_tok = 0
 		await wait(5.0)
@@ -185,6 +188,7 @@ func _run() -> void:
 		G.spring.spring_length = 6.8
 		G.player.invuln = 0.0
 		G.player.dodge_t = 0.0
+		G.player.shield_up = false   # 수정 파편 방어막이 막지 않게
 		G.player.hp = 1
 		G.player.hurt(G.player.global_position + Vector3(1, 0, 0), 1)
 	await wait(2.0)
@@ -553,6 +557,12 @@ func _quick_suite() -> void:
 	await _test_burst_pos()
 	await _test_heavy_armor()
 	await _test_mob()
+	await _test_sight()
+	await _test_damage()
+	await _test_charge_parry()
+	await _test_heavy_charge()
+	await _test_relics()
+	await _test_archer_aim()
 	await _test_start_setup()
 
 
@@ -576,6 +586,7 @@ func _test_mob() -> void:
 		g.call("setup_floor", 6)
 		G.enemies.append(g)
 		g.active = true
+		g.alerted = true
 		made += 1
 	_max_melee = 0
 	_max_near = 0
@@ -617,21 +628,385 @@ func _test_start_setup() -> void:
 	G.show_title()
 	await wait(0.3)
 	G.hud._title_set_floor(10)
-	for id in ["bell", "black_heart", "hourglass"]:
+	# 발동 유물 3개를 차례로 → 2개 제한이라 먼저 고른 고대의 종이 빠짐. 그다음 지속 유물 하나(10층 = 3칸)
+	for id in ["bell", "pocket_watch", "crit_shield", "black_heart"]:
 		G.hud._title_toggle_relic(id)
 	var sel := G.hud.title_relics.duplicate()
 	await wait(0.2)
 	await shot("01c_title_setup")
-	G.hud._title_set_floor(3)
+	G.hud._title_set_floor(5)
 	var trimmed := G.hud.title_relics.duplicate()
+	G.hud._title_set_floor(15)
+	G.hud._title_toggle_relic("crit_shield")
+	G.hud._title_toggle_relic("crystal")
+	var sel15 := G.hud.title_relics.duplicate()
 	G.hud._title_set_floor(10)
-	G.hud._title_toggle_relic("hourglass")
 	G.start_run()
 	await wait(0.8)
-	print("START_SETUP floor=", G.floor_n, " boss_floor=", G.is_boss_floor(), " owned=", G.owned, " equipped=", G.equipped, " slots_open=", G.slots_open, " selected_at_10F=", sel, " trimmed_at_3F=", trimmed)
+	print("START_SETUP floor=", G.floor_n, " boss_floor=", G.is_boss_floor(), " owned=", G.owned, " equipped=", G.equipped, " slots_open=", G.slots_open, " picked_at_10F(bell,watch,shield,heart)=", sel, " trimmed_at_5F=", trimmed, " at_15F=", sel15)
 	await shot("01d_start_floor10")
 	G.hud.title_floor = 1
 	G.hud.title_relics.clear()
+
+
+func _equip_test(ids: Array) -> void:
+	G.slots_open = 4
+	G.owned.clear()
+	G.equipped = ["", "", "", ""]
+	for i in ids.size():
+		G.owned.append(ids[i])
+		G.equipped[i] = ids[i]
+	G._relics_changed()
+
+
+## 시야: 등 돌린 적은 8m 앞에 있어도 못 알아채고, 돌아보면 "!"를 띄운 뒤 공격을 시작함
+func _test_sight() -> void:
+	await _clear_and_center()
+	var p := G.player
+	p.invuln = 99.0
+	var g := _spawn_test(Goblin.new(), 8.0) as Goblin
+	g.alerted = false
+	g.react_t = 0.0
+	var pp := p.global_position
+	var to := pp - g.global_position
+	g.rotation.y = atan2(to.x, to.z)   # 플레이어 반대쪽을 봄
+	g.home = g.global_position + (g.global_position - pp).normalized() * 3.0
+	g._idle_target = g.home
+	g._idle_t = 99.0
+	await wait(1.2)
+	var unseen := not g.alerted
+	var d := g.global_position.distance_to(p.global_position)
+	var tok_before := g.wants_token()
+	g._idle_target = g.global_position   # 멈춰 서서
+	G.cam_yaw = atan2(-(g.global_position - pp).x, -(g.global_position - pp).z)
+	g.rotation.y = atan2(-to.x, -to.z)   # 플레이어 쪽을 봄
+	await until(func(): return g.alerted, 2.0)
+	await wait(0.15)
+	await shot("26_sight_alert")
+	var react := g.react_t > 0.0
+	await until(func(): return g.state == "wind" or g.state == "approach", 5.0)
+	print("SIGHT back_turned d=%.1f unseen=%s wants_token_before=%s | turned: alerted=%s react_pause=%s then_attacks=%s hp_label='%s'" % [d, unseen, tok_before, g.alerted, react, g.state, g.hp_lbl.text])
+	G.enemies.erase(g)
+	g.queue_free()
+	p.invuln = 0.0
+
+
+## 대미지: 평타 2 / 강화 평타 4 / 검은 심장 강화 평타 6
+func _test_damage() -> void:
+	await _clear_and_center()
+	_equip_test([])
+	var p := G.player
+	p.invuln = 99.0
+	var g := _spawn_test(Goblin.new(), 1.6) as Goblin
+	g.hp = 50
+	g.max_hp = 50
+	g.atk_cd = 99.0
+	await wait(0.2)
+	var res := []
+	for mode in ["normal", "big", "big_bh"]:
+		if mode == "big_bh":
+			_equip_test(["black_heart"])
+		g.stun = 0.0
+		g.global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 1.6
+		p.set_empowered(mode != "normal")
+		var h0 := g.hp
+		p.atk_t = -1.0
+		p.press_attack()
+		await wait(0.45)
+		res.append("%s=%d" % [mode, h0 - g.hp])
+	await shot("27_damage_numbers")
+	print("DAMAGE ", " ".join(res), " (expect normal=2 big=4 big_bh=6) hp_label='", g.hp_lbl.text, "'")
+	_equip_test([])
+	G.enemies.erase(g)
+	g.queue_free()
+	p.invuln = 0.0
+
+
+## 차징 패링: 우클릭을 0.8초 넘게 누르고 있다가 베기 직전에 떼면 차징 패링 → 다음 평타가 회전베기(대미지 5, 둘레 전체)
+func _test_charge_parry() -> void:
+	await _clear_and_center()
+	_equip_test(["pocket_watch"])
+	var p := G.player
+	p.hp = 99
+	var g := _spawn_test(Goblin.new(), 2.2) as Goblin
+	g.hp = 40
+	g.max_hp = 40
+	g.yellow_chance = 0.0
+	var back := Goblin.new()   # 플레이어 뒤쪽에 하나 더(회전베기가 뒤까지 닿는지)
+	G.world.add_child(back)
+	back.global_position = p.global_position - (g.global_position - p.global_position).normalized() * 1.8
+	back.call("setup_floor", 5)
+	back.hp = 40
+	back.max_hp = 40
+	G.enemies.append(back)
+	back.active = true
+	back.alerted = true
+	back.atk_cd = 99.0
+	p.press_parry()
+	p.bot_hold = true
+	await wait(0.5)
+	var not_yet := not p.charged
+	await until(func(): return p.charged, 1.5)
+	await wait(0.1)
+	await shot("28_charging")
+	var t_charge := p.charge_t
+	await until(func(): return g.state == "wind" and g.kind == "red", 8.0)
+	await until(func(): return g.t >= g.wind_dur() - 0.12, 2.0)
+	p.bot_hold = false
+	var par0: int = G.stats["parry"]
+	var hp0 := p.hp
+	await until(func(): return g.state != "wind", 1.0)
+	await wait(0.05)
+	var ok: bool = G.stats["parry"] > par0 and p.last_parry_charged
+	await shot("29_charge_parried")
+	var spin := p.spin_ready
+	var h_front := g.hp
+	var h_back := back.hp
+	await wait(0.2)
+	p.press_attack()
+	await wait(0.5)
+	await shot("30_spin_slash")
+	print("CHARGE_PARRY charged_at=%.2f not_charged_at_0.5=%s success=%s hp_lost=%d spin_ready=%s spin_dmg front=%d back=%d watch=%d/5" % [t_charge, not_yet, ok, hp0 - p.hp, spin, h_front - g.hp, h_back - back.hp, G.watch_count])
+	# 일찍 떼면(0.8초 전) 차징 안 됨
+	await wait(0.6)
+	p.press_parry()
+	p.bot_hold = true
+	await wait(0.4)
+	p.bot_hold = false
+	await wait(0.05)
+	print("CHARGE_EARLY_RELEASE charged=", p.charged, " cwin=", p.cwin_t > 0.0)
+	for e in [g, back]:
+		G.enemies.erase(e)
+		e.queue_free()
+	_equip_test([])
+
+
+## 회심의 방패 + 차징 패링으로 강공격 받아내기: 고블린 회전베기 / 쌍칼 검기 튕겨내기 / 궁수 노란 화살 되받아치기
+func _test_heavy_charge() -> void:
+	await _clear_and_center()
+	_equip_test(["crit_shield"])
+	var p := G.player
+	p.hp = 99
+	# ① 고블린 회전베기
+	var g := _spawn_test(Goblin.new(), 2.2) as Goblin
+	g.hp = 40
+	g.max_hp = 40
+	g.yellow_chance = 1.0
+	p.press_parry()
+	p.bot_hold = true
+	await until(func(): return g.state == "wind" and g.kind == "yellow", 8.0)
+	await until(func(): return g.t >= g.wind_dur() - 0.12, 3.0)
+	p.bot_hold = false
+	var hp0 := p.hp
+	await until(func(): return g.state != "wind", 1.0)
+	await wait(0.05)
+	print("HEAVY_CHARGE goblin_spin: parried=%s hp_lost=%d goblin_stun=%.1f" % [p.last_parry_charged and hp0 == p.hp, hp0 - p.hp, g.stun])
+	G.enemies.erase(g)
+	g.queue_free()
+	# ② 쌍칼 검기 → 튕겨서 되돌아가며 쌍칼 고블린(과 길 위의 고블린)을 벰
+	await _clear_and_center()
+	var tg := _spawn_test(TwinGoblin.new(), 7.0) as TwinGoblin
+	tg.hp = 40
+	tg.max_hp = 40
+	var mid := Goblin.new()   # 검기가 되돌아가는 길 위에 서 있는 고블린
+	G.world.add_child(mid)
+	mid.global_position = p.global_position + (tg.global_position - p.global_position) * 0.6 + Vector3(0.3, 0, 0)
+	mid.call("setup_floor", 5)
+	mid.hp = 40
+	mid.max_hp = 40
+	G.enemies.append(mid)
+	mid.active = true
+	mid.alerted = true
+	mid.atk_cd = 99.0
+	tg.wave_chance = 1.0
+	p.press_parry()
+	p.bot_hold = true
+	await wait(0.9)
+	tg._start_wave()
+	await until(func(): return _find_wave() != null, 4.0)
+	var wv: SwordWave = _find_wave()
+	await until(func(): return not is_instance_valid(wv) or Vector3(wv.global_position.x, 0, wv.global_position.z).distance_to(p.global_position) < 4.2, 3.0)
+	p.bot_hold = false
+	hp0 = p.hp
+	await until(func(): return not is_instance_valid(wv) or wv.reflected, 1.0)
+	var refl := is_instance_valid(wv) and wv.reflected
+	await wait(0.12)
+	await shot("31_wave_reflect")
+	await until(func(): return not is_instance_valid(wv), 3.0)
+	print("HEAVY_CHARGE twin_wave: reflected=%s hp_lost=%d twin_dmg=%d goblin_on_path_dmg=%d" % [refl, hp0 - p.hp, 40 - tg.hp, 40 - mid.hp])
+	for e in [tg, mid]:
+		G.enemies.erase(e)
+		e.queue_free()
+	# ③ 궁수 노란 화살 → 훨씬 빠르게 쏜 궁수에게만
+	await _clear_and_center()
+	var a := _spawn_test(Archer.new(), 7.5) as Archer
+	a.hp = 40
+	a.max_hp = 40
+	var other := Goblin.new()   # 근처 다른 적은 맞지 않아야 함
+	G.world.add_child(other)
+	other.global_position = a.global_position + Vector3(1.6, 0, 0)
+	other.call("setup_floor", 5)
+	other.hp = 40
+	other.max_hp = 40
+	G.enemies.append(other)
+	other.active = true
+	other.alerted = true
+	other.atk_cd = 99.0
+	a.yellow_chance = 1.0
+	a.kind = "red"
+	a.shoot_cd = 0.0
+	p.press_parry()
+	p.bot_hold = true
+	await until(func(): return _find_arrow(true) != null, 8.0)
+	var ar: Arrow = _find_arrow(true)
+	var aim_dur := a.wind()
+	await until(func(): return not is_instance_valid(ar) or ar.global_position.distance_to(p.chest()) < Arrow.PARRY_R + ar.spd * 0.18, 3.0)
+	p.bot_hold = false
+	hp0 = p.hp
+	await until(func(): return not is_instance_valid(ar) or ar.deflected, 1.0)
+	var back_spd := ar.spd if is_instance_valid(ar) else 0.0
+	await wait(0.6)
+	print("HEAVY_CHARGE archer_yellow: aim_time=%.2f deflected_speed=%.0f hp_lost=%d archer_dmg=%d other_dmg=%d" % [aim_dur, back_spd, hp0 - p.hp, 40 - a.hp, 40 - other.hp])
+	# 방패가 없으면 노란 공격은 차징 패링으로도 못 받음
+	for e in [a, other]:
+		G.enemies.erase(e)
+		e.queue_free()
+	_equip_test([])
+	await _clear_and_center()
+	var g2 := _spawn_test(Goblin.new(), 2.2) as Goblin
+	g2.yellow_chance = 1.0
+	p.press_parry()
+	p.bot_hold = true
+	await until(func(): return g2.state == "wind" and g2.kind == "yellow", 8.0)
+	await until(func(): return g2.t >= g2.wind_dur() - 0.12, 3.0)
+	p.bot_hold = false
+	p.invuln = 0.0
+	hp0 = p.hp
+	await until(func(): return g2.state != "wind", 1.0)
+	await wait(0.05)
+	print("HEAVY_CHARGE no_shield goblin_spin: hp_lost=%d (expect 2)" % (hp0 - p.hp))
+	G.enemies.erase(g2)
+	g2.queue_free()
+
+
+## 유물: 고대의 종(충격파 2) · 수정 파편(한 번 막고 10초 뒤 재생) · 회중시계(E: 넓은 범위 3초 어질어질) · 발동/지속 2개 제한 · 슈퍼아머 주황 테두리
+func _test_relics() -> void:
+	await _clear_and_center()
+	var p := G.player
+	p.hp = 99
+	# 종류 제한
+	_equip_test([])
+	G.owned.assign(["bell", "pocket_watch", "crit_shield", "black_heart", "crystal"])
+	G.slots_open = 4
+	G.equip("bell", 0)
+	G.equip("pocket_watch", 1)
+	G.equip("crit_shield", 2)   # 발동 3개째 → 안 됨
+	var blocked := G.equipped[2] == ""
+	G.equip("black_heart", 2)
+	G.equip("crystal", 3)
+	print("RELIC_CAPS third_active_blocked=", blocked, " equipped=", G.equipped)
+	await wait(0.3)
+	await shot("32_relic_slots_hud")
+	G.hud.open_inventory()
+	await wait(0.3)
+	await shot("33_inventory_4slots")
+	print("INVENTORY_DMG\n", G.hud.inventory.dmg_lbl.text)
+	G.hud.close_inventory()
+	# 수정 파편
+	await wait(0.2)
+	var hp0 := p.hp
+	p.invuln = 0.0
+	p.dodge_t = 0.0
+	var up0 := p.shield_up
+	p.hurt(p.global_position + Vector3(1, 0, 0), 2)
+	var blocked_hit := p.hp == hp0 and not p.shield_up
+	await wait(0.6)
+	p.invuln = 0.0
+	p.hurt(p.global_position + Vector3(1, 0, 0), 1)
+	var second := hp0 - p.hp
+	p.shield_t = 0.05
+	await wait(0.2)
+	print("CRYSTAL shield_up_at_start=%s first_hit_blocked=%s second_hit_dmg=%d regen_after_timer=%s regen_time=%.0f" % [up0, blocked_hit, second, p.shield_up, Relics.SHARD_REGEN])
+	# 고대의 종
+	var gs: Array[Goblin] = []
+	for i in 3:
+		var g := Goblin.new()
+		G.world.add_child(g)
+		var a := i * TAU / 3.0
+		g.global_position = p.global_position + Vector3(sin(a), 0, cos(a)) * 2.5
+		g.call("setup_floor", 5)
+		g.hp = 30
+		g.max_hp = 30
+		g.atk_cd = 99.0
+		G.enemies.append(g)
+		g.active = true
+		g.alerted = true
+		gs.append(g)
+	await wait(0.2)
+	G.on_parry(p.chest())
+	await wait(0.1)
+	var bell := []
+	for g in gs:
+		bell.append(30 - g.hp)
+	# 회중시계: 차징 패링 5번 → E
+	G.watch_count = Relics.WATCH_NEED
+	await wait(0.1)
+	await shot("34_watch_ready")
+	G.use_watch()
+	await wait(0.1)
+	var st := []
+	for g in gs:
+		st.append(snappedf(g.stun, 0.1))
+	await shot("35_watch_used")
+	print("BELL dmg_each=", bell, " | WATCH stun_each=", st, " count_after=", G.watch_count)
+	# 슈퍼아머 주황 테두리(강공격 준비 중): 다른 적을 치우고 효과가 가라앉은 뒤 한 마리만
+	for k in [1, 2]:
+		G.enemies.erase(gs[k])
+		gs[k].queue_free()
+	gs.resize(1)
+	await wait(3.2)
+	gs[0].global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 3.0
+	gs[0].armor = "super"   # 기 모으는 빛 없이 테두리만 보이게
+	gs[0].atk_cd = 99.0
+	await wait(0.3)
+	await shot("36a_outline_plain")
+	gs[0].armor = ""
+	gs[0].stun = 0.0
+	gs[0].yellow_chance = 1.0
+	gs[0].kind = "red"
+	gs[0]._start_wind()
+	await wait(0.3)
+	var on := gs[0]._outline_on
+	await shot("36_super_armor_outline")
+	await until(func(): return gs[0].state != "wind", 3.0)
+	await wait(0.05)
+	print("ARMOR_OUTLINE during_heavy=", on, " after=", gs[0]._outline_on)
+	for g in gs:
+		G.enemies.erase(g)
+		g.queue_free()
+	_equip_test([])
+
+
+## 해골 궁수: 빨간 화살은 지금 위치를 겨눔(예측 없음, 조금 느리게) · 노란 화살은 오래 모았다가(1.5초) 조금 빠르게
+func _test_archer_aim() -> void:
+	await _clear_and_center()
+	var p := G.player
+	p.invuln = 99.0
+	var a := _spawn_test(Archer.new(), 8.0) as Archer
+	a.yellow_chance = 0.0
+	p.bot_move = Vector2(1, 0)   # 옆으로 걷는 중
+	await until(func(): return a.state == "aim", 8.0)
+	await wait(0.3)
+	var to_now := (p.chest() - a._muzzle()).normalized()
+	var off_deg := rad_to_deg(a.aim_dir.angle_to(to_now))
+	var red_spd := a._arrow_spd()
+	p.bot_move = Vector2.ZERO
+	await until(func(): return a.state != "aim", 3.0)
+	a.kind = "yellow"
+	print("ARCHER_AIM red: aim_off_from_current_pos=%.1fdeg speed=%.1f wind=%.2f | yellow: wind=%.2f speed=%.1f (base %.1f)" % [off_deg, red_spd, Archer.WIND, Archer.WIND_YELLOW, a._arrow_spd(), a.arrow_speed])
+	G.enemies.erase(a)
+	a.queue_free()
+	p.invuln = 0.0
 
 
 ## 강공격 중인 고블린·쌍칼 고블린은 슈퍼아머: 강화 평타급으로 맞아도 피해만 받고 끊기지 않음
@@ -707,7 +1082,15 @@ func _spawn_test(e: Enemy, dist: float) -> Enemy:
 	e.call("setup_floor", 5)
 	G.enemies.append(e)
 	e.active = true
+	e.alerted = true   # 테스트용: 바로 싸움(시야 테스트는 따로)
 	return e
+
+
+func _find_arrow(yellow: bool) -> Arrow:
+	for c in G.world.get_children():
+		if c is Arrow and (c as Arrow).yellow == yellow and not (c as Arrow).deflected:
+			return c
+	return null
 
 
 func _find_wave() -> SwordWave:
@@ -935,7 +1318,7 @@ func _test_boss() -> void:
 	p.hp = 99
 	# 근접 싸움(봇이 패링·회피·반격). 너무 오래 걸리면 체력을 줄여 난타로 넘김
 	var seen := {}
-	var t_end := Time.get_ticks_msec() + 70000
+	var t_end := Time.get_ticks_msec() + 130000
 	var parry0: int = G.stats["parry"]
 	var hp0 := p.hp
 	var flits := 0
@@ -953,7 +1336,7 @@ func _test_boss() -> void:
 				seen["combo_offbeat"] = true
 				shot("24b_boss_offbeat_hold")
 		was_offbeat = b.state == "wind" and b.cur.get("offbeat", false)
-		if b.state in ["retreat", "charge"] and not seen.has(b.state):
+		if b.state in ["retreat", "charge", "throw", "rain", "step"] and not seen.has(b.state):
 			seen[b.state] = true
 		if b.state == "charge" and is_equal_approx(b._charge_w, Boss.CHARGE_WIND2):
 			seen["charge_2nd"] = true
@@ -969,10 +1352,19 @@ func _test_boss() -> void:
 		if b.phase2 and not seen.has("phase2"):
 			seen["phase2"] = true
 			shot("25_boss_phase2")
-		if Time.get_ticks_msec() > t_end - 40000 and b.hp > 6:
+		# 패턴 분포를 보려고 24개를 쓸 때까지는 체력을 60 아래로 안 내림 → 그다음 난타로
+		if b.pattern_log.size() < 24 and b.hp < 60:
+			b.hp = 60
+		if b.pattern_log.size() >= 24 and b.hp > 6:
 			b.hp = 6
 		await get_tree().process_frame
 	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " offbeat_combos=", offbeats, " max_hp=", b.max_hp)
+	var run := 1
+	var max_run := 1
+	for i in range(1, b.pattern_log.size()):
+		run = run + 1 if b.pattern_log[i] == b.pattern_log[i - 1] else 1
+		max_run = maxi(max_run, run)
+	print("BOSS patterns: total=", b.pattern_log.size(), " counts=", b.pat_count, " max_same_in_a_row=", max_run, " (limit ", Boss.MAX_REPEAT, ") log=", b.pattern_log)
 	# 난타
 	await until(func(): return b.state == "barrage", 20.0)
 	# 날아오는 단검 하나와 근접 공격 하나를 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)

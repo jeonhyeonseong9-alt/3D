@@ -248,6 +248,7 @@ func _release_wave() -> void:
 	set_glow("", 0.0)
 	body.position.x = 0.0
 	var w := SwordWave.new()
+	w.shooter = self
 	w.setup(global_position + wave_dir * 0.6, wave_dir, maxf(wave_len - 0.6, 1.0))
 	G.world.add_child(w)
 	_clear_lane()

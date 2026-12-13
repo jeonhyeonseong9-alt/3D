@@ -17,8 +17,18 @@ const ATK_CHAIN := 0.32      # 이때부터 다음 베기로 반대 방향 이�
 const WIND_SWORD := Vector3(-0.3, 0.0, -1.05)
 const SWEEP_SWORD := Vector3(-PI / 2 + 0.12, 0.0, -PI / 2)
 const PARRY_STARTUP := 0.12
-const PARRY_STARTUP_BH := 0.03
-const PARRY_ACTIVE := 0.45   # 패링 판정 시간(넉넉하게)
+const PARRY_ACTIVE := 0.3    # 패링 판정 시간(검은 심장을 끼우면 절반)
+## 차징 패링: 우클릭을 CHARGE_T초 이상 누르고 있으면 자세를 유지한 채 기를 모으고,
+## 손을 떼는 순간부터 CHARGE_WIN초 동안 들어오는 공격을 차징 패링으로 받아냄 → 다음 평타가 회전베기.
+const CHARGE_T := 0.8
+const CHARGE_WIN := 0.3
+const SPIN_R := 3.0
+## 대미지(README 대미지 표와 같게 유지)
+const DMG_NORMAL := 2
+const DMG_BIG := 4
+const DMG_SPIN := 5
+const BH_BONUS := 2   # 검은 심장: 강화 평타·회전베기 +2
+const SPIN_COL := Color("7af0ff")
 const PARRY_RECOVER := 0.35
 const PARRY_BUFFER := 0.35   # 패링 선입력: 이 시간 안에 미리 누른 우클릭은 가능해지는 순간 나감
 const DODGE_SPEED := 13.5
@@ -54,6 +64,20 @@ var parry_t := 9.0
 var parry_hit := false
 var parry_cd := 0.0
 var parry_buffer := 0.0
+## 차징 패링 상태
+var bot_hold := false      # 테스트 봇이 우클릭을 누르고 있는지
+var charge_t := -1.0       # 우클릭을 누르고 있는 시간(-1 = 안 누름)
+var charged := false       # 기를 다 모음(손을 떼면 차징 판정)
+var cwin_t := 0.0          # 차징 패링 판정 남은 시간
+var spin_ready := false    # 다음 평타가 회전베기
+var atk_spin := false
+var last_parry_charged := false
+var _charge_fx := 0.0
+## 수정 파편 방어막
+var shield_up := false
+var shield_t := 0.0
+var shield_mesh: MeshInstance3D
+var charge_ring: MeshInstance3D
 var dodge_t := 0.0
 var dodge_dir := Vector3.ZERO
 var invuln := 0.0
@@ -117,6 +141,25 @@ func _ready() -> void:
 	light.omni_range = 6.0
 	light.position = Vector3(0, 2.4, 0.6)
 	add_child(light)
+	# 수정 파편 방어막(반투명 구) + 차징 패링 기 모으기 고리
+	shield_mesh = MeshInstance3D.new()
+	shield_mesh.mesh = Toon.sphere(0.85, 24)
+	var shm := Toon.unshaded(Color(0.55, 1.0, 0.9, 0.16), true)
+	shm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	shield_mesh.material_override = shm
+	shield_mesh.position.y = 0.75
+	shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	shield_mesh.visible = false
+	add_child(shield_mesh)
+	charge_ring = MeshInstance3D.new()
+	charge_ring.mesh = Toon.torus(0.9, 1.05)
+	var crm := Toon.unshaded(Color(SPIN_COL.r, SPIN_COL.g, SPIN_COL.b, 0.0), true)
+	crm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	charge_ring.material_override = crm
+	charge_ring.position.y = 0.06
+	charge_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	charge_ring.visible = false
+	add_child(charge_ring)
 
 
 func _build_body() -> void:
@@ -227,10 +270,10 @@ func _build_sword() -> void:
 	tip.rotation.y = PI / 4
 	tip.scale = Vector3(1.0, 1.0, 0.35)
 	sword.add_child(tip)
-	# 손잡이 위 보석 자리(장착 유물 3칸)
-	for i in 3:
+	# 손잡이 위 보석 자리(장착 유물 4칸)
+	for i in 4:
 		var g := Toon.gem(Color.WHITE, 0.03)
-		g.position = Vector3(-0.09 + i * 0.09, 0.13, -0.045)
+		g.position = Vector3(-0.135 + i * 0.09, 0.13, -0.045)
 		g.rotation.x = PI / 2
 		g.visible = false
 		sword.add_child(g)
@@ -238,7 +281,7 @@ func _build_sword() -> void:
 
 
 func set_gems(equipped: Array) -> void:
-	for i in 3:
+	for i in 4:
 		var id: String = equipped[i] if i < equipped.size() else ""
 		gem_nodes[i].visible = id != ""
 		if id != "":
@@ -254,11 +297,37 @@ func forward() -> Vector3:
 
 
 func parry_startup() -> float:
-	return PARRY_STARTUP_BH if GameMain.I.has_relic("black_heart") else PARRY_STARTUP
+	return PARRY_STARTUP
+
+
+## 패링 판정 시간(검은 심장 = 절반)
+func parry_window() -> float:
+	return PARRY_ACTIVE * (0.5 if GameMain.I.has_relic("black_heart") else 1.0)
+
+
+func charge_window() -> float:
+	return CHARGE_WIN * (0.5 if GameMain.I.has_relic("black_heart") else 1.0)
 
 
 func parry_active() -> bool:
-	return parry_on and parry_t >= parry_startup() and parry_t < parry_startup() + PARRY_ACTIVE
+	return parry_on and parry_t >= parry_startup() and parry_t < parry_startup() + parry_window()
+
+
+## 차징 패링 판정 중(손을 뗀 직후)
+func charged_active() -> bool:
+	return cwin_t > 0.0
+
+
+func dmg_normal() -> int:
+	return DMG_NORMAL
+
+
+func dmg_big() -> int:
+	return DMG_BIG + (BH_BONUS if GameMain.I.has_relic("black_heart") else 0)
+
+
+func dmg_spin() -> int:
+	return DMG_SPIN + (BH_BONUS if GameMain.I.has_relic("black_heart") else 0)
 
 
 func iframes() -> bool:
@@ -274,6 +343,10 @@ func reset_state(full: bool) -> void:
 	parry_on = false
 	parry_cd = 0.0
 	parry_buffer = 0.0
+	_end_charge()
+	cwin_t = 0.0
+	spin_ready = false
+	bot_hold = false
 	dodge_t = 0.0
 	invuln = 0.0
 	velocity = Vector3.ZERO
@@ -301,6 +374,9 @@ func reset_state(full: bool) -> void:
 
 func set_empowered(on: bool) -> void:
 	empowered = on
+	if not on:
+		spin_ready = false
+	blade_mat.emission = SPIN_COL if spin_ready else EMP_COL
 	blade_mat.emission_energy_multiplier = 2.6 if on else 0.0
 
 
@@ -322,17 +398,23 @@ func _physics_process(delta: float) -> void:
 	push = push.move_toward(Vector3.ZERO, 22.0 * delta)
 	if parry_on:
 		parry_t += delta
-		if parry_t >= parry_startup() + PARRY_ACTIVE:
+		if parry_t >= parry_startup() + parry_window():
 			parry_on = false
-			if not parry_hit:
-				parry_cd = PARRY_RECOVER
-			_pose(REST_SWING, REST_SWORD, 0.16)
+			if charge_t < 0.0:
+				if not parry_hit:
+					parry_cd = PARRY_RECOVER
+				_pose(REST_SWING, REST_SWORD, 0.16)
+	_update_charge(delta)
+	_update_shield(delta)
 	if atk_t >= 0.0:
 		atk_t += delta
 		_attack_anim()
 		if atk_hit_t > 0.0 and atk_t >= ATK_HIT_T:
 			atk_hit_t = -1.0
-			_do_hit(atk_big)
+			if atk_spin:
+				_do_spin()
+			else:
+				_do_hit(atk_big)
 		if atk_t >= ATK_ANIM:
 			atk_t = -1.0
 			_pose(REST_SWING, REST_SWORD, 0.28)
@@ -379,6 +461,8 @@ func _physics_process(delta: float) -> void:
 		var mult := 1.0
 		if parry_on:
 			mult = 0.25
+		elif charge_t >= 0.0 or cwin_t > 0.0:
+			mult = 0.35   # 차징 자세: 천천히만 움직임
 		elif atk_t >= 0.0:
 			mult = 0.5   # 휘두르는 동안에도 관성으로 흘러가듯 이동
 		elif dodge_rec > 0.0:
@@ -392,7 +476,7 @@ func _physics_process(delta: float) -> void:
 
 	# 화면 고정: 평소에는 몸이 카메라가 보는 방향을 따라 돕니다(이동은 옆걸음·뒷걸음).
 	face_t = maxf(face_t - delta, 0.0)
-	if input_enabled and face_t <= 0.0 and not parry_on:
+	if input_enabled and face_t <= 0.0 and not parry_on and charge_t < 0.0 and cwin_t <= 0.0:
 		target_yaw = G.cam_yaw
 	vis.rotation.y = lerp_angle(vis.rotation.y, target_yaw, 1.0 - exp(-20.0 * delta))
 
@@ -425,7 +509,7 @@ func press_attack() -> void:
 	if finisher:
 		GameMain.I.finisher_click()
 		return
-	if parry_only or parry_on or stagger_t > 0.0:
+	if parry_only or parry_on or stagger_t > 0.0 or charge_t >= 0.0 or cwin_t > 0.0:
 		return
 	var fast := false
 	if dodge_t > 0.0:
@@ -462,7 +546,8 @@ func press_attack() -> void:
 	elif input_enabled:
 		target_yaw = G.cam_yaw
 		vis.rotation.y = target_yaw
-	atk_big = empowered
+	atk_spin = spin_ready
+	atk_big = empowered and not atk_spin
 	if empowered:
 		set_empowered(false)
 	if _pose_tw:
@@ -501,9 +586,11 @@ func _attack_anim() -> void:
 	elif atk_t < ATK_SWEEP_END:
 		if not _atk_snd:
 			_atk_snd = true
-			Sfx.play("slash_big" if atk_big else "slash", randf_range(0.8, 0.92))
+			Sfx.play("slash_big" if atk_big or atk_spin else "slash", randf_range(0.8, 0.92))
 		var k := (atk_t - ATK_WIND) / (ATK_SWEEP_END - ATK_WIND)
 		yaw = lerpf(back, end, k * k * (3.0 - 2.0 * k))
+		if atk_spin:
+			yaw = back - TAU * atk_dir * (k * k * (3.0 - 2.0 * k))   # 회전베기: 한 바퀴 빙 돎
 		sword.quaternion = q_wind.slerp(q_sweep, minf(k * 1.8, 1.0))
 	else:
 		var k := (atk_t - ATK_SWEEP_END) / (ATK_ANIM - ATK_SWEEP_END)
@@ -520,9 +607,7 @@ func _do_hit(big: bool) -> void:
 	var fwd := forward()
 	var reach := 3.1 if big else 2.5
 	push += fwd * (3.2 if big else 2.2)   # 몸을 실어 한 발 내디딤
-	var dmg := 1
-	if big:
-		dmg = 8 if G.has_relic("black_heart") else 3
+	var dmg := dmg_big() if big else dmg_normal()
 	var hit := false
 	for e in G.enemies:
 		if not is_instance_valid(e) or e.dead:
@@ -555,6 +640,9 @@ func press_parry() -> void:
 	parry_on = true
 	parry_hit = false
 	parry_t = 0.0
+	cwin_t = 0.0
+	charge_t = 0.0   # 누르고 있으면 차징 패링으로 이어짐
+	charged = false
 	_cancel_attack()
 	_face(GameMain.I.nearest_threat(chest(), 8.0))
 	_pose(PARRY_SWING, PARRY_SWORD, maxf(parry_startup(), 0.04))
@@ -563,7 +651,7 @@ func press_parry() -> void:
 
 ## 패링 준비 정도(0~1, 화면 표시용). 1 = 바로 패링 가능.
 func parry_ready_k() -> float:
-	var total := parry_startup() + PARRY_ACTIVE + PARRY_RECOVER
+	var total := parry_startup() + parry_window() + PARRY_RECOVER
 	if parry_on:
 		return 1.0 if parry_hit else clampf(parry_t / total, 0.0, 1.0)
 	if parry_cd > 0.0:
@@ -571,13 +659,25 @@ func parry_ready_k() -> float:
 	return 1.0
 
 
-## 빨간 공격이 닿을 때 호출. 패링 판정 중이면 true.
-func try_parry(from: Vector3) -> bool:
-	if not parry_active():
+## 공격이 닿을 때 호출. 패링 판정 중이면 true.
+## heavy = 노란 강공격: 회심의 방패를 끼우고 차징 패링 판정 중일 때만 받아냄.
+func try_parry(from: Vector3, heavy: bool = false) -> bool:
+	var ch := charged_active()
+	if heavy:
+		if not (ch and GameMain.I.has_relic("crit_shield")):
+			return false
+	elif not (parry_active() or ch):
 		return false
 	parry_hit = true
 	parry_cd = 0.0
+	last_parry_charged = ch
+	if ch:
+		cwin_t = 0.0
+		parry_on = false
+		_pose(REST_SWING, REST_SWORD, 0.2)
 	_face(from)
+	if ch:
+		spin_ready = true   # 다음 평타 = 회전베기
 	set_empowered(true)
 	# 반동: 공격을 받아낸 충격으로 뒤로 미끄러짐
 	var away := global_position - from
@@ -586,13 +686,15 @@ func try_parry(from: Vector3) -> bool:
 		push = away.normalized() * PARRY_RECOIL
 	squash = 0.12
 	var spark := global_position + Vector3(0, 0.95, 0) + forward() * 0.55
-	GameMain.I.on_parry(spark)
+	GameMain.I.on_parry(spark, ch, heavy)
 	return true
 
 
 func hurt(from: Vector3, dmg: int = 1) -> bool:
 	if iframes() or hp <= 0:
 		return false
+	if _shield_block():
+		return true
 	hp = maxi(hp - dmg, 0)
 	invuln = 0.8
 	var away := global_position - from
@@ -603,6 +705,8 @@ func hurt(from: Vector3, dmg: int = 1) -> bool:
 	stagger_t = 0.18 + dmg * 0.05   # 맞으면 잠깐 비틀거려 조작 불가
 	_cancel_attack()
 	parry_on = false
+	_end_charge()
+	cwin_t = 0.0
 	_pose(REST_SWING, REST_SWORD, 0.1)
 	GameMain.I.on_player_hurt(dmg)
 	return true
@@ -618,6 +722,8 @@ func press_dodge(dir: Vector3) -> void:
 	dodge_dir = d.normalized()
 	dodge_t = DODGE_TIME
 	parry_on = false
+	_end_charge()
+	cwin_t = 0.0
 	_cancel_attack()
 	squash = -0.15
 	_pose(REST_SWING, REST_SWORD, 0.1)
@@ -644,6 +750,8 @@ func play_death() -> void:
 ## 보스 난타에 맞음: 맞을 때마다 하트 1개(무적 시간 없이 매번 깎임). 밀려나지 않고 아주 잠깐만 비틀거림.
 func barrage_hurt(from: Vector3) -> void:
 	if hp <= 0:
+		return
+	if _shield_block():
 		return
 	hp = maxi(hp - 1, 0)
 	invuln = 0.0
@@ -675,3 +783,122 @@ func finisher_swing(target: Vector3) -> void:
 	squash = 0.08
 	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, EMP_COL, 2.6, false, _fin_dir)
 	Sfx.play("slash", randf_range(0.95, 1.2), -3.0)
+
+
+# ───────────────────────── 차징 패링
+
+## 우클릭을 누르고 있는 동안 기를 모으고(CHARGE_T초), 다 모은 뒤 손을 떼면 차징 패링 판정이 열립니다.
+func _update_charge(delta: float) -> void:
+	if cwin_t > 0.0:
+		cwin_t -= delta
+		if cwin_t <= 0.0 and not parry_on:
+			parry_cd = PARRY_RECOVER
+			_pose(REST_SWING, REST_SWORD, 0.16)
+	var cr := charge_ring.material_override as StandardMaterial3D
+	if charge_t < 0.0:
+		charge_ring.visible = cwin_t > 0.0
+		if charge_ring.visible:
+			cr.albedo_color.a = 0.9
+			charge_ring.scale = Vector3.ONE * (1.25 + 0.15 * sin(_time * 40.0))
+		return
+	var holding := bot_hold or (input_enabled and not GameMain.I.test_mode and Input.is_action_pressed("parry"))
+	if holding and stagger_t <= 0.0 and not parry_only and not finisher and dodge_t <= 0.0:
+		charge_t += delta
+		var k := clampf(charge_t / CHARGE_T, 0.0, 1.0)
+		charge_ring.visible = charge_t > 0.2
+		cr.albedo_color.a = 0.25 + 0.5 * k
+		charge_ring.scale = Vector3.ONE * lerpf(1.6, 1.0, k)
+		_charge_fx -= delta
+		if _charge_fx <= 0.0 and charge_t > 0.2:
+			_charge_fx = 0.09 if not charged else 0.16
+			Fx3D.converge(global_position + Vector3(0, 0.8, 0), SPIN_COL, 1.8)
+		if not parry_on:
+			_pose(PARRY_SWING, PARRY_SWORD, 0.1)   # 판정이 끝나도 자세는 유지
+		if not charged and charge_t >= CHARGE_T:
+			charged = true
+			blade_mat.emission = SPIN_COL
+			blade_mat.emission_energy_multiplier = 3.0
+			Sfx.play("charge", 1.6, -4.0)
+			Fx3D.burst(global_position + Vector3(0, 0.9, 0), SPIN_COL, 24, 4.0, 0.06, 0.4, 0.0)
+		elif charged:
+			blade_mat.emission_energy_multiplier = 2.4 + sin(_time * 18.0) * 0.8
+		return
+	# 손을 뗌
+	var was := charged
+	_end_charge()
+	if was:
+		cwin_t = charge_window()
+		parry_on = false
+		_pose(Vector3(0, 0.5, 0), Vector3(-0.9, 0.0, 0.5), 0.05)
+		Sfx.play("swoosh", 1.35, -2.0)
+	elif not parry_on:
+		parry_cd = PARRY_RECOVER * 0.5
+		_pose(REST_SWING, REST_SWORD, 0.16)
+
+
+func _end_charge() -> void:
+	charge_t = -1.0
+	if charged:
+		charged = false
+		set_empowered(empowered)   # 칼날 빛을 원래대로
+	if charge_ring:
+		charge_ring.visible = false
+
+
+## 회전베기: 둘레 SPIN_R 안의 모든 적에게 피해(차징 패링 보상)
+func _do_spin() -> void:
+	var G := GameMain.I
+	var dmg := dmg_spin()
+	var hit := false
+	for e in G.enemies.duplicate():
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var to: Vector3 = e.global_position - global_position
+		to.y = 0.0
+		if to.length() > SPIN_R + e.radius:
+			continue
+		e.take_damage(dmg, to if to.length() > 0.01 else forward(), true)
+		hit = true
+	var c := global_position + Vector3(0, 0.75, 0)
+	Fx3D.slash_arc(c, vis.rotation.y, SPIN_COL, SPIN_R, true, 1.0)
+	Fx3D.slash_arc(c, vis.rotation.y + PI, SPIN_COL, SPIN_R, true, 1.0)
+	Fx3D.ring(global_position + Vector3(0, 0.15, 0), SPIN_COL, SPIN_R, true)
+	Fx3D.burst(c, SPIN_COL, 40, 8.0, 0.07, 0.5)
+	G.add_shake(0.35)
+	if hit:
+		G.on_player_hit_enemy(true)
+
+
+# ───────────────────────── 수정 파편 방어막
+
+func _update_shield(delta: float) -> void:
+	if not GameMain.I.has_relic("crystal"):
+		shield_up = false
+		shield_t = 0.0
+		shield_mesh.visible = false
+		return
+	if not shield_up:
+		shield_t -= delta
+		if shield_t <= 0.0:
+			shield_up = true
+			Sfx.play("pickup", 1.4, -6.0)
+			Fx3D.burst(global_position + Vector3(0, 0.8, 0), Relics.color_of("crystal"), 20, 3.0, 0.06, 0.4, 0.0)
+	shield_mesh.visible = shield_up
+	if shield_up:
+		shield_mesh.scale = Vector3.ONE * (1.0 + sin(_time * 3.0) * 0.03)
+
+
+## 방어막이 있으면 공격 한 번을 막고 깨짐(10초 뒤 다시 생김)
+func _shield_block() -> bool:
+	if not shield_up:
+		return false
+	shield_up = false
+	shield_t = Relics.SHARD_REGEN
+	shield_mesh.visible = false
+	invuln = 0.5
+	squash = 0.12
+	Sfx.play("break", 1.3)
+	Fx3D.burst(global_position + Vector3(0, 0.8, 0), Relics.color_of("crystal"), 40, 7.0, 0.08, 0.5)
+	Fx3D.pop_text(chest() + Vector3(0, 1.0, 0), "막음!", Relics.color_of("crystal"), 0.8)
+	GameMain.I.add_shake(0.25)
+	return true

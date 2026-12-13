@@ -17,7 +17,6 @@ var hearts: Array[TextureRect] = []
 var stam_fills: Array[Panel] = []
 var parry_fill: Panel
 var parry_lbl: Label
-var hg_lbl: Label
 var floor_lbl: Label
 var left_lbl: Label
 var emp_lbl: Label
@@ -41,6 +40,11 @@ var boss_box: VBoxContainer
 var boss_name: Label
 var boss_fill: Panel
 var boss_sub: Label
+var boss_hp_lbl: Label
+## 조작법 패널(평소엔 숨김: 출발 층에서 잠깐, H 키로 다시 보기)
+var help_panel: Control
+var _help_tw: Tween
+var _relic_badges := {}   # 칸 번호 → 배지 Label(회중시계 3/5 · E)
 ## 최종 공격 연타 게이지(아래 가운데)
 var fin_box: VBoxContainer
 var fin_fill: Panel
@@ -212,11 +216,10 @@ func _ready() -> void:
 	parry_fill.size = Vector2(106, 10)
 	parry_fill.add_theme_stylebox_override("panel", sb(Player.EMP_COL, 5))
 	pbg.add_child(parry_fill)
-	parry_lbl = lbl("준비", F_BOLD, 14, Player.EMP_COL)
+	# 상태 글자 대신 막대 색으로 보여 줌. 강화 평타/회전베기가 준비되면 작은 표시만.
+	parry_lbl = lbl("", F_BOLD, 14, Player.EMP_COL, 5)
 	parry_lbl.custom_minimum_size.x = 52
 	pr.add_child(parry_lbl)
-	hg_lbl = lbl("", F_BOLD, 17, Relics.color_of("hourglass"), 6)
-	tl.add_child(hg_lbl)
 
 	# 위 가운데: 층, 남은 몬스터
 	var tc := VBoxContainer.new()
@@ -254,6 +257,11 @@ func _ready() -> void:
 	boss_fill.size = Vector2(552, 14)
 	boss_fill.add_theme_stylebox_override("panel", sb(Color("b06cff"), 7))
 	bbg.add_child(boss_fill)
+	boss_hp_lbl = lbl("", F_BOLD, 15, Color.WHITE, 6)
+	boss_hp_lbl.size = Vector2(560, 22)
+	boss_hp_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_hp_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	bbg.add_child(boss_hp_lbl)
 	boss_sub = lbl("", F_BOLD, 18, Color("ffd84a"), 7)
 	boss_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	boss_box.add_child(boss_sub)
@@ -313,7 +321,6 @@ func _ready() -> void:
 	bl.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bl.add_theme_constant_override("separation", 6)
 	hud_root.add_child(bl)
-	bl.add_child(lbl("검 장착 유물  ·  I 인벤토리", F_BOLD, 16, Color.WHITE, 6))
 	relic_row = HBoxContainer.new()
 	relic_row.add_theme_constant_override("separation", 8)
 	bl.add_child(relic_row)
@@ -330,9 +337,12 @@ func _ready() -> void:
 	hp.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	hp.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	hud_root.add_child(hp)
+	help_panel = hp
+	hp.modulate.a = 0.0
 	var hv := VBoxContainer.new()
 	hp.add_child(hv)
-	hv.add_child(lbl("WASD 이동   좌클릭 평타   우클릭 패링   Space 회피   I 인벤토리   Esc 소리 설정", F_BODY, 15, Color.WHITE))
+	hv.add_child(lbl("WASD 이동   좌클릭 평타   우클릭 패링(길게 눌렀다 떼면 차징 패링)   Space 회피", F_BODY, 15, Color.WHITE))
+	hv.add_child(lbl("E 회중시계   I 인벤토리   Esc 설정   H 조작법", F_BODY, 15, Color.WHITE))
 	var legend := HBoxContainer.new()
 	legend.add_theme_constant_override("separation", 14)
 	hv.add_child(legend)
@@ -361,13 +371,11 @@ func _ready() -> void:
 	fade_rect.color = Color(0.03, 0.02, 0.05, 0.0)
 	root.add_child(fade_rect)
 	ignore_all(root)
-	set_relics(["", "", ""], 1)
+	set_relics(["", "", "", ""], 1)
 
 
 func _process(delta: float) -> void:
 	_t += delta
-	if emp_lbl.visible:
-		emp_lbl.modulate.a = 0.75 + sin(_t * 10.0) * 0.25
 
 
 func _input(e: InputEvent) -> void:
@@ -448,23 +456,26 @@ func update_live(G: GameMain) -> void:
 		var st := stam_fills[i].get_theme_stylebox("panel") as StyleBoxFlat
 		st.bg_color = Color("7be0ff") if f >= 1.0 else Color("4a7a90")
 	_update_parry(p)
-	hg_lbl.text = ("모래시계  %d / 5" % G.parry_count) if G.has_relic("hourglass") else ""
 	floor_lbl.text = "지하 %d층" % G.floor_n
 	var left := 0
 	for e in G.enemies:
 		if is_instance_valid(e) and not e.dead:
 			left += 1
-	left_lbl.text = ("남은 몬스터 %d" % left) if left > 0 else "북쪽 문이 열렸어요"
-	emp_lbl.visible = p.empowered
-	emp_lbl.text = "검은 심장 강화 평타!  좌클릭" if p.empowered and G.has_relic("black_heart") else "강화 평타 준비!  좌클릭"
+	# 남은 적 수는 거의 다 잡았을 때만(마지막 적을 찾을 때 도움)
+	left_lbl.text = ("남은 적 %d" % left) if left > 0 and left <= 2 and G.boss == null else ""
+	emp_lbl.visible = false
+	_update_badges(G)
 	_update_boss(G)
 
 
 func set_relics(equipped: Array, slots_open: int) -> void:
 	for c in relic_row.get_children():
 		c.queue_free()
-	for i in 3:
-		var id: String = equipped[i]
+	_relic_badges.clear()
+	for i in 4:
+		var id: String = equipped[i] if i < equipped.size() else ""
+		if i >= slots_open and i > slots_open:
+			continue   # 아직 먼 칸은 숨김(다음에 열릴 칸 하나만 자물쇠로)
 		var box := Panel.new()
 		box.custom_minimum_size = Vector2(52, 52)
 		var col := Relics.color_of(id) if id != "" else Color("6a5f82")
@@ -481,7 +492,55 @@ func set_relics(equipped: Array, slots_open: int) -> void:
 			tr.texture = LOCK
 			tr.modulate.a = 0.6
 		box.add_child(tr)
+		if id != "":
+			# 종류 표시: 아래 작은 띠(주황 = 발동, 하늘 = 지속)
+			var bar := Panel.new()
+			bar.position = Vector2(14, 46)
+			bar.size = Vector2(24, 5)
+			bar.add_theme_stylebox_override("panel", sb(Relics.TYPE_COL[Relics.type_of(id)], 3))
+			box.add_child(bar)
+			if id == "pocket_watch" or id == "crystal":
+				var bd := lbl("", F_BOLD, 15, Color.WHITE, 6)
+				bd.position = Vector2(28, -10)
+				box.add_child(bd)
+				_relic_badges[id] = [bd, tr]
 	ignore_all(relic_row)
+
+
+## 유물 칸 배지: 회중시계 충전(3/5 → E), 수정 파편 방어막 재생 중이면 흐리게 + 남은 초
+func _update_badges(G: GameMain) -> void:
+	if _relic_badges.has("pocket_watch"):
+		var bd: Label = _relic_badges["pocket_watch"][0]
+		var ready := G.watch_count >= Relics.WATCH_NEED
+		bd.text = "E" if ready else "%d/%d" % [G.watch_count, Relics.WATCH_NEED]
+		bd.add_theme_color_override("font_color", Relics.color_of("pocket_watch") if ready else Color.WHITE)
+		bd.scale = Vector2.ONE * (1.0 + (0.12 * sin(_t * 10.0) if ready else 0.0))
+	if _relic_badges.has("crystal"):
+		var bd: Label = _relic_badges["crystal"][0]
+		var tr: TextureRect = _relic_badges["crystal"][1]
+		var up := G.player.shield_up
+		bd.text = "" if up else "%d" % ceili(G.player.shield_t)
+		tr.modulate.a = 1.0 if up else 0.35
+
+
+## 조작법: secs초 동안 보였다가 사라짐
+func show_help(secs: float) -> void:
+	if _help_tw:
+		_help_tw.kill()
+	_help_tw = create_tween()
+	_help_tw.set_ignore_time_scale(true)
+	_help_tw.tween_property(help_panel, "modulate:a", 1.0, 0.2)
+	_help_tw.tween_interval(secs)
+	_help_tw.tween_property(help_panel, "modulate:a", 0.0, 0.6)
+
+
+func toggle_help() -> void:
+	if help_panel.modulate.a > 0.5:
+		if _help_tw:
+			_help_tw.kill()
+		help_panel.modulate.a = 0.0
+	else:
+		show_help(6.0)
 
 
 func banner(main: String, sub: String, color: Color = Color.WHITE, hold: float = 1.8) -> void:
@@ -574,9 +633,9 @@ func show_title(cb: Callable) -> void:
 	qr.alignment = BoxContainer.ALIGNMENT_CENTER
 	qr.add_theme_constant_override("separation", 8)
 	pv.add_child(qr)
-	for q: int in [1, 3, 5, 9, 10, 11, 20]:
+	for q: int in [1, 5, 9, 10, 11, 15, 20]:
 		var boss := q % GameMain.BOSS_EVERY == 0
-		var qb := _small_button("%d층%s" % [q, " 보스" if boss else ""], Color("b04d6a") if boss else Color("4a4060"), 96 if boss else 72)
+		var qb := _small_button("%d층%s" % [q, " 보스" if boss else ""], Color("b04d6a") if boss else Color("4a4060"), 96 if boss else 66)
 		qb.pressed.connect(func(): _title_set_floor(q))
 		qr.add_child(qb)
 	# 시작 유물
@@ -591,14 +650,14 @@ func show_title(cb: Callable) -> void:
 	for id in Relics.ORDER:
 		var rb := Button.new()
 		rb.focus_mode = Control.FOCUS_NONE
-		rb.custom_minimum_size = Vector2(170, 118)
+		rb.custom_minimum_size = Vector2(132, 118)
 		rb.icon = Relics.icon(id)
 		rb.expand_icon = true
 		rb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		rb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
 		rb.text = Relics.name_of(id)
 		rb.add_theme_font_override("font", F_BOLD)
-		rb.add_theme_font_size_override("font_size", 20)
+		rb.add_theme_font_size_override("font_size", 17)
 		rb.add_theme_constant_override("icon_max_width", 64)
 		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
 			rb.add_theme_color_override(k, Color.WHITE)
@@ -609,7 +668,7 @@ func show_title(cb: Callable) -> void:
 	_t_desc = lbl("", F_BOLD, 17, Color("c8bedd"))
 	_t_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_t_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_t_desc.custom_minimum_size = Vector2(640, 46)
+	_t_desc.custom_minimum_size = Vector2(720, 46)
 	pv.add_child(_t_desc)
 	# 버튼
 	var bc := CenterContainer.new()
@@ -623,7 +682,7 @@ func show_title(cb: Callable) -> void:
 	var sb_btn := big_button("소리 설정", Color("6a5f82"), 200)
 	sb_btn.pressed.connect(open_settings)
 	btns.add_child(sb_btn)
-	var how := lbl("좌클릭 평타 · 우클릭 패링 · Space 회피 · I 인벤토리  —  빨간 빛은 패링, 노란 빛은 회피!", F_BOLD, 18, Color("ffb3c7"), 6)
+	var how := lbl("좌클릭 평타 · 우클릭 패링(길게 눌렀다 떼면 차징 패링) · Space 회피  —  빨간 빛은 패링, 노란 빛은 회피!", F_BOLD, 18, Color("ffb3c7"), 6)
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(how)
 	ignore_all(cc)
@@ -645,7 +704,7 @@ func _small_button(text: String, color: Color, w: int) -> Button:
 	return b
 
 
-## 시작 층에서 열려 있는 장착 칸 수(1층 1칸 → 3층 2칸 → 5층 3칸)
+## 시작 층에서 열려 있는 장착 칸 수(1층 1칸 → 5층 2칸 → 9층 3칸 → 15층 4칸)
 static func slots_for(floor_n: int) -> int:
 	var n := 0
 	for f in GameMain.SLOT_FLOORS:
@@ -669,13 +728,19 @@ func _title_set_floor(n: int) -> void:
 
 func _title_toggle_relic(id: String) -> void:
 	var k := slots_for(title_floor)
+	var type := Relics.type_of(id)
 	if title_relics.has(id):
 		title_relics.erase(id)
-	elif title_relics.size() < k:
-		title_relics.append(id)
 	else:
+		# 같은 종류가 이미 2개면 그 종류 중 가장 먼저 고른 것과 바꿈
+		if Relics.count_type(title_relics, type) >= Relics.TYPE_MAX[type]:
+			for o in title_relics:
+				if Relics.type_of(o) == type:
+					title_relics.erase(o)
+					break
 		# 칸이 꽉 찼으면 가장 먼저 고른 것과 바꿈
-		title_relics.pop_front()
+		if title_relics.size() >= k:
+			title_relics.pop_front()
 		title_relics.append(id)
 	_t_desc.text = Relics.name_of(id) + " · " + Relics.LIST[id]["desc"]
 	_title_refresh()
@@ -684,7 +749,7 @@ func _title_toggle_relic(id: String) -> void:
 
 func _title_refresh() -> void:
 	var k := slots_for(title_floor)
-	_t_relic_head.text = "시작 유물 — 검에 끼우고 출발  (%d / %d칸, 지하 %d층 기준)" % [title_relics.size(), k, title_floor]
+	_t_relic_head.text = "시작 유물  %d / %d칸   (발동 최대 2 · 지속 최대 2)" % [title_relics.size(), k]
 	for id in _t_relic_btns:
 		var rb: Button = _t_relic_btns[id]
 		var on := title_relics.has(id)
@@ -694,7 +759,7 @@ func _title_refresh() -> void:
 		rb.add_theme_stylebox_override("hover", sb(base.lightened(0.12), 16, 5 if on else 3, c, 0, 10))
 		rb.add_theme_stylebox_override("pressed", sb(base.lightened(0.05), 16, 5, c, 0, 10))
 		rb.modulate = Color.WHITE if on else Color(1, 1, 1, 0.75)
-		rb.text = Relics.name_of(id) + ("  ✔" if on else "")
+		rb.text = "%s\n%s%s" % [Relics.name_of(id), Relics.TYPE_NAME[Relics.type_of(id)], "  ✔" if on else ""]
 
 
 func hide_title() -> void:
@@ -803,20 +868,29 @@ func set_slow(k: float) -> void:
 
 func _update_parry(p: Player) -> void:
 	var k := p.parry_ready_k()
-	parry_fill.size.x = 106.0 * k
 	var st := parry_fill.get_theme_stylebox("panel") as StyleBoxFlat
-	if p.parry_on and not p.parry_hit:
-		st.bg_color = Color("ff6b6b")
-		parry_lbl.text = "판정 중"
-		parry_lbl.add_theme_color_override("font_color", Color("ff9a9a"))
-	elif k < 1.0:
-		st.bg_color = Color("8a6a2a")
-		parry_lbl.text = "예약됨" if p.parry_buffer > 0.0 else "대기"
-		parry_lbl.add_theme_color_override("font_color", Color("ffe08a") if p.parry_buffer > 0.0 else Color("9a90ad"))
+	if p.charge_t >= 0.0 or p.cwin_t > 0.0:
+		# 차징: 막대가 하늘색으로 차오름(다 차면 반짝)
+		var ck := 1.0 if p.cwin_t > 0.0 else clampf(p.charge_t / Player.CHARGE_T, 0.0, 1.0)
+		parry_fill.size.x = 106.0 * ck
+		st.bg_color = Player.SPIN_COL if ck < 1.0 or fmod(_t, 0.16) < 0.08 else Color.WHITE
 	else:
-		st.bg_color = Player.EMP_COL
-		parry_lbl.text = "준비"
+		parry_fill.size.x = 106.0 * k
+		if p.parry_on and not p.parry_hit:
+			st.bg_color = Color("ff6b6b")
+		elif k < 1.0:
+			st.bg_color = Color("8a6a2a") if p.parry_buffer <= 0.0 else Color("ffe08a")
+		else:
+			st.bg_color = Player.EMP_COL
+	# 강화 평타·회전베기 준비: 짧은 표시만
+	if p.spin_ready:
+		parry_lbl.text = "회전"
+		parry_lbl.add_theme_color_override("font_color", Player.SPIN_COL)
+	elif p.empowered:
+		parry_lbl.text = "강화"
 		parry_lbl.add_theme_color_override("font_color", Player.EMP_COL)
+	else:
+		parry_lbl.text = ""
 
 
 func _update_boss(G: GameMain) -> void:
@@ -832,16 +906,17 @@ func _update_boss(G: GameMain) -> void:
 	boss_name.text = Boss.TITLE
 	var k := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
 	boss_fill.size.x = 552.0 * k
+	boss_hp_lbl.text = "%d / %d" % [maxi(b.hp, 0), b.max_hp]
 	var st := boss_fill.get_theme_stylebox("panel") as StyleBoxFlat
 	if b.in_barrage():
 		st.bg_color = Color("ff5a7a").lerp(Color("ffd84a"), 0.5 + 0.5 * sin(_t * 12.0))
-		boss_sub.text = "최후의 발악!  패링만 가능  ·  %d / %d" % [b.barrage_parried, b.barrage_total]
+		boss_sub.text = "패링 %d / %d" % [b.barrage_parried, b.barrage_total]
 	elif b.state == "groggy":
 		st.bg_color = Player.EMP_COL
 		boss_sub.text = "쓰러졌다!  좌클릭 연타!"
 	else:
 		st.bg_color = Color("ff5a7a") if b.phase2 else Color("b06cff")
-		boss_sub.text = "분노" if b.phase2 else ""
+		boss_sub.text = ""
 		return
 	emp_lbl.visible = false   # 난타·최종 공격 중에는 강화 평타 안내를 숨김
 

@@ -8,6 +8,9 @@ const SPEED := 15.0
 ## 띠 폭(m). 맞는 판정 = 띠 폭의 절반 + 플레이어 몸 반지름.
 const LANE_W := 1.8
 const DMG := 2
+## 회심의 방패 + 차징 패링으로 튕겨낸 검기: 되돌아가는 길의 적 모두에게(쏜 쌍칼 고블린 포함)
+const REFLECT_DMG := 6
+const REFLECT_SPEED := 20.0
 
 var dir := Vector3.FORWARD
 var max_len := 10.0
@@ -16,6 +19,9 @@ var _hit_done := false
 var _warned := false
 var _x: Node3D
 var _light: OmniLight3D
+var shooter: Enemy
+var reflected := false
+var _hit_ids := {}
 
 
 func setup(from: Vector3, d: Vector3, length: float) -> void:
@@ -61,13 +67,15 @@ func _physics_process(delta: float) -> void:
 	if G.state != "play":
 		queue_free()
 		return
-	var step := SPEED * delta
+	var step := (REFLECT_SPEED if reflected else SPEED) * delta
 	var prev := global_position
 	global_position += dir * step
 	_gone += step
 	_x.rotation.z += delta * 4.0
 	var p := G.player
-	if not _hit_done:
+	if reflected:
+		_hit_enemies(prev, step)
+	elif not _hit_done:
 		# 이번 프레임에 지나간 선분과 플레이어 사이 거리(옆으로 얼마나 떨어졌는지)
 		var pp := Vector3(p.global_position.x, 0, p.global_position.z)
 		var a := Vector3(prev.x, 0, prev.z)
@@ -75,6 +83,9 @@ func _physics_process(delta: float) -> void:
 		var closest := a + dir * along
 		var side := pp.distance_to(closest)
 		if side < LANE_W * 0.5 + 0.35:
+			if p.try_parry(global_position, true):
+				_reflect()
+				return
 			if p.parry_on and not _warned:
 				_warned = true
 				G.dodge_only_warn(p.chest())
@@ -90,3 +101,34 @@ func _physics_process(delta: float) -> void:
 		tw.tween_property(_light, "light_energy", 0.0, 0.12)
 		tw.chain().tween_callback(queue_free)
 		set_physics_process(false)
+
+
+## 차징 패링(회심의 방패)으로 튕겨냄: 왔던 길로 더 빠르게 되돌아가며 길 위의 적을 벰
+func _reflect() -> void:
+	var G := GameMain.I
+	reflected = true
+	dir = -dir
+	_gone = 0.0
+	max_len = maxf(G.ray_len(global_position + Vector3(0, -0.85, 0) + dir * 0.3, dir, 40.0), 2.0)
+	look_at(global_position + dir, Vector3.UP)
+	var col := Player.SPIN_COL
+	_light.light_color = col
+	for c in _x.get_children():
+		if c is MeshInstance3D:
+			var m := (c as MeshInstance3D).material_override as StandardMaterial3D
+			m.albedo_color = Color(col.r, col.g, col.b, m.albedo_color.a)
+	Sfx.play("clash", 0.8, 2.0)
+	Fx3D.burst(global_position, col, 40, 8.0, 0.08, 0.5)
+
+
+func _hit_enemies(prev: Vector3, step: float) -> void:
+	var G := GameMain.I
+	var a := Vector3(prev.x, 0, prev.z)
+	for e in G.enemies.duplicate():
+		if not is_instance_valid(e) or e.dead or _hit_ids.has(e.get_instance_id()):
+			continue
+		var ep := Vector3(e.global_position.x, 0, e.global_position.z)
+		var along := clampf((ep - a).dot(dir), 0.0, step)
+		if ep.distance_to(a + dir * along) < LANE_W * 0.5 + e.radius:
+			_hit_ids[e.get_instance_id()] = true
+			e.take_damage(REFLECT_DMG, dir, true)

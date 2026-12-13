@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://f01ycj85i41g"
-path="res://.godot/imported/relic_hourglass.svg-a49bd3c017349f00a87f4d3b3aaff6df.ctex"
+uid="uid://2c6kd1amj72c"
+path="res://.godot/imported/relic_watch.svg-7e10a09ad215a2d1fce6e9104dac39e6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/relic_hourglass.svg"
-dest_files=["res://.godot/imported/relic_hourglass.svg-a49bd3c017349f00a87f4d3b3aaff6df.ctex"]
+source_file="res://assets/ui/relic_watch.svg"
+dest_files=["res://.godot/imported/relic_watch.svg-7e10a09ad215a2d1fce6e9104dac39e6.ctex"]
 
 [params]
 

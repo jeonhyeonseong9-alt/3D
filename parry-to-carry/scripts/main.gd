@@ -11,7 +11,7 @@ static var I: GameMain
 
 signal parried
 
-const SLOT_FLOORS := [1, 3, 5]
+const SLOT_FLOORS := [1, 5, 9, 15]   # 장착 칸이 열리는 층
 const WALL_H := 3.6
 ## 쌍칼 고블린이 나오기 시작하는 층
 const TWIN_FLOOR := 5
@@ -39,9 +39,9 @@ const OUTER_R2 := 4.0
 var state := "title"   # title, play, cleared, transition, dead
 var floor_n := 1
 var owned: Array[String] = []
-var equipped: Array[String] = ["", "", ""]
+var equipped: Array[String] = ["", "", "", ""]
 var slots_open := 1
-var parry_count := 0
+var watch_count := 0   # 회중시계: 차징 패링 성공 횟수(WATCH_NEED번이면 E로 발동 가능)
 var stats := {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
 var test_mode := false
 
@@ -130,8 +130,8 @@ func _setup_input() -> void:
 	_bind("attack", [KEY_J], MOUSE_BUTTON_LEFT)
 	_bind("parry", [KEY_K], MOUSE_BUTTON_RIGHT)
 	_bind("dodge", [KEY_SPACE, KEY_SHIFT])
-	_bind("cam_left", [KEY_Q])
-	_bind("cam_right", [KEY_E])
+	_bind("relic_use", [KEY_E])   # 회중시계 발동
+	_bind("help", [KEY_H, KEY_F1])   # 조작법 보기
 	_bind("inventory", [KEY_I, KEY_TAB])
 	_bind("start", [KEY_ENTER, KEY_KP_ENTER])
 
@@ -198,6 +198,10 @@ func _input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	elif e.is_action_pressed("ui_cancel"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif e.is_action_pressed("relic_use") and state == "play":
+		use_watch()
+	elif e.is_action_pressed("help"):
+		hud.toggle_help()
 	elif e.is_action_pressed("start"):
 		if state == "title":
 			start_run()
@@ -209,7 +213,6 @@ func _process(delta: float) -> void:
 	_t += delta
 	if state == "title":
 		cam_yaw = sin(_t * 0.25) * 0.35
-	cam_yaw += Input.get_axis("cam_right", "cam_left") * 2.4 * delta
 	cam_rig.position = cam_rig.position.lerp(player.global_position + Vector3(0, 1.1, 0) + _cam_air_off * _cam_air, 1.0 - exp(-10.0 * delta))
 	cam_rig.rotation = Vector3(lerpf(cam_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
 	shake = maxf(shake - delta * 2.4, 0.0)
@@ -353,7 +356,7 @@ func try_ranged_token(e: Enemy) -> bool:
 func _assign_slots() -> void:
 	var waiters: Array[Enemy] = []
 	for e in enemies:
-		if is_instance_valid(e) and not e.dead and e is Goblin and not e.has_token:
+		if is_instance_valid(e) and not e.dead and e is Goblin and not e.has_token and e.alerted:
 			waiters.append(e)
 	if waiters.is_empty():
 		return
@@ -568,8 +571,23 @@ func first_free_slot() -> int:
 	return -1
 
 
+## id를 slot에 끼울 수 있는지: 발동 유물 2개 · 지속 유물 2개까지(그 칸에 있던 유물·원래 자리는 빼고 셈)
+func can_equip(id: String, slot: int) -> bool:
+	if slot < 0 or slot >= slots_open:
+		return false
+	var type := Relics.type_of(id)
+	var n := 0
+	for i in equipped.size():
+		var o: String = equipped[i]
+		if o == "" or o == id or i == slot:
+			continue
+		if Relics.type_of(o) == type:
+			n += 1
+	return n < Relics.TYPE_MAX[type]
+
+
 func equip(id: String, slot: int) -> void:
-	if slot >= slots_open or not owned.has(id):
+	if slot >= slots_open or not owned.has(id) or not can_equip(id, slot):
 		return
 	var cur := equipped.find(id)
 	if cur >= 0:
@@ -585,8 +603,8 @@ func unequip(slot: int) -> void:
 
 func _relics_changed() -> void:
 	player.set_gems(equipped)
-	if not has_relic("hourglass"):
-		parry_count = 0
+	if not has_relic("pocket_watch"):
+		watch_count = 0
 	hud.set_relics(equipped, slots_open)
 
 
@@ -617,11 +635,11 @@ func start_run() -> void:
 	# 출발 준비 화면에서 고른 시작 층·시작 유물(쓰러진 뒤 다시 도전해도 같은 설정)
 	floor_n = hud.title_floor
 	owned.clear()
-	equipped = ["", "", ""]
+	equipped = ["", "", "", ""]
 	for i in hud.title_relics.size():
 		owned.append(hud.title_relics[i])
 		equipped[i] = hud.title_relics[i]
-	parry_count = 0
+	watch_count = 0
 	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
 	player.reset_state(true)
 	_enter_floor()
@@ -632,10 +650,7 @@ func _enter_floor() -> void:
 	finisher_on = false
 	hud.show_finisher(false)
 	set_boss_mood(false, true)
-	slots_open = 1
-	for i in 3:
-		if floor_n >= SLOT_FLOORS[i]:
-			slots_open = i + 1
+	slots_open = Hud.slots_for(floor_n)
 	token_holders.clear()
 	_token_gap = 0.8
 	build_room()
@@ -651,10 +666,13 @@ func _enter_floor() -> void:
 		_intro = 1.6
 		hud.banner("지하 %d층 · 보스" % floor_n, Boss.TITLE, Boss.EYE, 2.4)
 		return
-	var sub := "몬스터를 모두 쓰러뜨리세요"
+	# 층 안내는 짧게(꼭 알아야 할 때만 아래 줄)
+	var sub := ""
 	if floor_n > 1 and SLOT_FLOORS.has(floor_n):
-		sub = "검에 유물 장착 칸이 하나 더 열렸어요!  (I 키)"
-	hud.banner("지하 %d층" % floor_n, sub, Color.WHITE)
+		sub = "유물 장착 칸이 하나 더 열렸어요  (I)"
+	hud.banner("지하 %d층" % floor_n, sub, Color.WHITE, 1.1)
+	if floor_n == hud.title_floor:
+		hud.show_help(9.0)   # 출발한 층에서만 조작법을 잠깐 보여 줌
 
 
 func room_cleared() -> void:
@@ -671,7 +689,7 @@ func room_cleared() -> void:
 	if player.hp < Player.MAX_HP:
 		player.hp += 1
 		Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "+1", Color("ff7a9a"), 0.8)
-	hud.banner("방을 정리했어요!", "상자를 열고 북쪽 문으로 내려가세요", Color("ffd84a"))
+	hud.banner("방 정리!", "", Color("ffd84a"), 1.0)
 
 
 func next_floor() -> void:
@@ -696,13 +714,15 @@ func player_died() -> void:
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "털썩...", Color("ff6b6b"), 1.1)
 	player.play_death()
 	await get_tree().create_timer(1.2, true, false, true).timeout
+	if state != "dead":
+		return   # 그사이 다시 시작했으면 쓰러짐 화면을 띄우지 않음
 	_reset_time()
 	hud.show_over(floor_n, stats, start_run, back_to_title)
 
 
 # ───────────────────────── 전투 이벤트
 
-func on_parry(pos: Vector3) -> void:
+func on_parry(pos: Vector3, charged: bool = false, heavy: bool = false) -> void:
 	stats["parry"] += 1
 	parried.emit()
 	# 강렬한 임팩트: 칼날 부딪히는 쨍 소리 + 섬광 + 불꽃 + 화면 번쩍임 + 시야 조임 + 멈칫 + 짧은 슬로우
@@ -713,7 +733,13 @@ func on_parry(pos: Vector3) -> void:
 	Fx3D.ring(pos, Color("ffd27a"), 3.2)
 	Fx3D.ring(pos, Color.WHITE, 2.0)
 	Fx3D.ring(player.global_position + Vector3(0, 0.1, 0), Color("ffe9a0"), 3.6, true)
-	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
+	if charged:
+		Sfx.play("bell", 1.6, -6.0)
+		Fx3D.ring(pos, Player.SPIN_COL, 4.2)
+		Fx3D.burst(pos, Player.SPIN_COL, 50, 10.0, 0.07, 0.6)
+		Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "강공격 패링!" if heavy else "차징 패링!", Player.SPIN_COL, 1.5)
+	else:
+		Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
 	# 연속 패링이면 멈칫·슬로우를 약하게. 보스 난타 중에는 슬로우 없이 짧은 멈칫만(박자가 무너지지 않게).
 	var now := Time.get_ticks_usec()
 	_parry_chain = _parry_chain + 1 if now - _last_parry_us < CHAIN_WINDOW_US else 0
@@ -728,8 +754,8 @@ func on_parry(pos: Vector3) -> void:
 		hitstop(0.08 if _parry_chain == 0 else 0.05)
 		slowmo(SLOW_CHAIN[mini(_parry_chain, SLOW_CHAIN.size() - 1)])
 	if has_relic("bell"):
-		# 종: 주변 광역 충격파(피해 + 밀쳐내기, 기절 없음)
-		var r := 4.2
+		# 고대의 종: 주변 광역 충격파(대미지 2 + 밀쳐내기, 기절 없음)
+		var r := Relics.BELL_R
 		Sfx.play("bell")
 		Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), Relics.color_of("bell"), r, true)
 		Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), Color.WHITE, r * 0.7, true)
@@ -739,19 +765,31 @@ func on_parry(pos: Vector3) -> void:
 				var d := e.global_position - player.global_position
 				d.y = 0.0
 				if d.length() < r + e.radius:
-					e.take_damage(1, d, false)
+					e.take_damage(Relics.BELL_DMG, d, false)
 					if not e.dead and e.armor_now() == "":
 						e.knock = d.normalized() * 6.0
-	if has_relic("hourglass"):
-		parry_count += 1
-		if parry_count >= 5:
-			parry_count = 0
-			Sfx.play("stun")
-			Fx3D.ring(player.global_position + Vector3(0, 0.2, 0), Relics.color_of("hourglass"), 9.0, true)
-			Fx3D.pop_text(player.chest() + Vector3(0, 1.4, 0), "시간 정지!", Relics.color_of("hourglass"), 1.1)
-			for e in enemies:
-				if is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < 9.0:
-					e.stun_for(5.0)
+	if charged and has_relic("pocket_watch") and watch_count < Relics.WATCH_NEED:
+		watch_count += 1
+		if watch_count >= Relics.WATCH_NEED:
+			Sfx.play("goal", 1.4, -4.0)
+			Fx3D.pop_text(player.chest() + Vector3(0, 1.4, 0), "회중시계 준비!  E", Relics.color_of("pocket_watch"), 1.0)
+
+
+## 회중시계 발동(E): 넓은 범위의 적들을 3초 동안 어질어질하게(아머 상태인 적은 버팀)
+func use_watch() -> void:
+	if not has_relic("pocket_watch") or watch_count < Relics.WATCH_NEED or player.hp <= 0:
+		return
+	watch_count = 0
+	var col := Relics.color_of("pocket_watch")
+	Sfx.play("stun")
+	Sfx.play("bell", 0.7, -4.0)
+	Fx3D.ring(player.global_position + Vector3(0, 0.2, 0), col, Relics.WATCH_R, true)
+	Fx3D.ring(player.global_position + Vector3(0, 0.25, 0), Color.WHITE, Relics.WATCH_R * 0.6, true)
+	hud.flash_parry(0.35)
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead and e.global_position.distance_to(player.global_position) < Relics.WATCH_R:
+			e.alert()
+			e.stun_for(Relics.WATCH_STUN)
 
 
 ## 내 공격이 적에게 맞은 순간: 0.1초 히트스톱 + 흔들림.
@@ -936,10 +974,8 @@ func hits_pillar(p: Vector3) -> bool:
 
 func _spawn_chest() -> void:
 	chest = Node3D.new()
-	# 플레이어 근처에서 출구 쪽으로 몇 걸음 앞의 트인 바닥
-	var toward := gate_pos - player.global_position
-	toward.y = 0.0
-	chest.position = open_spot(player.global_position + toward.limit_length(4.0), 2.0)
+	# 북쪽 문 바로 앞(문을 막지 않게 살짝 옆으로)
+	chest.position = chest_spot()
 	world.add_child(chest)
 	chest_opened = false
 	Toon.add(chest, Toon.box(Vector3(1.1, 0.6, 0.7)), Color("a8693f"), Vector3(0, 0.3, 0))
@@ -962,19 +998,35 @@ func _spawn_chest() -> void:
 	Fx3D.burst(chest.global_position + Vector3(0, 0.5, 0), Color("ffe9a0"), 30, 5.0, 0.08)
 
 
+## 상자 자리: 북쪽 문 바로 앞, 문 길을 막지 않게 옆으로 2m(벽·기둥이면 반대쪽 → 문 바로 앞)
+func chest_spot() -> Vector3:
+	for c in [Vector3(2.1, 0, 1.6), Vector3(-2.1, 0, 1.6), Vector3(0, 0, 2.4), Vector3(0, 0, 1.2)]:
+		var p: Vector3 = gate_pos + c
+		if inside_room(p) and inside_room(p + Vector3(0.6, 0, 0)) and inside_room(p - Vector3(0.6, 0, 0)) and not hits_pillar(p):
+			return p
+	return gate_pos + Vector3(0, 0, 1.4)
+
+
+## 홀수 층 상자 = 유물(남은 유물이 없으면 회복), 짝수 층 상자 = 회복 물약
+func chest_has_relic() -> bool:
+	return floor_n % 2 == 1
+
+
 func open_chest() -> void:
 	chest_opened = true
 	chest_lid.create_tween().tween_property(chest_lid, "rotation:x", -1.9, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var top := chest.global_position + Vector3(0, 1.0, 0)
 	var pool: Array[String] = []
-	for id in Relics.ORDER:
-		if not owned.has(id):
-			pool.append(id)
+	if chest_has_relic():
+		for id in Relics.ORDER:
+			if not owned.has(id):
+				pool.append(id)
 	if pool.is_empty():
 		player.hp = mini(player.hp + 2, Player.MAX_HP)
 		Sfx.play("heal")
 		Fx3D.burst(top, Color("ff7a9a"), 24, 4.0, 0.08)
-		hud.banner("회복 물약!", "체력을 2 회복했어요", Color("ff7a9a"))
+		Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "+2", Color("ff7a9a"), 1.0)
+		hud.banner("회복 물약", "", Color("ff7a9a"), 0.9)
 		return
 	var id: String = pool[randi() % pool.size()]
 	owned.append(id)
@@ -991,13 +1043,13 @@ func open_chest() -> void:
 	tw.tween_callback(gem.queue_free)
 	var slot := first_free_slot()
 	var sub := ""
-	if slot >= 0:
+	if slot >= 0 and can_equip(id, slot):
 		equip(id, slot)
-		sub = "%s · 검에 자동 장착했어요" % Relics.LIST[id]["desc"]
+		sub = Relics.LIST[id]["desc"]
 	else:
 		_relics_changed()
-		sub = "장착 칸이 꽉 찼어요. I 키로 인벤토리를 열어 바꿔 보세요"
-	hud.banner("유물 획득: %s" % Relics.name_of(id), sub, col, 2.6)
+		sub = "보관함에 넣었어요  (I 인벤토리)"
+	hud.banner("%s 유물 · %s" % [Relics.TYPE_NAME[Relics.type_of(id)], Relics.name_of(id)], sub, col, 2.2)
 
 
 # ───────────────────────── 방 만들기
@@ -1141,7 +1193,7 @@ func build_room() -> void:
 	_shuffle(wall_spots, rng)
 	var placed: Array[Vector3] = []
 	for ws in wall_spots:
-		if placed.size() >= 12:
+		if placed.size() >= 18:
 			break
 		var c: Vector2i = ws[0]
 		var d: Vector2i = ws[1]
@@ -1164,7 +1216,9 @@ func build_room() -> void:
 		if D.openness(c, 1) == 9 and D.center(c).distance_to(sc) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
 			open_cells.append(c)
 	_shuffle(open_cells, rng)
-	var n_pillar := 0 if is_boss_floor() else rng.randi_range(2, 5)   # 보스 투기장은 탁 트이게
+	# 넓이에 비례하되 예전(16x18칸에 2~5개)보다 조금 성기게. 보스 투기장은 탁 트이게.
+	var area_k := D.floor_cells().size() / 270.0
+	var n_pillar := 0 if is_boss_floor() else int(round(rng.randf_range(2.0, 5.0) * area_k * 0.75))
 	for c in open_cells:
 		if pillars.size() >= n_pillar:
 			break
@@ -1180,7 +1234,7 @@ func build_room() -> void:
 	# 통, 상자 장식(벽 쪽에 붙여서)
 	var deco := 0
 	for ws in wall_spots:
-		if deco >= rng.randi_range(7, 11):
+		if deco >= int(rng.randi_range(7, 11) * maxf(D.floor_cells().size() / 270.0, 1.0) * 0.75):
 			break
 		var c: Vector2i = ws[0]
 		var d: Vector2i = ws[1]
@@ -1325,7 +1379,7 @@ func _spawn_enemies() -> void:
 		_spawn_boss()
 		return
 	var n := mini(2 + floor_n, 9)
-	var n_arch := clampi(int(round(n * 0.35)), 1, 4)
+	var n_arch := clampi(int(round(n * 0.25)), 1, 3)   # 원거리 적(해골 궁수)은 예전(35%, 최대 4)보다 조금 적게
 	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
 	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 3)
 	var cands := dungeon.floor_cells()
@@ -1344,11 +1398,11 @@ func _spawn_enemies() -> void:
 		var pos := dungeon.center(cands[0])
 		for c in cands:
 			var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
-			if p.distance_to(player.global_position) < 9.0 or hits_pillar(p) or dungeon.openness(c) < 6:
+			if p.distance_to(player.global_position) < 13.0 or hits_pillar(p) or dungeon.openness(c) < 6:
 				continue
 			var ok := true
 			for o in used:
-				if o.distance_to(p) < 3.0:
+				if o.distance_to(p) < 4.0:
 					ok = false
 					break
 			if ok:
