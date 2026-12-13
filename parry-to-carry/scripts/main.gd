@@ -22,6 +22,7 @@ const BOSS_EVERY := 10
 const FIN_TIME := 4.0
 const FIN_PER_CLICK := 0.1
 const FIN_DECAY := 0.3
+const BARRAGE_CAM_RATE := 5.0   # 난타 중 카메라가 녹타 쪽으로 돌아가는 빠르기
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
@@ -212,6 +213,10 @@ func _process(delta: float) -> void:
 	var now_us := Time.get_ticks_usec()
 	_update_finisher(clampf((now_us - _real_us) / 1000000.0, 0.0, 0.1) if _real_us > 0 else 0.0)
 	_real_us = now_us
+	# 보스 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
+	if is_instance_valid(boss) and boss.in_barrage() and state == "play":
+		cam_yaw = lerp_angle(cam_yaw, boss.cam_yaw_target, 1.0 - exp(-BARRAGE_CAM_RATE * minf(rd, 0.05)))
+		cam_rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
 	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
 	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():
@@ -604,7 +609,7 @@ func on_parry(pos: Vector3) -> void:
 				d.y = 0.0
 				if d.length() < r + e.radius:
 					e.take_damage(1, d, false)
-					if not e.dead:
+					if not e.dead and e.armor_now() == "":
 						e.knock = d.normalized() * 6.0
 	if has_relic("hourglass"):
 		parry_count += 1

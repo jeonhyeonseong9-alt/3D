@@ -16,6 +16,8 @@ var radius := 0.5
 var stun := 0.0
 var active := false
 var knock := Vector3.ZERO
+var armor := ""   # 기본 아머(armor_now 참고)
+var _armor_pop_ms := 0
 var vis: Node3D
 var hpbar: MeshInstance3D
 var glow: OmniLight3D
@@ -101,6 +103,9 @@ func aim_point() -> Vector3:
 func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 	if dead:
 		return
+	if armor_now() == "hyper":
+		armor_pop()
+		return
 	hp -= dmg
 	hpbar.visible = true
 	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / max_hp, 0.0, 1.0))
@@ -109,10 +114,29 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 	Sfx.play("hit_enemy", randf_range(0.9, 1.1))
 	Fx3D.burst(aim_point(), Color("ffffff") if not big else Color("ffcf4a"), 14 if not big else 30, 5.0, 0.06)
 	Fx3D.pop_text(aim_point() + Vector3(0, 0.7, 0), str(dmg), Color("ffcf4a") if big else Color.WHITE, 0.9 if big else 0.6)
-	if big:
+	if armor_now() == "super":
+		knock = Vector3.ZERO
+		armor_pop()
+	elif big:
 		interrupt(0.6)
 	if hp <= 0:
 		die()
+
+
+## 아머 상태: "" = 없음, "super" = 슈퍼아머(피해는 받지만 밀림·경직·기절 같은 이상효과 없음),
+## "hyper" = 하이퍼아머(피해도 이상효과도 없음). 하위 클래스가 상태에 따라 정합니다.
+func armor_now() -> String:
+	return armor
+
+
+## 아머로 막혔을 때 머리 위에 작게 알림(너무 자주 뜨지 않게).
+func armor_pop() -> void:
+	var now := Time.get_ticks_msec()
+	if now - _armor_pop_ms < 450:
+		return
+	_armor_pop_ms = now
+	var hy := armor_now() == "hyper"
+	Fx3D.pop_text(aim_point() + Vector3(0, 1.2 + radius, 0), "하이퍼아머" if hy else "슈퍼아머", Color("d0b8ff") if hy else Color("ffd0a0"), 0.55)
 
 
 ## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리). 토큰도 돌려줍니다.
@@ -147,7 +171,7 @@ func flash_cue(pos: Vector3, kind: String) -> void:
 
 
 func stun_for(t: float) -> void:
-	if dead:
+	if dead or armor_now() != "":
 		return
 	interrupt(t)
 	stun_lbl.visible = true

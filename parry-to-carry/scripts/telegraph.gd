@@ -39,6 +39,7 @@ static func make(kind_: String, col: Color) -> Telegraph:
 
 func _ready() -> void:
 	top_level = true
+	visible = false   # 처음 위치가 정해질 때까지 숨김
 	_body = MeshInstance3D.new()
 	_body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_body)
@@ -74,6 +75,7 @@ func _ready() -> void:
 
 ## 레이저: from에서 dir 방향으로 maxd까지(벽에 막히면 거기까지). a = 밝기(0~1).
 func laser(from: Vector3, dir: Vector3, maxd: float, a: float) -> void:
+	visible = true
 	var d := dir.normalized()
 	var l := GameMain.I.ray_len(from, d, maxd)
 	_from = from
@@ -90,6 +92,7 @@ func laser(from: Vector3, dir: Vector3, maxd: float, a: float) -> void:
 
 ## 바닥 띠: from에서 dir 방향으로 길이 l, 폭 w. fill = 발사까지 진행도(0~1), a = 밝기.
 func lane(from: Vector3, dir: Vector3, l: float, w: float, fill: float, a: float) -> void:
+	visible = true
 	var d := Vector3(dir.x, 0, dir.z).normalized()
 	_from = Vector3(from.x, 0.05, from.z)
 	_dir = d
@@ -105,6 +108,7 @@ func lane(from: Vector3, dir: Vector3, l: float, w: float, fill: float, a: float
 
 ## 바닥 원: 반지름 r. fill = 떨어지기까지 진행도(0~1).
 func circle(center: Vector3, r: float, fill: float, a: float) -> void:
+	visible = true
 	var c := Vector3(center.x, 0.05, center.z)
 	_body.global_transform = Transform3D(Basis.from_scale(Vector3(r, 1, r)), c)
 	var fr := maxf(r * fill, 0.01)

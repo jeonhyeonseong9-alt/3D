@@ -4,13 +4,19 @@ extends Enemy
 ## 너덜너덜한 보라 망토와 후드, 후드 밖으로 삐져나온 큰 귀, 찌그러진 왕관, 어둠 속에서 빛나는 눈, 양손의 휜 단검.
 ## 키는 플레이어의 약 2.5배(크기: 대).
 ##
+## 컨셉: 이리저리 고속 이동하며 찌르고 빠지는 암살자. 평소에도 걷지 않고 짧게 휙휙 대시(잔상)하며 플레이어 둘레를 돕니다.
+## 아머: 등장·포효·난타·쓰러짐 = 하이퍼아머(피해·이상효과 없음), 고속 이동·돌진·뒤로 빠지기 = 슈퍼아머(피해만 받음).
+##
 ## 1페이즈(체력 100~60%) — 근거리 단검
 ##   찌르기(빨강 1타) · 3연 베기(빨강, 마지막 타가 늦게) · 돌진 찌르기(중거리에서 파고듦) · 회전 베기(노랑, 드물게)
 ## 원거리(플레이어가 RANGED_D 이상 멀어지면)
 ##   단검 부채꼴 투척(빨강 3발, 레이저로 궤도 표시, 패링하면 녹타에게 되돌아감) · 그림자 단검비(노랑 바닥 원) → 그림자 걸음으로 다시 붙음
-## 2페이즈(60% 이하, 분노) — 빨라지고, 연속 베기가 1타 늘고, 멈칫했다 치는 페이크, 플레이어 뒤쪽으로 그림자 걸음 기습
+## 거리 두기: 붙어 있다가 뒤로 크게 뛰어 빠진 뒤(잔상) 투척·단검비·돌진
+## 장거리 돌진(빨강): 멀리서 몸을 낮추고 바닥에 빨간 띠로 돌진 길을 보여 준 뒤 순식간에 파고듦(2페이즈는 2번 연속, 두 번째는 옆에서)
+## 2페이즈(60% 이하, 분노) — 더 자주 휙휙 움직이고, 연속 베기가 1타 늘고, 멈칫했다 치는 페이크, 플레이어 뒤쪽으로 그림자 걸음 기습
 ## 최후의 발악(체력 0) — 패링만 가능한 난타
-##   사방으로 고속 이동하며 BARRAGE_N번 안팎 공격. 방향은 매번 90° 이상 바뀌고, 간격·동작이 매번 섞임.
+##   사방으로 고속 이동하며 BARRAGE_N번 안팎 공격. 방향은 대부분 25~55°씩 완만하게 돌다가 가끔(2~3번) 120~165°로 크게 틀고,
+##   간격·동작이 매번 섞임. 카메라가 녹타 쪽으로 자동으로 돌아감. 패링당해도 어질어질에 걸리지 않음(하이퍼아머).
 ##   맞을 때마다 하트 1개. 마지막 일격까지 버티면 녹타가 쓰러지고, 좌클릭 연타로 최종 공격.
 ##   연타에 실패하면 녹타가 체력 15%로 다시 일어서고, 다음에 0이 되면 바로 연타 단계로 갑니다.
 
@@ -35,12 +41,24 @@ const DAGGER_SPEED := 15.0
 ## 난타
 const BARRAGE_N := 17                      # 마지막 일격 전까지의 공격 횟수(쌍타는 2번으로 셈)
 const BARRAGE_GAPS := [0.55, 0.7, 0.9, 1.2]  # 공격 사이 간격 후보(같은 간격 연속 금지, 1.2 = 멈칫 페이크)
-const MOTIONS := ["dash", "dive", "pass", "twin", "shadow"]
+const MOTIONS := ["dash", "dive", "pass", "twin", "arc"]   # arc = 둘레를 휙 돌며 파고듦
 const TWIN_GAP := 0.28                     # 회전 2연타의 두 번째 타격까지
 const MOVE_T := 0.2                        # 타격 직전 파고드는 시간
 const FINAL_GAP := 1.5
+const TURN_SMALL := [0.44, 0.96]           # 평소 방향 전환(라디안, 약 25~55°)
+const TURN_BIG := [2.1, 2.88]              # 가끔 크게 틀기(약 120~165°)
+## 고속 이동(암살자)
+const FLIT_SPEED := 15.0
+const FLIT_T := 0.22
+const RETREAT_DIST := 7.0
+const RETREAT_T := 0.42
+const CHARGE_WIND := 1.0
+const CHARGE_WIND2 := 0.7                  # 연속 돌진의 두 번째
+const CHARGE_LOCK := 0.3
+const CHARGE_RUSH := 0.3                   # 파고드는 시간(이 끝이 타격 순간)
+const CHARGE_W := 2.2                      # 돌진 띠 폭
 
-var state := "intro"   # intro, chase, wind, recover, throw, rain, step, roar, barrage, groggy, dying
+var state := "intro"   # intro, chase, wind, recover, throw, rain, step, retreat, charge, roar, barrage, groggy, dying
 var t := 0.0
 var phase2 := false
 var final_ready := false
@@ -82,6 +100,25 @@ var _from := Vector3.ZERO
 var _to := Vector3.ZERO
 var _after := Vector3.ZERO
 var _pass_tw: Tween
+var cam_yaw_target := 0.0   # 난타 중 카메라가 돌아갈 방향
+var _arc_c := Vector3.ZERO
+var _arc_a0 := 0.0
+var _arc_a1 := 0.0
+# 고속 이동
+var lean := 0.0
+var _dash_t := 0.0
+var _dash_dir := Vector3.ZERO
+var _flit_cd := 0.6
+var _side := 1.0
+var _retreat_next := ""
+var _charges_left := 0
+var _charge_w := CHARGE_WIND
+var _charge_dir := Vector3.FORWARD
+var _charge_from := Vector3.ZERO
+var _charge_stop := 0.0
+var _charge_hit := false
+var _charge_parried := false
+var _blink_t := 0.0
 
 
 func _ready() -> void:
@@ -181,7 +218,7 @@ func _hand(sx: float) -> Node3D:
 
 func setup_floor(floor_n: int) -> void:
 	var tier := maxi(floor_n / GameMain.BOSS_EVERY, 1)
-	max_hp = 50 + (tier - 1) * 20
+	max_hp = 100 + (tier - 1) * 40
 	hp = max_hp
 	speed = 3.3 + (tier - 1) * 0.3
 
@@ -196,7 +233,7 @@ func in_barrage() -> bool:
 
 ## 지금 막 공격하려는 중인지(플레이어가 패링할 때 이쪽을 봄)
 func is_threat() -> bool:
-	return state == "wind" or state == "barrage" or state == "throw"
+	return state in ["wind", "barrage", "throw", "charge"]
 
 
 ## 다음 빨간 타격까지 남은 시간(봇·디버그용). 없으면 INF.
@@ -205,7 +242,20 @@ func time_to_hit() -> float:
 		return cur["w"] - t
 	if state == "barrage" and bi < plan.size():
 		return plan[bi]["hit"] - bt
+	if state == "charge" and _blink_t <= 0.0 and not _charge_hit:
+		return _charge_w + CHARGE_RUSH - t
 	return INF
+
+
+## 하이퍼아머: 피해도 이상효과도 없음 / 슈퍼아머: 피해는 받지만 밀림·경직·기절 없음
+func armor_now() -> String:
+	if state in ["intro", "roar", "barrage", "groggy", "dying"]:
+		return "hyper"
+	if state in ["retreat", "charge", "step"] or _dash_t > 0.0:
+		return "super"
+	if state == "wind" and cur.get("move", "") == "dash" and t > cur.get("w", 0.0) - 0.3:
+		return "super"
+	return ""
 
 
 func wants_token() -> bool:
@@ -215,11 +265,17 @@ func wants_token() -> bool:
 # ───────────────────────── 피해 / 경직
 
 func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
-	if dead or state in ["intro", "roar", "barrage", "groggy", "dying"]:
+	if dead:
+		return
+	if armor_now() == "hyper":
+		armor_pop()
 		return
 	hp -= dmg
 	_flash = 1.0
-	knock = dir.normalized() * (1.2 if big else 0.5)
+	if armor_now() == "super":
+		armor_pop()
+	else:
+		knock = dir.normalized() * (1.2 if big else 0.5)
 	Sfx.play("hit_enemy", randf_range(0.75, 0.9))
 	Fx3D.burst(aim_point(), Color("ffffff") if not big else Color("ffcf4a"), 16 if not big else 34, 6.0, 0.08)
 	Fx3D.pop_text(aim_point() + Vector3(0, 1.6, 0), str(dmg), Color("ffcf4a") if big else Color.WHITE, 1.1 if big else 0.75)
@@ -234,7 +290,7 @@ func take_damage(dmg: int, dir: Vector3, big: bool) -> void:
 
 
 func stun_for(t_: float) -> void:
-	if dead or state in ["intro", "roar", "barrage", "groggy", "dying"]:
+	if dead or armor_now() != "":
 		return
 	interrupt(minf(t_, 1.5))   # 모래시계 정지는 보스에게 짧게만
 	stun_lbl.visible = true
@@ -243,6 +299,7 @@ func stun_for(t_: float) -> void:
 func interrupt(t_: float) -> void:
 	super.interrupt(t_)
 	_clear_marks()
+	_reset_motion()
 	seq.clear()
 	state = "chase"
 	action_cd = maxf(action_cd, 0.6)
@@ -262,6 +319,22 @@ func _clear_marks() -> void:
 	lasers.clear()
 
 
+## 고속 이동 도중 끊겼을 때 몸 상태를 되돌림
+func _reset_motion() -> void:
+	_dash_t = 0.0
+	_blink_t = 0.0
+	lean = 0.0
+	body.position.y = 0.0
+	vis.visible = true
+
+
+func _ghost(delta: float, every: float = 0.04) -> void:
+	_ghost_t -= delta
+	if _ghost_t <= 0.0:
+		_ghost_t = every
+		Fx3D.afterimage(global_position, SCALE * 0.95, Color(0.55, 0.3, 1.0), 0.32)
+
+
 # ───────────────────────── 매 프레임
 
 func _process(delta: float) -> void:
@@ -270,6 +343,7 @@ func _process(delta: float) -> void:
 	hand_r.rotation = hand_r.rotation.lerp(pose_r, k)
 	hand_l.rotation = hand_l.rotation.lerp(pose_l, k)
 	body.rotation.y = lerp_angle(body.rotation.y, twist, k)
+	body.rotation.x = lerpf(body.rotation.x, lean, 1.0 - exp(-12.0 * delta))
 
 
 func _physics_process(delta: float) -> void:
@@ -277,6 +351,10 @@ func _physics_process(delta: float) -> void:
 		return
 	var G := GameMain.I
 	if state == "barrage":
+		# 하이퍼아머: 난타 중에는 어떤 경우에도 어질어질·경직이 남지 않음
+		stun = 0.0
+		stun_lbl.visible = false
+		vis.rotation.z = 0.0
 		_barrage(delta)
 		return
 	if state == "groggy" or state == "dying":
@@ -314,15 +392,7 @@ func _physics_process(delta: float) -> void:
 				state = _next_state
 				action_cd = 0.4
 		"chase":
-			_face(p.global_position, delta, 8.0)
-			action_cd -= delta
-			var v := Vector3.ZERO
-			if d > 2.7:
-				v = G.dungeon.steer(global_position, p.global_position) * speed
-			_walk(v, delta)
-			_move(v)
-			if action_cd <= 0.0:
-				_choose(d)
+			_chase(delta, to, d)
 		"wind":
 			_wind(delta, to, d)
 		"recover":
@@ -339,6 +409,10 @@ func _physics_process(delta: float) -> void:
 			_throw(delta)
 		"rain":
 			_rain(delta)
+		"retreat":
+			_retreat(delta)
+		"charge":
+			_charge(delta)
 		"step":
 			t += delta
 			_move(Vector3.ZERO)
@@ -356,27 +430,100 @@ func _walk(v: Vector3, delta: float) -> void:
 		body.position.y = lerpf(body.position.y, 0.0, 1.0 - exp(-10.0 * delta))
 
 
+# ───────────────────────── 암살자 이동: 걷지 않고 짧게 휙휙 대시(잔상)하며 둘레를 돎
+
+func _chase(delta: float, to: Vector3, d: float) -> void:
+	var G := GameMain.I
+	var p := G.player
+	_face(p.global_position, delta, 10.0)
+	action_cd -= delta
+	var v := Vector3.ZERO
+	if _dash_t > 0.0:
+		_dash_t -= delta
+		v = _dash_dir * FLIT_SPEED
+		_ghost(delta, 0.035)
+		if is_on_wall() or _dash_t <= 0.0:
+			_dash_t = 0.0
+			lean = 0.0
+			pose_rate = 10.0
+	else:
+		_flit_cd -= delta
+		var u := to / maxf(d, 0.01)
+		# 대시 사이에는 몸을 낮춘 채 천천히 옆걸음, 멀면 다가감
+		v = u.cross(Vector3.UP) * _side * 1.1
+		if d > 5.0:
+			v += G.dungeon.steer(global_position, p.global_position) * speed * 0.7
+		_walk(v, delta)
+		if _flit_cd <= 0.0 and d > 1.8:
+			_pick_flit(u, d)
+	_move(v)
+	if action_cd <= 0.0 and _dash_t <= 0.0:
+		_choose(d)
+
+
+func _pick_flit(u: Vector3, d: float) -> void:
+	var G := GameMain.I
+	var pp := G.player.global_position
+	if randf() < 0.35:
+		_side = -_side
+	# 옆으로 돌되, 멀면 파고들고 가까우면 살짝 빠짐
+	var radial := 0.0
+	if d > 5.0:
+		radial = 1.1
+	elif d > 3.4:
+		radial = 0.45
+	elif d < 2.6:
+		radial = -0.6
+	var base := (u.cross(Vector3.UP) * _side + u * radial).normalized()
+	var dist := FLIT_SPEED * FLIT_T
+	var dir := base
+	for i in 7:
+		var c := base.rotated(Vector3.UP, ceilf(i / 2.0) * 0.55 * (1.0 if i % 2 == 0 else -1.0))
+		var e := global_position + c * dist
+		if G.inside_room(e) and G.inside_room(global_position + c * dist * 0.5) and e.distance_to(pp) > 2.0:
+			dir = c
+			break
+	_dash_dir = dir
+	_dash_t = FLIT_T
+	_ghost_t = 0.0
+	_flit_cd = randf_range(0.25, 0.55) if phase2 else randf_range(0.4, 0.8)
+	lean = 0.35
+	pose_rate = 14.0
+	pose_r = Vector3(-0.9, 0, -0.7)   # 단검을 뒤로 젖히고 달림
+	pose_l = Vector3(-0.9, 0, 0.7)
+	Sfx.play("swoosh", randf_range(0.6, 0.75), -6.0)
+	Fx3D.burst(global_position + Vector3(0, 0.3, 0), Color("6a3aa0"), 10, 3.0, 0.1, 0.35, 0.0)
+
+
 # ───────────────────────── 행동 고르기
 
 func _choose(d: float) -> void:
 	var r := randf()
 	if d > RANGED_D:
-		if r < 0.55:
+		if r < 0.35:
+			_start_charge()
+		elif r < 0.72:
 			_start_throw()
 		else:
 			_start_rain()
 		return
 	if d > 3.9:
-		if r < 0.55 or d > 5.6:
+		if r < 0.4:
 			_combo([{"w": 0.8, "move": "dash"}])
+		elif r < 0.62:
+			_start_retreat()
+		elif r < 0.8 and d > 4.6:
+			_start_charge()
 		else:
-			action_cd = 0.3
+			action_cd = 0.3   # 조금 더 휙휙 돌다가
 		return
-	if r < 0.1:
+	if r < 0.08:
 		_combo([{"w": 1.5, "move": "spin", "kind": "yellow"}])
-	elif phase2 and r < 0.3:
+	elif r < 0.22:
+		_start_retreat()
+	elif phase2 and r < 0.36:
 		_start_step(true)
-	elif r < 0.42:
+	elif r < 0.48:
 		_combo([{"w": 0.75, "move": "stab"}])
 	elif phase2:
 		_combo([{"w": 0.58, "move": "slash_r"}, {"w": 0.46, "move": "slash_l"}, {"w": 0.46, "move": "slash_r"}, {"w": 0.9, "move": "stab"}])
@@ -664,12 +811,220 @@ func _drop_dagger(at: Vector3) -> void:
 	tw.tween_callback(n.queue_free)
 
 
-## 원거리 공격 뒤에는 그림자 걸음으로 다시 붙습니다.
+## 원거리 공격 뒤에는 그림자 걸음으로 다시 붙거나, 멀면 가끔 그대로 돌진해 옵니다.
 func _after_ranged() -> void:
+	var pp := GameMain.I.player.global_position
+	if global_position.distance_to(pp) > 5.5 and randf() < 0.35:
+		_start_charge()
+		return
 	state = "step"
 	t = 0.0
 	_step_behind = phase2 and randf() < 0.5
 	_vanish()
+
+
+# ───────────────────────── 거리 두기: 뒤로 크게 뛰어 빠진 뒤 원거리 공격
+
+func _start_retreat() -> void:
+	var G := GameMain.I
+	var pp := G.player.global_position
+	var away := global_position - pp
+	away.y = 0.0
+	if away.length() < 0.1:
+		away = -_fwd()
+	away = away.normalized()
+	# 벽이 있으면 조금씩 틀어서 빈 쪽으로
+	var dir := away
+	for i in 9:
+		var c := away.rotated(Vector3.UP, ceilf(i / 2.0) * 0.4 * (1.0 if i % 2 == 0 else -1.0))
+		if G.inside_room(global_position + c * RETREAT_DIST) and G.inside_room(global_position + c * RETREAT_DIST * 0.5):
+			dir = c
+			break
+	_dash_dir = dir
+	state = "retreat"
+	t = 0.0
+	_ghost_t = 0.0
+	var r := randf()
+	_retreat_next = "throw" if r < 0.45 else ("rain" if r < 0.7 else "charge")
+	pose_rate = 12.0
+	pose_r = Vector3(2.0, 0, -1.0)   # 양팔을 벌리고 뒤로 공중제비
+	pose_l = Vector3(2.0, 0, 1.0)
+	lean = -0.45
+	Sfx.play("swoosh", 0.55, -2.0)
+	Sfx.play("vanish", 1.5, -6.0)
+	Fx3D.burst(global_position + Vector3(0, 0.4, 0), Color("6a3aa0"), 18, 4.0, 0.1, 0.4, 0.0)
+
+
+func _retreat(delta: float) -> void:
+	var p := GameMain.I.player
+	t += delta
+	_face(p.global_position, delta, 12.0)
+	var v := Vector3.ZERO
+	if t < RETREAT_T:
+		var k := t / RETREAT_T
+		v = _dash_dir * (RETREAT_DIST / RETREAT_T) * (1.5 - k)   # 처음에 빠르고 끝에 느리게
+		body.position.y = sin(k * PI) * 1.1
+		_ghost(delta, 0.035)
+		if is_on_wall():
+			t = RETREAT_T
+	else:
+		body.position.y = 0.0
+		lean = 0.0
+		if t >= RETREAT_T + 0.16:   # 착지 후 아주 잠깐
+			match _retreat_next:
+				"throw":
+					_start_throw()
+				"rain":
+					_start_rain()
+				_:
+					_start_charge()
+	_move(v)
+
+
+# ───────────────────────── 장거리 돌진(빨강): 바닥 빨간 띠로 길을 보여 주고 순식간에 파고듦
+
+func _start_charge(count: int = -1) -> void:
+	if count < 0:
+		count = 2 if phase2 else 1
+	_charges_left = count
+	_clear_marks()
+	state = "charge"
+	t = 0.0
+	_flared = false
+	_charge_hit = false
+	_charge_parried = false
+	_blink_t = 0.0
+	_charge_w = CHARGE_WIND if count >= (2 if phase2 else 1) else CHARGE_WIND2
+	var lane := Telegraph.make("lane", RED)
+	GameMain.I.world.add_child(lane)
+	marks.append(lane)
+	pose_rate = 9.0
+	pose_r = Vector3(1.5, 0, 0.0)    # 단검을 앞으로 겨눔
+	pose_l = Vector3(-0.8, 0, 0.6)
+	twist = 0.3
+	lean = 0.5                       # 몸을 낮게
+	Sfx.play("warn", 0.7, -5.0)
+
+
+func _charge(delta: float) -> void:
+	var G := GameMain.I
+	var p := G.player
+	t += delta
+	# 연속 돌진: 잠깐 사라졌다가 옆쪽 먼 곳에 나타남
+	if _blink_t > 0.0:
+		_blink_t -= delta
+		_move(Vector3.ZERO)
+		if _blink_t <= 0.0:
+			_charge_reappear()
+		return
+	var w := _charge_w
+	var H := w + CHARGE_RUSH
+	var lane: Telegraph = marks[0] if not marks.is_empty() else null
+	if t < w:
+		var locked := t >= w - CHARGE_LOCK
+		var to := p.global_position - global_position
+		to.y = 0.0
+		if not locked and to.length() > 0.1:
+			_charge_dir = to.normalized()
+			var dl := to.length()
+			_charge_stop = maxf(dl - 1.5, 0.5)
+		rotation.y = lerp_angle(rotation.y, atan2(-_charge_dir.x, -_charge_dir.z), 1.0 - exp(-14.0 * delta))
+		var k := t / w
+		body.scale = Vector3.ONE * SCALE * Vector3(1.0 + 0.06 * k, 1.0 - 0.08 * k, 1.0 + 0.06 * k)
+		if lane:
+			var ll := G.ray_len(global_position + Vector3(0, 0.5, 0), _charge_dir, _charge_stop + 4.0)
+			var a := (1.0 if fmod(t, 0.08) < 0.04 else 0.5) if locked else 0.35 + 0.5 * k
+			lane.lane(global_position, _charge_dir, ll, CHARGE_W, k, a)
+		_move(Vector3.ZERO)
+		_charge_from = global_position
+		_charge_stop = minf(_charge_stop, G.ray_len(global_position + Vector3(0, 0.5, 0), _charge_dir, _charge_stop + 4.0) - 0.8)
+	elif t < H:
+		# 파고들기(처음 빠르고, 타격 순간 앞에서 멈춤)
+		body.scale = Vector3.ONE * SCALE
+		pose_rate = 20.0
+		var k := (t - w) / CHARGE_RUSH
+		var e := 1.0 - (1.0 - k) * (1.0 - k)
+		global_position = _charge_from + _charge_dir * maxf(_charge_stop, 0.0) * e
+		_ghost(delta, 0.025)
+		if lane:
+			lane.vanish(0.15)
+			marks.clear()
+	elif not _charge_hit:
+		_charge_strike()
+	elif t < H + 0.22 and not _charge_parried:
+		# 빗나가면 관성으로 조금 더 미끄러짐
+		var v := _charge_dir * 9.0 * (1.0 - (t - H) / 0.22)
+		_move(v)
+	else:
+		_move(Vector3.ZERO)
+		if _charges_left > 1:
+			_charges_left -= 1   # 한 번만(바로 사라지는 동안은 위에서 return)
+			_blink_t = 0.2
+			_vanish()
+		elif t >= H + 0.5:
+			lean = 0.0
+			twist = 0.0
+			pose_rate = 6.0
+			pose_r = Vector3.ZERO
+			pose_l = Vector3.ZERO
+			state = "recover"
+			t = 0.0
+			cur = {"rec": 0.5 if phase2 else 0.7}
+			action_cd = randf_range(0.4, 0.9)
+	if not _flared and t >= H - FLARE_LEAD:
+		_flared = true
+		flash_cue(hand_r.global_position + Vector3(0, 1.0, 0), "red")
+	set_glow("red" if not _charge_hit else "", clampf(t / H, 0.0, 1.0))
+
+
+func _charge_strike() -> void:
+	var G := GameMain.I
+	var p := G.player
+	_charge_hit = true
+	set_glow("", 0.0)
+	lean = 0.2
+	pose_r = Vector3(-1.6, 0, 0)
+	pose_rate = 40.0
+	Fx3D.slash_arc(global_position + Vector3(0, 1.3, 0), rotation.y, Color(1.0, 0.4, 0.5), 3.6, true, 1.0)
+	Sfx.play("slash_big", randf_range(0.7, 0.8), -1.0)
+	# 띠 안에 있으면 맞음(띠 밖으로 피했으면 스쳐 지나감)
+	var rel := p.global_position - _charge_from
+	rel.y = 0.0
+	var along := rel.dot(_charge_dir)
+	var lat := (rel - _charge_dir * along).length()
+	var in_lane := lat < CHARGE_W * 0.5 + 0.45 and along > -0.5 and along < _charge_stop + 2.6
+	var d := global_position.distance_to(p.global_position)
+	if (in_lane or d < PARRY_REACH) and d < PARRY_REACH + 1.0 and p.try_parry(aim_point()):
+		_charge_parried = true
+		knock = -_charge_dir * 7.0   # 크게 튕겨남(슈퍼아머라 어질어질은 없음)
+		global_position -= _charge_dir * 0.6
+	elif in_lane and d < REACH + 0.6:
+		p.hurt(global_position, 1)
+
+
+## 연속 돌진 두 번째: 플레이어 옆쪽(약 70~110°) 먼 곳에 나타나 다시 겨눔
+func _charge_reappear() -> void:
+	var G := GameMain.I
+	var pp := G.player.global_position
+	pp.y = 0.0
+	var u := (global_position - pp)
+	u.y = 0.0
+	u = u.normalized() if u.length() > 0.1 else Vector3.FORWARD
+	var side := 1.0 if randf() < 0.5 else -1.0
+	var spot := pp + u * 6.5
+	for i in 8:
+		var a := (randf_range(1.2, 1.9) + i * 0.35) * side * (1.0 if i % 2 == 0 else -1.0)
+		var c := pp + u.rotated(Vector3.UP, a) * 6.5
+		if G.inside_room(c) and G.inside_room(pp + (c - pp) * 0.5):
+			spot = c
+			break
+	global_position = spot
+	vis.visible = true
+	var to := pp - global_position
+	rotation.y = atan2(-to.x, -to.z)
+	Fx3D.burst(global_position + Vector3(0, 1.0, 0), Color("6a3aa0"), 30, 5.0, 0.12, 0.5, 2.0)
+	Sfx.play("vanish", 1.3)
+	_start_charge(_charges_left)
 
 
 # ───────────────────────── 그림자 걸음(사라졌다가 플레이어 곁에 나타남)
@@ -718,6 +1073,8 @@ func _step_appear() -> void:
 
 func _start_roar(to_phase2: bool) -> void:
 	_clear_marks()
+	_reset_motion()
+	body.scale = Vector3.ONE * SCALE
 	seq.clear()
 	set_glow("", 0.0)
 	vis.visible = true
@@ -756,6 +1113,9 @@ func _roar_fx(k: float) -> void:
 func _start_barrage() -> void:
 	var G := GameMain.I
 	_clear_marks()
+	_reset_motion()
+	body.scale = Vector3.ONE * SCALE
+	knock = Vector3.ZERO
 	seq.clear()
 	stun = 0.0
 	stun_lbl.visible = false
@@ -766,6 +1126,7 @@ func _start_barrage() -> void:
 	bi = 0
 	_appeared = -1
 	barrage_parried = 0
+	cam_yaw_target = G.cam_yaw
 	barrage_hits_taken = 0
 	_build_plan()
 	barrage_total = plan.size()
@@ -779,14 +1140,22 @@ func _start_barrage() -> void:
 ## 난타 계획: 간격·동작·방향을 매번 섞습니다.
 ## - 간격: BARRAGE_GAPS에서 고르되 직전과 같은 간격 금지, 뒤로 갈수록 조금씩 빨라짐(최소 0.5초)
 ## - 동작: 직전과 같은 동작 금지, 회전 2연타는 두 번째 타격이 0.28초 뒤에 한 번 더
-## - 방향: 직전 방향에서 90°~270° 돌아간 쪽(같은 쪽에서 연달아 오지 않음)
+## - 방향: 대부분 직전 방향에서 25~55°씩 완만하게(같은 쪽으로 돌다가 가끔 반대로),
+##   아주 가끔(2~3번, 최소 4타 간격) 120~165°로 크게 틀어 뒤쪽에서 기습
 func _build_plan() -> void:
 	plan.clear()
 	var tt := 1.9
 	var last_gap := -1.0
 	var last_motion := ""
-	var ang := randf() * TAU
+	var ang := atan2(-cos(GameMain.I.cam_yaw), -sin(GameMain.I.cam_yaw))   # 첫 타는 화면 앞쪽에서
+	var turn := 1.0 if randf() < 0.5 else -1.0
+	# 크게 트는 순서(공격 순번 기준)
+	var big := [randi_range(3, 5)]
+	big.append(big[0] + randi_range(4, 6))
+	if randf() < 0.5:
+		big.append(big[1] + randi_range(4, 5))
 	var count := 0
+	var n_att := 0
 	while count < BARRAGE_N:
 		var motion: String = MOTIONS[randi() % MOTIONS.size()]
 		while motion == last_motion or (motion == "twin" and count >= BARRAGE_N - 1):
@@ -798,16 +1167,25 @@ func _build_plan() -> void:
 			last_gap = g
 			var tempo := lerpf(1.0, 0.85, float(count) / BARRAGE_N)
 			tt += maxf(g * tempo, 0.5)
-		plan.append({"hit": tt, "motion": motion, "ang": ang, "lead": last_gap if count > 0 else 1.9})
+			ang += _turn(n_att in big, turn)
+			if randf() < 0.25:
+				turn = -turn
+		plan.append({"hit": tt, "motion": motion, "ang": ang, "lead": last_gap if count > 0 else 1.9, "big": n_att in big})
 		count += 1
+		n_att += 1
 		if motion == "twin":
 			tt += TWIN_GAP
-			plan.append({"hit": tt, "motion": "twin2", "ang": ang, "lead": TWIN_GAP})
+			plan.append({"hit": tt, "motion": "twin2", "ang": ang, "lead": TWIN_GAP, "big": false})
 			count += 1
 		last_motion = motion
-		ang += randf_range(PI * 0.5, PI * 1.5)
 	tt += FINAL_GAP
-	plan.append({"hit": tt, "motion": "final", "ang": ang, "lead": FINAL_GAP})
+	ang += _turn(false, turn)
+	plan.append({"hit": tt, "motion": "final", "ang": ang, "lead": FINAL_GAP, "big": false})
+
+
+func _turn(is_big: bool, dir: float) -> float:
+	var r: Array = TURN_BIG if is_big else TURN_SMALL
+	return dir * randf_range(r[0], r[1])
 
 
 func _barrage(delta: float) -> void:
@@ -830,8 +1208,8 @@ func _barrage(delta: float) -> void:
 		_appeared = bi
 	# 2) 기다렸다가 타격 직전에 파고들기
 	var mt := MOVE_T * (1.6 if mv == "final" else 1.0)
-	if mv == "shadow":
-		mt = 0.32
+	if mv == "arc":
+		mt = 0.34
 	var to := p.global_position - global_position
 	to.y = 0.0
 	if to.length() > 0.05:
@@ -839,10 +1217,14 @@ func _barrage(delta: float) -> void:
 	if mv != "twin2" and _appeared == bi:
 		if bt >= H - mt:
 			var k := clampf((bt - (H - mt)) / mt, 0.0, 1.0)
-			var e := k * k if mv != "shadow" else 1.0 - (1.0 - k) * (1.0 - k)
-			global_position = _from.lerp(_to, e)
+			if mv == "arc":
+				# 플레이어 둘레를 휙 돌며 파고듦
+				var a := lerpf(_arc_a0, _arc_a1, k)
+				global_position = _arc_c + Vector3(cos(a), 0, sin(a)) * lerpf(3.6, 1.9, k * k)
+			else:
+				global_position = _from.lerp(_to, k * k)
 			_ghost_t -= delta
-			if _ghost_t <= 0.0 and mv != "shadow":
+			if _ghost_t <= 0.0:
 				_ghost_t = 0.035
 				Fx3D.afterimage(global_position, SCALE * 0.95, Color(0.6, 0.3, 1.0), 0.3)
 		else:
@@ -874,8 +1256,8 @@ func _barrage_appear(s: Dictionary) -> void:
 			far = 2.6
 		"twin":
 			far = 2.3
-		"shadow":
-			far = 1.9
+		"arc":
+			far = 3.6
 		"final":
 			far = 3.2
 			near = 1.8
@@ -895,12 +1277,17 @@ func _barrage_appear(s: Dictionary) -> void:
 	_from = pp + u2 * far
 	_to = pp + u2 * near
 	_after = pp - u2 * 3.4
+	# 카메라는 공격이 들어오는 쪽(녹타)을 보도록 천천히 돌아감
+	cam_yaw_target = atan2(-u2.x, -u2.z)
 	match mv:
 		"dive", "final":
 			_from.y = 5.5 if mv == "dive" else 7.0
-		"shadow":
-			_from.y = -3.2
-			Fx3D.burst(_to + Vector3(0, 0.1, 0), Color("2a1240"), 40, 3.0, 0.16, 0.6, 0.0)
+		"arc":
+			# 최종 방향에서 약 63° 비켜난 곳에서 시작해 둘레를 돌며 들어옴
+			_arc_c = pp
+			_arc_a1 = ang
+			_arc_a0 = ang - 1.1 * (1.0 if randf() < 0.5 else -1.0)
+			_from = pp + Vector3(cos(_arc_a0), 0, sin(_arc_a0)) * far
 	global_position = _from
 	_flared = false
 	_ghost_t = 0.0
@@ -920,8 +1307,9 @@ func _barrage_appear(s: Dictionary) -> void:
 		"twin":
 			pose_r = Vector3(0, 0, -1.6)
 			pose_l = Vector3(0, 0, 1.6)
-		"shadow":
+		"arc":
 			pose_l = Vector3(1.8, 0, 0.5)
+			pose_r = Vector3(-0.9, 0, -0.7)
 			twist = -0.45
 
 
@@ -934,7 +1322,7 @@ func _barrage_hit(s: Dictionary) -> void:
 	set_glow("", 0.0)
 	pose_rate = 40.0
 	pose_r = Vector3(-1.5, 0, 0.6)
-	pose_l = Vector3(-1.5, 0, -0.6) if mv in ["dive", "twin", "twin2", "final", "shadow"] else pose_l
+	pose_l = Vector3(-1.5, 0, -0.6) if mv in ["dive", "twin", "twin2", "final", "arc"] else pose_l
 	twist = -twist
 	Fx3D.slash_arc(global_position + Vector3(0, 1.3, 0), rotation.y, Color(1.0, 0.4, 0.5), 3.4, true, 1.0 if bi % 2 == 0 else -1.0)
 	Sfx.play("slash_big", randf_range(0.8, 0.95), -2.0)
@@ -952,6 +1340,13 @@ func _barrage_hit(s: Dictionary) -> void:
 		_pass_tw.tween_property(self, "global_position", _after, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif mv == "final":
 		_barrage_end(parried)
+	elif parried:
+		# 패링당하면 살짝 튕겨날 뿐(하이퍼아머: 어질어질 없이 곧바로 다음 공격)
+		var back := global_position - p.global_position
+		back.y = 0.0
+		if back.length() > 0.05:
+			_pass_tw = create_tween()
+			_pass_tw.tween_property(self, "global_position", global_position + back.normalized() * 0.8, 0.08).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 
 func _barrage_end(_parried: bool) -> void:
@@ -966,6 +1361,7 @@ func _barrage_end(_parried: bool) -> void:
 func _start_groggy() -> void:
 	var G := GameMain.I
 	_clear_marks()
+	_reset_motion()
 	seq.clear()
 	state = "groggy"
 	vis.visible = true

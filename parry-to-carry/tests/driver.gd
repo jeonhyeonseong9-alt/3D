@@ -31,6 +31,8 @@ var _mash_count := 0
 var _barrage_pressed := -1
 ## 난타에서 일부러 패링하지 않을 타격 번호(맞으면 하트 1개씩 깎이는지 확인)
 var skip_barrage: Array[int] = []
+var charge_mode := "parry"   # 보스 돌진: parry / dodge / stand
+var _charge_armed := false
 
 
 func _ready() -> void:
@@ -502,6 +504,16 @@ func _bot_boss(p: Player, b: Boss) -> void:
 					if rel.length() < Boss.RAIN_R + 0.4:
 						p.press_dodge(rel.normalized() if rel.length() > 0.1 else Vector3.RIGHT)
 						break
+		"charge":
+			var th := b.time_to_hit()
+			if th > lead + 0.1 and th < INF:
+				_charge_armed = true
+			elif th < lead and _charge_armed:
+				_charge_armed = false
+				if charge_mode == "parry":
+					p.press_parry()
+				elif charge_mode == "dodge":
+					p.press_dodge(b._charge_dir.cross(Vector3.UP))
 		"barrage":
 			if b.time_to_hit() < lead and _barrage_pressed != b.bi and not skip_barrage.has(b.bi):
 				_barrage_pressed = b.bi
@@ -705,6 +717,7 @@ func _test_boss() -> void:
 	# 정면 모습
 	b.action_cd = 9.0
 	b.speed = 0.0
+	b._flit_cd = 99.0
 	var bf := Vector3(-sin(b.rotation.y), 0, -cos(b.rotation.y))
 	p.global_position = b.global_position + bf * 6.0 + Vector3(0, 0.05, 0)
 	G.cam_yaw = atan2(bf.x, bf.z)
@@ -714,6 +727,7 @@ func _test_boss() -> void:
 	G.cam_pitch = -0.62
 	b.speed = 3.3
 	b.action_cd = 0.5
+	b._flit_cd = 0.5
 	bot = true
 	# 원거리 패턴 확인: 단검 투척(레이저) → 그림자 단검비
 	b._start_throw()
@@ -727,12 +741,71 @@ func _test_boss() -> void:
 	await shot("23_boss_rain")
 	await until(func(): return b.state != "rain", 3.0)
 	print("BOSS ranged done: rain_spots=", b.rain_spots.size(), " hp_lost_in_rain=", hp_r - p.hp)
+	# 거리 두기: 붙어 있다가 뒤로 크게 빠진 뒤 원거리 공격
+	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
+	bot = false
+	var cf := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
+	b.global_position = p.global_position + cf * 2.6
+	b.global_position.y = 0.0
+	var d_r0 := b.global_position.distance_to(p.global_position)
+	b._start_retreat()
+	var r_next := b._retreat_next
+	await wait(0.2)
+	await shot("23b_boss_retreat")
+	await until(func(): return b.state != "retreat", 2.0)
+	print("BOSS_RETREAT d_before=%.1f d_after=%.1f next=%s state_after=%s armor_during=super" % [d_r0, b.global_position.distance_to(p.global_position), r_next, b.state])
+	bot = true
+	# 장거리 돌진: 패링 / 옆으로 구르기 / 가만히 서 있기
+	for mode in ["parry", "dodge", "stand"]:
+		await until(func(): return (b.state == "chase" or b.state == "recover") and b.stun <= 0.0, 10.0)
+		charge_mode = mode
+		var mid := Vector3.ZERO
+		var cells: Array = G.dungeon.floor_cells()
+		for c in cells:
+			mid += G.dungeon.center(c)
+		mid /= cells.size()
+		mid.y = 0.0
+		p.global_position = mid + Vector3(0, 0.05, 4.5)
+		G.cam_yaw = 0.0
+		b.global_position = mid + Vector3(0, 0, -4.5)
+		var hp_c := p.hp
+		var par_c: int = G.stats["parry"]
+		b._start_charge(1)
+		if mode == "parry":
+			await wait(0.75)
+			await shot("23c_boss_charge_lane")
+			# 슈퍼아머: 피해는 들어가지만 어질어질·경직은 없음
+			var hb := b.hp
+			b.stun_for(5.0)
+			b.take_damage(2, Vector3.FORWARD, true)
+			print("ARMOR super: armor=", b.armor_now(), " state=", b.state, " hp ", hb, "->", b.hp, " stun=", b.stun, " dizzy_label=", b.stun_lbl.visible)
+		await until(func(): return b.time_to_hit() < 0.05, 3.0)
+		if mode == "parry":
+			await wait(0.03)
+			await shot("23d_boss_charge_hit")
+		await until(func(): return b.state != "charge", 4.0)
+		print("BOSS_CHARGE mode=%s parried=%d hp_lost=%d stop=%.1f" % [mode, G.stats["parry"] - par_c, hp_c - p.hp, b._charge_stop])
+	charge_mode = "parry"
+	p.hp = 99
 	# 근접 싸움(봇이 패링·회피·반격). 너무 오래 걸리면 체력을 줄여 난타로 넘김
 	var seen := {}
 	var t_end := Time.get_ticks_msec() + 70000
 	var parry0: int = G.stats["parry"]
 	var hp0 := p.hp
+	var flits := 0
+	var was_dash := false
 	while Time.get_ticks_msec() < t_end and b.state != "barrage":
+		if b._dash_t > 0.0 and not was_dash:
+			flits += 1
+		was_dash = b._dash_t > 0.0
+		if b.state in ["retreat", "charge"] and not seen.has(b.state):
+			seen[b.state] = true
+		if b.state == "charge" and is_equal_approx(b._charge_w, Boss.CHARGE_WIND2):
+			seen["charge_2nd"] = true
+		# 2페이즈 연속 돌진 확인(한 번 강제로)
+		if b.phase2 and b.state == "chase" and not seen.has("p2_charge_forced") and b.global_position.distance_to(p.global_position) > 3.0:
+			seen["p2_charge_forced"] = true
+			b._start_charge()
 		if b.state == "wind":
 			var key := "wind_" + str(b.cur["move"])
 			if not seen.has(key) and b.t > b.cur["w"] * 0.6:
@@ -744,7 +817,7 @@ func _test_boss() -> void:
 		if Time.get_ticks_msec() > t_end - 40000 and b.hp > 6:
 			b.hp = 6
 		await get_tree().process_frame
-	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp)
+	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " max_hp=", b.max_hp)
 	# 난타
 	await until(func(): return b.state == "barrage", 20.0)
 	# 회전 2연타(0.28초 간격) 두 번을 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)
@@ -771,9 +844,35 @@ func _test_boss() -> void:
 	var hp_b := p.hp
 	var min_slow := 1.0
 	var shots := 0
+	var max_stun := 0.0
+	var dizzy_frames := 0
+	var armor_checked := false
+	var cam_off := []
+	var on_screen := 0
+	var cam_bi := -1
 	while b.state == "barrage" and G.state == "play":
 		if b.bi < b.plan.size() - 1:
 			min_slow = minf(min_slow, G.slow_factor())
+		max_stun = maxf(max_stun, b.stun)
+		if b.stun_lbl.visible:
+			dizzy_frames += 1
+		# 하이퍼아머: 피해도 이상효과도 안 들어가야 함
+		if not armor_checked and b.bi >= 3:
+			armor_checked = true
+			var hb := b.hp
+			b.take_damage(5, Vector3.FORWARD, true)
+			b.stun_for(5.0)
+			await get_tree().process_frame
+			print("ARMOR hyper: armor=", b.armor_now(), " state=", b.state, " hp ", hb, "->", b.hp, " stun=", b.stun, " dizzy_label=", b.stun_lbl.visible)
+		# 카메라 자동 회전: 타격 순간 녹타가 화면 안에 있는지
+		if b.time_to_hit() < 0.03 and cam_bi != b.bi and b.bi < b.plan.size():
+			cam_bi = b.bi
+			var cfw := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
+			var tb := b.global_position - p.global_position
+			tb.y = 0.0
+			cam_off.append(int(rad_to_deg(cfw.angle_to(tb.normalized()))))
+			if G.cam.is_position_in_frustum(b.aim_point()):
+				on_screen += 1
 		if shots < 3 and b.bi == [3, 7, 11][shots] and b.time_to_hit() < 0.25:
 			shot("26_barrage_%d" % shots)
 			shots += 1
@@ -790,6 +889,18 @@ func _test_boss() -> void:
 	print("BARRAGE gaps=", gaps)
 	print("BARRAGE motions=", motions, " same_motion_in_a_row=", same_motion_row, " same_gap_in_a_row=", same_gap_row)
 	print("BARRAGE dir_change_deg=", angs, " min_slow_factor_before_final=%.2f" % min_slow)
+	var small := 0
+	var bigs := 0
+	for a in angs:
+		if a == 0:
+			continue
+		if a <= 60:
+			small += 1
+		elif a >= 110:
+			bigs += 1
+	print("BARRAGE turns: small(<=60)=", small, " big(>=110)=", bigs, " other=", angs.size() - small - bigs - angs.count(0), " shadow_motion=", motions.has("shadow"), " arc_motion=", motions.has("arc"))
+	print("BARRAGE camera: off_deg_at_hit=", cam_off, " boss_on_screen=", on_screen, "/", cam_off.size())
+	print("BARRAGE dizzy: max_stun=%.2f dizzy_label_frames=%d" % [max_stun, dizzy_frames])
 	# 최종 공격: 일부러 느리게 눌러 실패 → 녹타가 다시 일어섬
 	await until(func(): return G.finisher_on, 3.0)
 	await wait(0.4)

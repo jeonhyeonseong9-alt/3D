@@ -694,7 +694,7 @@ func _update_boss(G: GameMain) -> void:
 	var st := boss_fill.get_theme_stylebox("panel") as StyleBoxFlat
 	if b.in_barrage():
 		st.bg_color = Color("ff5a7a").lerp(Color("ffd84a"), 0.5 + 0.5 * sin(_t * 12.0))
-		boss_sub.text = "최후의 발악!  패링만 가능  ·  %d / %d" % [b.barrage_parried, b.barrage_total]
+		boss_sub.text = "최후의 발악!  하이퍼아머 · 패링만 가능  ·  %d / %d" % [b.barrage_parried, b.barrage_total]
 	elif b.state == "groggy":
 		st.bg_color = Player.EMP_COL
 		boss_sub.text = "쓰러졌다!  좌클릭 연타!"
