@@ -47,6 +47,14 @@ var fin_fill: Panel
 var fin_time: Panel
 var fin_lbl: Label
 var _t := 0.0
+## 출발 준비(타이틀)
+const MAX_START_FLOOR := 30
+var title_floor := 1
+var title_relics: Array[String] = []
+var _t_floor_lbl: Label
+var _t_relic_head: Label
+var _t_desc: Label
+var _t_relic_btns := {}
 
 
 static func sb(bg: Color, r: int = 16, bw: int = 0, bc: Color = INK, drop: int = 0, pad: int = 0) -> StyleBoxFlat:
@@ -516,6 +524,7 @@ func _overlay(dim_a: float) -> Control:
 	return o
 
 
+## 타이틀 화면 + 출발 준비: 시작 층과 시작할 때 검에 끼울 유물을 고른 뒤 모험 시작.
 func show_title(cb: Callable) -> void:
 	hud_root.visible = false
 	title_layer = _overlay(0.45)
@@ -524,43 +533,168 @@ func show_title(cb: Callable) -> void:
 	title_layer.add_child(cc)
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 14)
+	v.add_theme_constant_override("separation", 12)
 	cc.add_child(v)
-	var logo := lbl("PARRY TO CARRY", F_DISP, 108, GOLD, 34)
+	var logo := lbl("PARRY TO CARRY", F_DISP, 96, GOLD, 32)
 	logo.add_theme_color_override("font_shadow_color", INK)
 	logo.add_theme_constant_override("shadow_offset_y", 10)
-	logo.add_theme_constant_override("shadow_outline_size", 34)
+	logo.add_theme_constant_override("shadow_outline_size", 32)
 	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(logo)
-	var sub := lbl("던전 깊이 내려가며, 패링으로 살아남아라!", F_BOLD, 30, Color.WHITE, 12)
+	var sub := lbl("던전 깊이 내려가며, 패링으로 살아남아라!", F_BOLD, 26, Color.WHITE, 10)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(sub)
+	# ── 출발 준비 패널
+	var pc := CenterContainer.new()
+	v.add_child(pc)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.88), 20, 3, Color("8a7fa8"), 0, 18))
+	pc.add_child(panel)
+	var pv := VBoxContainer.new()
+	pv.add_theme_constant_override("separation", 10)
+	panel.add_child(pv)
+	# 시작 층
+	var fr := HBoxContainer.new()
+	fr.alignment = BoxContainer.ALIGNMENT_CENTER
+	fr.add_theme_constant_override("separation", 12)
+	pv.add_child(fr)
+	fr.add_child(lbl("시작 층", F_DISP, 26, Color("e6d2ff"), 8))
+	var minus := _small_button("◀", Color("6a5f82"), 56)
+	minus.pressed.connect(func(): _title_set_floor(title_floor - 1))
+	fr.add_child(minus)
+	_t_floor_lbl = lbl("", F_DISP, 34, Color.WHITE, 10)
+	_t_floor_lbl.custom_minimum_size = Vector2(250, 0)
+	_t_floor_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fr.add_child(_t_floor_lbl)
+	var plus := _small_button("▶", Color("6a5f82"), 56)
+	plus.pressed.connect(func(): _title_set_floor(title_floor + 1))
+	fr.add_child(plus)
+	# 빠른 선택
+	var qr := HBoxContainer.new()
+	qr.alignment = BoxContainer.ALIGNMENT_CENTER
+	qr.add_theme_constant_override("separation", 8)
+	pv.add_child(qr)
+	for q: int in [1, 3, 5, 9, 10, 11, 20]:
+		var boss := q % GameMain.BOSS_EVERY == 0
+		var qb := _small_button("%d층%s" % [q, " 보스" if boss else ""], Color("b04d6a") if boss else Color("4a4060"), 96 if boss else 72)
+		qb.pressed.connect(func(): _title_set_floor(q))
+		qr.add_child(qb)
+	# 시작 유물
+	_t_relic_head = lbl("", F_BOLD, 21, Color("e6d2ff"), 6)
+	_t_relic_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	pv.add_child(_t_relic_head)
+	var rr := HBoxContainer.new()
+	rr.alignment = BoxContainer.ALIGNMENT_CENTER
+	rr.add_theme_constant_override("separation", 14)
+	pv.add_child(rr)
+	_t_relic_btns.clear()
+	for id in Relics.ORDER:
+		var rb := Button.new()
+		rb.focus_mode = Control.FOCUS_NONE
+		rb.custom_minimum_size = Vector2(170, 118)
+		rb.icon = Relics.icon(id)
+		rb.expand_icon = true
+		rb.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		rb.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		rb.text = Relics.name_of(id)
+		rb.add_theme_font_override("font", F_BOLD)
+		rb.add_theme_font_size_override("font_size", 20)
+		rb.add_theme_constant_override("icon_max_width", 64)
+		for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+			rb.add_theme_color_override(k, Color.WHITE)
+		rb.pressed.connect(func(): _title_toggle_relic(id))
+		rb.mouse_entered.connect(func(): _t_desc.text = Relics.name_of(id) + " · " + Relics.LIST[id]["desc"])
+		rr.add_child(rb)
+		_t_relic_btns[id] = rb
+	_t_desc = lbl("", F_BOLD, 17, Color("c8bedd"))
+	_t_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_t_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_t_desc.custom_minimum_size = Vector2(640, 46)
+	pv.add_child(_t_desc)
+	# 버튼
 	var bc := CenterContainer.new()
 	v.add_child(bc)
-	var b := big_button("모험 시작", Color("ff7a3c"))
-	b.pressed.connect(cb)
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 16)
 	bc.add_child(btns)
+	var b := big_button("모험 시작", Color("ff7a3c"))
+	b.pressed.connect(cb)
 	btns.add_child(b)
 	var sb_btn := big_button("소리 설정", Color("6a5f82"), 200)
 	sb_btn.pressed.connect(open_settings)
 	btns.add_child(sb_btn)
-	var how := PanelContainer.new()
-	how.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.8), 16, 3, Color("6a5f82"), 0, 14))
-	var hc := CenterContainer.new()
-	hc.add_child(how)
-	v.add_child(hc)
-	var hv := VBoxContainer.new()
-	hv.add_theme_constant_override("separation", 4)
-	how.add_child(hv)
-	for row in [["좌클릭 평타 · 우클릭 패링 · Space 회피(연속 2번) · I 인벤토리", Color.WHITE],
-			["패링에 성공하면 다음 평타가 강화됩니다", Player.EMP_COL],
-			["빨간 빛 공격은 패링, 노란 빛 공격은 회피!", Color("ffb3c7")]]:
-		var l := lbl(row[0], F_BOLD, 19, row[1])
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		hv.add_child(l)
+	var how := lbl("좌클릭 평타 · 우클릭 패링 · Space 회피 · I 인벤토리  —  빨간 빛은 패링, 노란 빛은 회피!", F_BOLD, 18, Color("ffb3c7"), 6)
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(how)
 	ignore_all(cc)
+	_title_set_floor(title_floor)
+
+
+func _small_button(text: String, color: Color, w: int) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(w, 44)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_override("font", F_BOLD)
+	b.add_theme_font_size_override("font_size", 20)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, Color.WHITE)
+	b.add_theme_stylebox_override("normal", sb(color, 12, 3, INK, 4))
+	b.add_theme_stylebox_override("hover", sb(color.lightened(0.18), 12, 3, INK, 4))
+	b.add_theme_stylebox_override("pressed", sb(color.darkened(0.08), 12, 3, INK, 1))
+	return b
+
+
+## 시작 층에서 열려 있는 장착 칸 수(1층 1칸 → 3층 2칸 → 5층 3칸)
+static func slots_for(floor_n: int) -> int:
+	var n := 0
+	for f in GameMain.SLOT_FLOORS:
+		if floor_n >= f:
+			n += 1
+	return n
+
+
+func _title_set_floor(n: int) -> void:
+	title_floor = clampi(n, 1, MAX_START_FLOOR)
+	var boss := title_floor % GameMain.BOSS_EVERY == 0
+	_t_floor_lbl.text = "지하 %d층%s" % [title_floor, " · 보스" if boss else ""]
+	_t_floor_lbl.add_theme_color_override("font_color", Color("ff8aa8") if boss else Color.WHITE)
+	# 칸이 줄면 넘치는 유물은 뒤에서부터 뺌
+	var k := slots_for(title_floor)
+	while title_relics.size() > k:
+		title_relics.pop_back()
+	_title_refresh()
+	Sfx.play("click", 1.2, -8.0)
+
+
+func _title_toggle_relic(id: String) -> void:
+	var k := slots_for(title_floor)
+	if title_relics.has(id):
+		title_relics.erase(id)
+	elif title_relics.size() < k:
+		title_relics.append(id)
+	else:
+		# 칸이 꽉 찼으면 가장 먼저 고른 것과 바꿈
+		title_relics.pop_front()
+		title_relics.append(id)
+	_t_desc.text = Relics.name_of(id) + " · " + Relics.LIST[id]["desc"]
+	_title_refresh()
+	Sfx.play("click", 1.0, -6.0)
+
+
+func _title_refresh() -> void:
+	var k := slots_for(title_floor)
+	_t_relic_head.text = "시작 유물 — 검에 끼우고 출발  (%d / %d칸, 지하 %d층 기준)" % [title_relics.size(), k, title_floor]
+	for id in _t_relic_btns:
+		var rb: Button = _t_relic_btns[id]
+		var on := title_relics.has(id)
+		var c := Relics.color_of(id)
+		var base := c.darkened(0.45) if on else Color("2a2238")
+		rb.add_theme_stylebox_override("normal", sb(base, 16, 5 if on else 3, c if on else Color("5a5070"), 0, 10))
+		rb.add_theme_stylebox_override("hover", sb(base.lightened(0.12), 16, 5 if on else 3, c, 0, 10))
+		rb.add_theme_stylebox_override("pressed", sb(base.lightened(0.05), 16, 5, c, 0, 10))
+		rb.modulate = Color.WHITE if on else Color(1, 1, 1, 0.75)
+		rb.text = Relics.name_of(id) + ("  ✔" if on else "")
 
 
 func hide_title() -> void:
@@ -570,7 +704,7 @@ func hide_title() -> void:
 	hud_root.visible = true
 
 
-func show_over(floor_n: int, stats: Dictionary, cb: Callable) -> void:
+func show_over(floor_n: int, stats: Dictionary, cb: Callable, cb_title: Callable = Callable()) -> void:
 	hud_root.visible = false
 	over_layer = _overlay(0.6)
 	var cc := CenterContainer.new()
@@ -586,14 +720,21 @@ func show_over(floor_n: int, stats: Dictionary, cb: Callable) -> void:
 	var s := lbl("도달: 지하 %d층   ·   처치 %d   ·   패링 %d   ·   강화 평타 %d" % [floor_n, stats["kills"], stats["parry"], stats["big_hits"]], F_BOLD, 24, Color.WHITE, 9)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var n := lbl("유물은 모두 사라지고 지하 1층부터 다시 시작합니다", F_BOLD, 19, Color("c9bfe6"), 7)
+	var n := lbl("다시 도전하면 출발 준비에서 고른 층·유물로 처음부터 시작합니다 (지하 %d층)" % title_floor, F_BOLD, 19, Color("c9bfe6"), 7)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	var bc := CenterContainer.new()
 	v.add_child(bc)
+	var ob := HBoxContainer.new()
+	ob.add_theme_constant_override("separation", 16)
+	bc.add_child(ob)
 	var b := big_button("다시 도전", Color("ff7a3c"))
 	b.pressed.connect(cb)
-	bc.add_child(b)
+	ob.add_child(b)
+	if cb_title.is_valid():
+		var tb := big_button("처음 화면", Color("6a5f82"), 220)
+		tb.pressed.connect(cb_title)
+		ob.add_child(tb)
 	ignore_all(cc)
 
 

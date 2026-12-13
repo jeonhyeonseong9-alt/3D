@@ -27,6 +27,7 @@ var blade_l: Node3D
 var wave_chance := 0.35      # 멀리서 공격 차례를 받으면 그 자리에서 검기
 var backdash_chance := 0.2   # 붙어 있으면 뒤로 빠진 뒤 검기
 var _heavy_last := false     # 강공격은 두 번 연속으로 안 씀
+var _far_cd := 3.0          # 바깥 원에서 서성일 때 검기 시도 간격
 var lane: Telegraph
 var wave_dir := Vector3.FORWARD
 var wave_len := 10.0
@@ -89,6 +90,20 @@ func grant_token() -> void:
 		_heavy_last = true
 		_start_wave()   # 멀리 있으면 그 자리에서 검기
 
+
+## 바깥 원에서 차례를 기다리는 동안: 가끔 원거리 토큰을 받아 그 자리에서 X자 검기
+func _wait_extra(delta: float, d: float) -> void:
+	if engaged:
+		return
+	_far_cd -= delta
+	if _far_cd > 0.0:
+		return
+	_far_cd = randf_range(3.0, 6.0)
+	var G := GameMain.I
+	var p := G.player.global_position
+	if randf() < wave_chance and d >= WAVE_MIN_D and G.dungeon.has_los(global_position, p) and G.try_ranged_token(self):
+		_far_cd = randf_range(6.0, 9.0)
+		_start_wave()
 
 ## 강공격(뒤로 빠지기 · X자 검기) 중에는 슈퍼아머
 func armor_now() -> String:

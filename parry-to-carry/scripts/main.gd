@@ -28,7 +28,12 @@ const AIR_PITCH := -0.22         # 공중의 녹타를 볼 때 카메라 기울�
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
 const INNER_R := 1.6
-const OUTER_R := 2.8
+const OUTER_R := 3.2
+const MELEE_TOKENS := 1      # 근접 공격은 한 번에 한 마리만(나머지 토큰은 궁수·검기 같은 원거리용)
+const MELEE_REST := 0.6       # 근접 공격이 끝난 뒤 다음 근접 공격까지 최소 간격
+const ENGAGE_MAX := 3         # 플레이어 가까이(공격하는 적 포함) 붙는 근접 적 최대 수
+const LOITER_R := 6.5         # 나머지 근접 적이 서성이는 바깥 원
+const BENCH_T := 2.5          # 공격을 마친 적이 바깥으로 빠져 쉬는 시간(차례 돌리기)
 const OUTER_R2 := 4.0
 
 var state := "title"   # title, play, cleared, transition, dead
@@ -78,6 +83,7 @@ var _t := 0.0
 var _intro := 0.0
 var token_holders: Array[Enemy] = []
 var _token_gap := 0.0
+var _melee_gap := 0.0
 var _slot_timer := 0.0
 var ring_rot := 0.0
 var _ring_base := 0.0
@@ -269,6 +275,7 @@ func _update_tokens(delta: float) -> void:
 		if not is_instance_valid(e) or e.dead:
 			token_holders.erase(e)
 	_token_gap -= delta
+	_melee_gap -= delta
 	if token_holders.size() >= ATTACK_TOKENS or _token_gap > 0.0:
 		return
 	var best: Enemy = null
@@ -276,6 +283,8 @@ func _update_tokens(delta: float) -> void:
 	for e in enemies:
 		if not is_instance_valid(e) or e.dead or e.has_token or not e.wants_token():
 			continue
+		if e is Goblin and (not e.engaged or _melee_gap > 0.0 or _melee_holders() >= MELEE_TOKENS):
+			continue   # 근접 적은 가까이 붙은 적만, 한 번에 한 마리씩
 		var s := _token_score(e)
 		if s < best_s:
 			best_s = s
@@ -314,6 +323,27 @@ func _token_score(e: Enemy) -> float:
 func release_token(e: Enemy) -> void:
 	token_holders.erase(e)
 	e.has_token = false
+	if e is Goblin:
+		_melee_gap = MELEE_REST
+
+
+func _melee_holders() -> int:
+	var n := 0
+	for h in token_holders:
+		if is_instance_valid(h) and h is Goblin:
+			n += 1
+	return n
+
+
+## 원거리 공격(쌍칼 고블린 검기 등)용 토큰: 남아 있으면 바로 받음. 근접 제한과는 따로.
+func try_ranged_token(e: Enemy) -> bool:
+	if token_holders.size() >= ATTACK_TOKENS or _token_gap > 0.0 or token_holders.has(e):
+		return false
+	token_holders.append(e)
+	e.has_token = true
+	e.wait_t = 0.0
+	_token_gap = 0.55
+	return true
 
 
 ## 토큰이 없는 근접 적마다 포위 자리를 나눠 줍니다(사방에 골고루).
@@ -328,6 +358,83 @@ func _assign_slots() -> void:
 	if waiters.is_empty():
 		return
 	var pp := player.global_position
+	# 떼로 몰려오지 않게: 가까이 붙는 근접 적은 공격 중인 적 포함 ENGAGE_MAX마리까지.
+	# 원래 붙어 있던 적을 우선하고(자리 덜 바뀜), 그다음 가까운 순. 공격을 마치고 쉬는 적은 뒤로 미뤄 차례를 돌림.
+	var cap := maxi(ENGAGE_MAX - _melee_holders(), 0)
+	waiters.sort_custom(func(a, b): return _engage_score(a, pp) < _engage_score(b, pp))
+	var near: Array[Enemy] = []
+	var far: Array[Enemy] = []
+	for i in waiters.size():
+		var e := waiters[i]
+		e.engaged = i < cap
+		if e.engaged:
+			near.append(e)
+		else:
+			far.append(e)
+	_place_ring(near, pp)
+	_place_loiter(far, pp)
+
+
+func _engage_score(e: Enemy, pp: Vector3) -> float:
+	var s := e.global_position.distance_to(pp)
+	if e.engaged:
+		s -= 2.5
+	if e.bench_t > 0.0:
+		s += 50.0
+	if not dungeon.has_los(e.global_position, pp):
+		s += 6.0
+	return s
+
+
+## 나머지 근접 적: 바깥 원(LOITER_R)에 고르게 흩어져 천천히 서성이며 차례를 기다림
+func _place_loiter(list: Array[Enemy], pp: Vector3) -> void:
+	if list.is_empty():
+		return
+	list.sort_custom(func(a, b): return _ang_of(a, pp) < _ang_of(b, pp))
+	var base := _ang_of(list[0], pp)
+	var n := list.size()
+	var taken: Array[Vector3] = []
+	for i in n:
+		var a0 := base + TAU * i / n
+		var best_a := a0
+		var best_r := LOITER_R
+		var found := false
+		# 좁은 방이면 반지름을 줄이기 전에 먼저 다른 방향(복도 끝 등)의 먼 자리를 찾음. 서로 1.8m 이상 떨어지게.
+		for tr: float in [LOITER_R, LOITER_R * 1.3, LOITER_R * 0.8]:
+			for j in 13:
+				var a := a0 + ceilf(j / 2.0) * 0.45 * (1.0 if j % 2 == 0 else -1.0)
+				var pos := pp + Vector3(sin(a), 0, cos(a)) * tr
+				if not inside_room(pos) or hits_pillar(pos):
+					continue
+				var clash := false
+				for q in taken:
+					if q.distance_to(pos) < 1.8:
+						clash = true
+						break
+				if clash:
+					continue
+				best_a = a
+				best_r = tr
+				found = true
+				break
+			if found:
+				break
+		if not found:
+			best_r = LOITER_R * 0.6
+		taken.append(pp + Vector3(sin(best_a), 0, cos(best_a)) * best_r)
+		list[i].slot_ang = best_a - ring_rot
+		list[i].slot_r = best_r
+
+
+func _ang_of(e: Enemy, pp: Vector3) -> float:
+	var d := e.global_position - pp
+	return atan2(d.x, d.z)
+
+
+## 가까이 붙은 근접 적: 플레이어 둘레 OUTER_R 원에 고르게
+func _place_ring(waiters: Array[Enemy], pp: Vector3) -> void:
+	if waiters.is_empty():
+		return
 	var n := waiters.size()
 	var angs: Array[float] = []
 	var radii: Array[float] = []
@@ -492,15 +599,28 @@ func show_title() -> void:
 	hud.show_title(start_run)
 
 
+## 쓰러진 화면에서 출발 준비(타이틀)로 돌아감
+func back_to_title() -> void:
+	if state != "dead":
+		return
+	Sfx.play("click")
+	hud.hide_over()
+	show_title()
+
+
 func start_run() -> void:
 	if state != "title" and state != "dead":
 		return
 	Sfx.play("click")
 	hud.hide_title()
 	hud.hide_over()
-	floor_n = 1
+	# 출발 준비 화면에서 고른 시작 층·시작 유물(쓰러진 뒤 다시 도전해도 같은 설정)
+	floor_n = hud.title_floor
 	owned.clear()
 	equipped = ["", "", ""]
+	for i in hud.title_relics.size():
+		owned.append(hud.title_relics[i])
+		equipped[i] = hud.title_relics[i]
 	parry_count = 0
 	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
 	player.reset_state(true)
@@ -577,7 +697,7 @@ func player_died() -> void:
 	player.play_death()
 	await get_tree().create_timer(1.2, true, false, true).timeout
 	_reset_time()
-	hud.show_over(floor_n, stats, start_run)
+	hud.show_over(floor_n, stats, start_run, back_to_title)
 
 
 # ───────────────────────── 전투 이벤트

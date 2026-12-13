@@ -147,6 +147,7 @@ func _physics_process(delta: float) -> void:
 			atk_cd -= delta
 			wait_t += delta
 			sway += delta
+			bench_t -= delta
 			var target: Vector3
 			if slot_r > 0.0:
 				target = G.slot_world(self)
@@ -154,18 +155,21 @@ func _physics_process(delta: float) -> void:
 				target = p.global_position - to.normalized() * GameMain.OUTER_R
 			var out := target - p.global_position
 			out.y = 0.0
-			if out.length() > 0.01:
-				var feint := sin(sway * 1.7 + hop) * 0.45   # 들어왔다 빠지기
+			if out.length() > 0.01 and engaged:
+				var feint := sin(sway * 1.7 + hop) * 0.45   # 들어왔다 빠지기(가까이 붙은 적만)
 				target = p.global_position + out.normalized() * maxf(out.length() + feint, GameMain.INNER_R + 0.7)
 			var off := target - global_position
 			off.y = 0.0
 			var v := Vector3.ZERO
 			if off.length() > 0.15:
 				var sp := speed if off.length() > 1.5 else 2.3
+				if not engaged:
+					sp = minf(sp, speed * 0.55)   # 바깥 원의 적은 천천히 서성임(떼로 달려오지 않게)
 				v = G.dungeon.steer(global_position, target) * minf(sp, off.length() * 5.0)   # 벽에 막히면 돌아감
-			# 토큰 없이 너무 붙으면 살짝 물러남
-			if d < GameMain.INNER_R + 0.5:
+			# 토큰 없이 너무 붙으면 살짝 물러남(바깥 원 차례인 적은 더 멀리)
+			if d < GameMain.INNER_R + 0.5 or (not engaged and d < GameMain.OUTER_R + 0.6):
 				v += -to.normalized() * 2.0
+			_wait_extra(delta, d)
 			_walk_anim(v, delta)
 			_move(v)
 		"approach":
@@ -211,9 +215,15 @@ func _physics_process(delta: float) -> void:
 				body.rotation.y = lerp_angle(body.rotation.y, 0.0, 1.0 - exp(-8.0 * delta))
 			_move(Vector3.ZERO)
 			if t > 0.75:
-				# 물러나서 다시 기다림
+				# 물러나서 다시 기다림(다른 적이 있으면 바깥으로 빠져 잠깐 쉬며 차례를 넘김)
 				state = "wait"
+				bench_t = GameMain.BENCH_T
 				atk_cd = randf_range(1.4, 2.6)
+
+
+## 기다리는 동안 추가 행동(쌍칼 고블린: 바깥 원에서 검기)
+func _wait_extra(_delta: float, _d: float) -> void:
+	pass
 
 
 ## 공격 준비 중 이동(기본: 제자리). 쌍칼 고블린은 두 번째 베기 때 따라붙음.

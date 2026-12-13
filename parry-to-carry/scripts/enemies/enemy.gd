@@ -17,6 +17,8 @@ var stun := 0.0
 var active := false
 var knock := Vector3.ZERO
 var armor := ""   # 기본 아머(armor_now 참고)
+var engaged := false   # 근접 적: 플레이어 가까이 붙어 공격 차례를 기다리는 중(아니면 바깥 원에서 서성임)
+var bench_t := 0.0     # 공격을 마치고 바깥에서 쉬는 시간
 var _armor_pop_ms := 0
 var vis: Node3D
 var hpbar: MeshInstance3D

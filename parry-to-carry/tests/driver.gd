@@ -14,6 +14,8 @@ var _flags := {}
 var _max_atk := 0
 var _max_tok := 0
 var _max_atk_all := 0
+var _max_melee := 0
+var _max_near := 0
 var _min_ts := 1.0
 var _map_floor := 0
 ## 켜면 봇은 이동·공격 없이 패링·회피만 합니다(쌍칼 고블린 연속 베기 확인용).
@@ -169,7 +171,16 @@ func _run() -> void:
 					back += 1
 				else:
 					side += 1
-		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " goblins front/side/back=", front, "/", side, "/", back, " max_attackers=", _max_atk, " max_tokens=", _max_tok)
+		var loiter := 0
+		var near_now := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and e is Goblin:
+				var dd2 := e.global_position.distance_to(G.player.global_position)
+				if dd2 > 5.0:
+					loiter += 1
+				elif dd2 < 4.2:
+					near_now += 1
+		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " goblins front/side/back=", front, "/", side, "/", back, " max_attackers=", _max_atk, " max_tokens=", _max_tok, " melee_max=", _max_melee, " engaged_max=", _max_near, " (limit ", GameMain.ENGAGE_MAX, ") near_now=", near_now, " loiter_far=", loiter)
 		G.cam_pitch = -0.62
 		G.spring.spring_length = 6.8
 		G.player.invuln = 0.0
@@ -185,7 +196,7 @@ func _run() -> void:
 	print("RESTART state=", G.state, " floor=", G.floor_n, " vis_rot_x=%.3f" % rx, " upright=", absf(rx) < 0.01)
 	await shot("12_restart")
 	await _quick_suite()
-	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ") min_time_scale=%.2f" % _min_ts)
+	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ") melee_max=", _max_melee, " engaged_max=", _max_near, " min_time_scale=%.2f" % _min_ts)
 	print("TEST DONE")
 	get_tree().quit()
 
@@ -228,6 +239,19 @@ func _measure() -> void:
 		var a := e as Archer
 		if a and a.state == "aim":
 			atk += 1
+	var melee := 0
+	var near := 0
+	for e2 in G.enemies:
+		if not is_instance_valid(e2) or not (e2 is Goblin):
+			continue
+		var g2 := e2 as Goblin
+		if not g2.dead:
+			if g2.state == "wind" or g2.state == "approach":
+				melee += 1
+			if g2.engaged or (g2.has_token and (g2.state == "wind" or g2.state == "approach")):
+				near += 1
+	_max_melee = maxi(_max_melee, melee)
+	_max_near = maxi(_max_near, near)
 	_max_atk = maxi(_max_atk, atk)
 	_max_atk_all = maxi(_max_atk_all, atk)
 	_max_tok = maxi(_max_tok, G.token_holders.size())
@@ -528,6 +552,86 @@ func _quick_suite() -> void:
 	await _test_slow_chain()
 	await _test_burst_pos()
 	await _test_heavy_armor()
+	await _test_mob()
+	await _test_start_setup()
+
+
+## 떼로 몰려오지 않는지: 근접 적 7마리를 한꺼번에 풀어 두고 10초 동안 지켜봄(플레이어는 가만히, 무적)
+func _test_mob() -> void:
+	await _clear_and_center()
+	var p := G.player
+	p.invuln = 99.0
+	var pp := p.global_position
+	var made := 0
+	for i in 24:
+		if made >= 7:
+			break
+		var a := i * TAU / 24.0 * 7.0
+		var c := pp + Vector3(sin(a), 0, cos(a)) * randf_range(5.0, 9.0)
+		if not G.inside_room(c) or G.hits_pillar(c):
+			continue
+		var g: Goblin = TwinGoblin.new() if made % 3 == 2 else Goblin.new()
+		G.world.add_child(g)
+		g.global_position = Vector3(c.x, 0, c.z)
+		g.call("setup_floor", 6)
+		G.enemies.append(g)
+		g.active = true
+		made += 1
+	_max_melee = 0
+	_max_near = 0
+	var close_max := 0
+	var attackers_seen := {}
+	var t_end := Time.get_ticks_msec() + 10000
+	var shot_done := false
+	while Time.get_ticks_msec() < t_end:
+		var close := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and not e.dead:
+				if e.global_position.distance_to(p.global_position) < 4.0 and not (e is TwinGoblin and (e as TwinGoblin).state in ["wave", "backdash"]):
+					close += 1
+				if e is Goblin and (e as Goblin).state == "wind":
+					attackers_seen[e.get_instance_id()] = true
+		close_max = maxi(close_max, close)
+		if not shot_done and Time.get_ticks_msec() > t_end - 5000:
+			shot_done = true
+			var sl: float = G.spring.spring_length
+			G.spring.spring_length = 15.0
+			G.cam_pitch = -1.45
+			await wait(0.3)
+			await shot("19b_mob_spacing")
+			G.spring.spring_length = sl
+			G.cam_pitch = -0.62
+		await get_tree().process_frame
+	print("MOB goblins=", made, " melee_attacking_max=", _max_melee, " engaged_max=", _max_near, " (limit ", GameMain.ENGAGE_MAX, ") within_4m_max=", close_max, " different_attackers=", attackers_seen.size(), " hp_lost_if_not_invuln=n/a")
+	for e in G.enemies.duplicate():
+		G.enemies.erase(e)
+		if is_instance_valid(e):
+			e.queue_free()
+	G.token_holders.clear()
+	p.invuln = 0.0
+
+
+## 출발 준비: 시작 층·시작 유물을 고르고 시작하면 그대로 적용되는지(칸 수가 줄면 넘치는 유물은 빠짐)
+func _test_start_setup() -> void:
+	bot = false
+	G.show_title()
+	await wait(0.3)
+	G.hud._title_set_floor(10)
+	for id in ["bell", "black_heart", "hourglass"]:
+		G.hud._title_toggle_relic(id)
+	var sel := G.hud.title_relics.duplicate()
+	await wait(0.2)
+	await shot("01c_title_setup")
+	G.hud._title_set_floor(3)
+	var trimmed := G.hud.title_relics.duplicate()
+	G.hud._title_set_floor(10)
+	G.hud._title_toggle_relic("hourglass")
+	G.start_run()
+	await wait(0.8)
+	print("START_SETUP floor=", G.floor_n, " boss_floor=", G.is_boss_floor(), " owned=", G.owned, " equipped=", G.equipped, " slots_open=", G.slots_open, " selected_at_10F=", sel, " trimmed_at_3F=", trimmed)
+	await shot("01d_start_floor10")
+	G.hud.title_floor = 1
+	G.hud.title_relics.clear()
 
 
 ## 강공격 중인 고블린·쌍칼 고블린은 슈퍼아머: 강화 평타급으로 맞아도 피해만 받고 끊기지 않음
