@@ -8,15 +8,17 @@ extends Enemy
 ## 아머: 등장·포효·난타·쓰러짐 = 하이퍼아머(피해·이상효과 없음), 고속 이동·돌진·뒤로 빠지기 = 슈퍼아머(피해만 받음).
 ##
 ## 1페이즈(체력 100~60%) — 근거리 단검
-##   찌르기(빨강 1타) · 3연 베기(빨강, 마지막 타가 늦게) · 돌진 찌르기(중거리에서 파고듦) · 회전 베기(노랑, 드물게)
+##   찌르기(빨강 1타) · 엇박 4연타(빠른 베기 셋 → 한참 멈칫한 뒤 찌르기) · 짧은 2연타 · 돌진 찌르기 · 회전 베기(노랑, 드물게)
+##   중거리에서도 휙 파고들며 연속 베기를 시작합니다.
 ## 원거리(플레이어가 RANGED_D 이상 멀어지면)
-##   단검 부채꼴 투척(빨강 3발, 레이저로 궤도 표시, 패링하면 녹타에게 되돌아감) · 그림자 단검비(노랑 바닥 원) → 그림자 걸음으로 다시 붙음
+##   단검 부채꼴 투척(빨강 3발, 레이저로 궤도 표시, 패링하면 녹타에게 되돌아감) · 그림자 단검비(노랑 바닥 원) → 잠깐 지켜본 뒤(투척 1.1초, 단검비 0.5초) 그림자 걸음으로 다시 붙음
 ## 거리 두기: 붙어 있다가 뒤로 크게 뛰어 빠진 뒤(잔상) 투척·단검비·돌진
 ## 장거리 돌진(빨강): 멀리서 몸을 낮추고 바닥에 빨간 띠로 돌진 길을 보여 준 뒤 순식간에 파고듦(2페이즈는 2번 연속, 두 번째는 옆에서)
-## 2페이즈(60% 이하, 분노) — 더 자주 휙휙 움직이고, 연속 베기가 1타 늘고, 멈칫했다 치는 페이크, 플레이어 뒤쪽으로 그림자 걸음 기습
+## 2페이즈(60% 이하, 분노) — 더 자주 휙휙 움직이고, 연속 베기가 빨라지고, 멈칫했다 치는 페이크, 플레이어 뒤쪽으로 그림자 걸음 기습
 ## 최후의 발악(체력 0) — 패링만 가능한 난타
 ##   사방으로 고속 이동하며 BARRAGE_N번 안팎 공격. 방향은 대부분 25~55°씩 완만하게 돌다가 가끔(2~3번) 120~165°로 크게 틀고,
-##   간격·동작이 매번 섞임. 카메라가 녹타 쪽으로 자동으로 돌아감. 패링당해도 어질어질에 걸리지 않음(하이퍼아머).
+##   간격·동작이 매번 섞임(돌진은 다가오다 멈칫, 긴 간격에는 찌르는 척 페이크, 순간이동 찌르기, 멀리서 단검 세 발 투척).
+##   카메라가 녹타 쪽으로 자동으로 돌아감. 패링당해도 어질어질에 걸리지 않음(하이퍼아머).
 ##   맞을 때마다 하트 1개. 마지막 일격까지 버티면 녹타가 쓰러지고, 좌클릭 연타로 최종 공격.
 ##   연타에 실패하면 녹타가 체력 15%로 다시 일어서고, 다음에 0이 되면 바로 연타 단계로 갑니다.
 
@@ -37,6 +39,8 @@ const RAIN_R := 1.3
 const RAIN_T := 1.3
 const THROW_T := 0.85
 const THROW_LOCK := 0.15
+const AFTER_THROW := 1.1   # 세 갈래 투척 뒤 다음 공격까지 쉬는 시간
+const AFTER_RAIN := 0.5
 const DAGGER_SPEED := 15.0
 ## 난타
 const BARRAGE_N := 17                      # 마지막 일격 전까지의 공격 횟수(쌍타는 2번으로 셈)
@@ -44,8 +48,9 @@ const BARRAGE_GAPS := [0.7, 0.85, 1.0, 1.3]  # 공격 사이 간격 후보(같�
 const BARRAGE_MIN_GAP := 0.65              # 뒤로 갈수록 빨라져도 이보다 짧아지지 않음
 const BARRAGE_FLARE := 0.5                 # 난타 섬광은 타격 0.5초 전(평소 0.42초보다 여유 있게)
 const AIR_H := 2.8                         # 내려찍기 전 공중 높이
-const MOTIONS := ["dash", "dive", "pass", "twin", "arc"]   # arc = 둘레를 휙 돌며 파고듦
-const TWIN_GAP := 0.42                     # 회전 2연타의 두 번째 타격까지
+const MOTIONS := ["dash", "dive", "pass", "blink", "arc", "volley"]   # blink = 옆에서 정면으로 순간이동, arc = 둘레를 휙 돌며 파고듦, volley = 단검 세 발 투척
+const VOLLEY_GAPS := [0.65, 0.8, 0.95]     # 연속 투척 사이 간격(같은 간격 연속 금지)
+const VOLLEY_FLIGHT := 0.42                # 단검이 날아오는 시간(던지는 순간 = 타격 0.42초 전)
 const MOVE_T := 0.2                        # 타격 직전 파고드는 시간
 const FINAL_GAP := 1.5
 const TURN_SMALL := [0.44, 0.96]           # 평소 방향 전환(라디안, 약 25~55°)
@@ -109,6 +114,12 @@ var _arc_a0 := 0.0
 var _arc_a1 := 0.0
 var _dive_side := 1.0
 var roll := 0.0
+var _blinked := false
+var _blink_pos := Vector3.ZERO
+var _thrown := false
+var _fly: Node3D
+var _fly_from := Vector3.ZERO
+var _fly_to := Vector3.ZERO
 # 고속 이동
 var lean := 0.0
 var _dash_t := 0.0
@@ -124,6 +135,7 @@ var _charge_stop := 0.0
 var _charge_hit := false
 var _charge_parried := false
 var _blink_t := 0.0
+var _after_dur := 0.0
 
 
 func _ready() -> void:
@@ -319,6 +331,9 @@ func interrupt(t_: float) -> void:
 
 
 func _clear_marks() -> void:
+	if is_instance_valid(_fly):
+		_fly.queue_free()
+	_fly = null
 	for m in marks:
 		if is_instance_valid(m):
 			m.vanish(0.15)
@@ -413,6 +428,7 @@ func _physics_process(delta: float) -> void:
 			_move(Vector3.ZERO)
 			if t > cur.get("rec", 0.9):
 				pose_rate = 6.0
+				lean = 0.0
 				pose_r = Vector3.ZERO
 				pose_l = Vector3.ZERO
 				twist = 0.0
@@ -421,6 +437,16 @@ func _physics_process(delta: float) -> void:
 			_throw(delta)
 		"rain":
 			_rain(delta)
+		"aftercast":
+			t += delta
+			_face(p.global_position, delta, 6.0)
+			_move(Vector3.ZERO)
+			if t > 0.35:
+				pose_rate = 5.0
+				pose_r = Vector3(0.6, 0, -0.4)
+				pose_l = Vector3(0.6, 0, 0.4)
+			if t >= _after_dur:
+				_after_ranged()
 		"retreat":
 			_retreat(delta)
 		"charge":
@@ -520,11 +546,14 @@ func _choose(d: float) -> void:
 			_start_rain()
 		return
 	if d > 3.9:
-		if r < 0.4:
+		# 중거리: 휙 파고들며 연속 베기 / 돌진 찌르기 / 거리 두기 / 장거리 돌진
+		if r < 0.34:
+			_combo(_offbeat_combo() if randf() < 0.7 else _short_combo())
+		elif r < 0.56:
 			_combo([{"w": 0.8, "move": "dash"}])
-		elif r < 0.62:
+		elif r < 0.72:
 			_start_retreat()
-		elif r < 0.8 and d > 4.6:
+		elif r < 0.86 and d > 4.6:
 			_start_charge()
 		else:
 			action_cd = 0.3   # 조금 더 휙휙 돌다가
@@ -535,18 +564,31 @@ func _choose(d: float) -> void:
 		_start_retreat()
 	elif phase2 and r < 0.36:
 		_start_step(true)
-	elif r < 0.48:
+	elif r < 0.42:
 		_combo([{"w": 0.75, "move": "stab"}])
-	elif phase2:
-		_combo([{"w": 0.58, "move": "slash_r"}, {"w": 0.46, "move": "slash_l"}, {"w": 0.46, "move": "slash_r"}, {"w": 0.9, "move": "stab"}])
+	elif r < 0.8:
+		_combo(_offbeat_combo())
 	else:
-		_combo([{"w": 0.62, "move": "slash_r"}, {"w": 0.47, "move": "slash_l"}, {"w": 0.88, "move": "stab"}])
+		_combo(_short_combo())
+
+
+## 엇박 4연타: 빠른 베기 세 번(오른손·왼손·오른손) 뒤, 단검을 치켜든 채 떨며 한참 멈칫했다가 찌르기.
+## 섬광은 언제나 타격 0.42초 전이라 마지막 박자는 섬광을 보고 맞추면 됩니다.
+func _offbeat_combo() -> Array:
+	var f := 0.92 if phase2 else 1.0
+	return [{"w": 0.62 * f, "move": "slash_r"}, {"w": 0.47 * f, "move": "slash_l"}, {"w": 0.47 * f, "move": "slash_r"},
+		{"w": 1.15, "move": "stab", "feint": true, "offbeat": true}]
+
+
+## 짧은 2연타(오른손·왼손)
+func _short_combo() -> Array:
+	return [{"w": 0.6, "move": "slash_r"}, {"w": 0.5, "move": "slash_l"}]
 
 
 func _combo(steps: Array) -> void:
 	seq = steps
 	# 2페이즈: 연속 공격 중 한 타를 멈칫했다가 늦게(섬광은 언제나 타격 0.42초 전이라 정직함)
-	if phase2 and seq.size() > 1 and randf() < 0.6:
+	if phase2 and seq.size() > 1 and seq.size() < 4 and randf() < 0.6:
 		var i := randi_range(1, seq.size() - 1)
 		seq[i]["w"] += 0.38
 		seq[i]["feint"] = true
@@ -582,6 +624,15 @@ func _begin_step() -> void:
 			GameMain.I.world.add_child(ring)
 			marks.append(ring)
 			Sfx.play("charge", 1.1, -3.0)
+	if cur.get("offbeat", false):
+		# 엇박: 단검을 머리 위로 높이 치켜들고 몸을 젖힌 채 멈칫
+		pose_rate = 7.0
+		pose_r = Vector3(2.7, 0, -0.3)
+		pose_l = Vector3(0.6, 0, 0.6)
+		twist = 0.55
+		lean = -0.2
+	else:
+		lean = 0.0
 	if step_i == 0:
 		Sfx.play("warn" if cur["kind"] == "red" else "warn_spike", 0.8, -6.0)
 
@@ -602,6 +653,9 @@ func _wind(delta: float, to: Vector3, d: float) -> void:
 		if _ghost_t <= 0.0:
 			_ghost_t = 0.04
 			Fx3D.afterimage(global_position, SCALE * 0.95)
+	elif step_i == 0 and d > 2.8 and mv != "spin" and t < w - 0.2:
+		v = to / maxf(d, 0.01) * 11.0   # 중거리에서 휙 파고들며 첫 베기
+		_ghost(delta, 0.04)
 	elif d > 3.0 and mv != "spin":
 		v = to / maxf(d, 0.01) * 3.2   # 연속 베기 중에도 거리를 좁힘
 	if mv == "spin":
@@ -739,7 +793,7 @@ func _throw(delta: float) -> void:
 		_clear_marks()
 		Sfx.play("arrow", 0.8)
 		Sfx.play("swoosh", 0.7)
-		_after_ranged()
+		_aftercast(AFTER_THROW)   # 날아오는 단검부터 대응할 수 있게 잠깐 멈춤
 
 
 func _start_rain() -> void:
@@ -807,7 +861,7 @@ func _rain(delta: float) -> void:
 				p.hurt(s, 1)
 		pose_r = Vector3.ZERO
 		pose_l = Vector3.ZERO
-		_after_ranged()
+		_aftercast(AFTER_RAIN)
 
 
 func _drop_dagger(at: Vector3) -> void:
@@ -821,6 +875,13 @@ func _drop_dagger(at: Vector3) -> void:
 	tw.tween_interval(0.4)
 	tw.tween_property(n, "scale", Vector3.ZERO, 0.15)
 	tw.tween_callback(n.queue_free)
+
+
+## 원거리 공격 직후: 던진 자세를 풀며 잠깐 지켜봄(이 동안은 공격하지 않음)
+func _aftercast(dur: float) -> void:
+	state = "aftercast"
+	t = 0.0
+	_after_dur = dur
 
 
 ## 원거리 공격 뒤에는 그림자 걸음으로 다시 붙거나, 멀면 가끔 그대로 돌진해 옵니다.
@@ -1151,7 +1212,8 @@ func _start_barrage() -> void:
 
 ## 난타 계획: 간격·동작·방향을 매번 섞습니다.
 ## - 간격: BARRAGE_GAPS에서 고르되 직전과 같은 간격 금지, 뒤로 갈수록 조금씩 빨라짐(최소 BARRAGE_MIN_GAP)
-## - 동작: 직전과 같은 동작 금지, 회전 2연타는 두 번째 타격이 0.28초 뒤에 한 번 더
+##   가장 긴 간격(멈칫)에는 찌르는 척하다 물러나는 페이크가 들어감(섬광은 언제나 정직)
+## - 동작: 직전과 같은 동작 금지. 단검 세 발 투척(volley)은 한 자리에서 VOLLEY_GAPS 간격으로 세 번 던짐
 ## - 방향: 대부분 직전 방향에서 25~55°씩 완만하게(같은 쪽으로 돌다가 가끔 반대로),
 ##   아주 가끔(2~3번, 최소 4타 간격) 120~165°로 크게 틀어 뒤쪽에서 기습
 func _build_plan() -> void:
@@ -1166,14 +1228,16 @@ func _build_plan() -> void:
 	big.append(big[0] + randi_range(4, 6))
 	if randf() < 0.5:
 		big.append(big[1] + randi_range(4, 5))
+	var volleys := 0
 	var count := 0
 	var n_att := 0
 	while count < BARRAGE_N:
 		var motion: String = MOTIONS[randi() % MOTIONS.size()]
-		while motion == last_motion or (motion == "twin" and count >= BARRAGE_N - 1):
+		while motion == last_motion or (motion == "volley" and (count > BARRAGE_N - 3 or n_att == 0 or volleys >= 2)):
 			motion = MOTIONS[randi() % MOTIONS.size()]
+		var g := 0.0
 		if count > 0:
-			var g: float = BARRAGE_GAPS[randi() % BARRAGE_GAPS.size()]
+			g = BARRAGE_GAPS[randi() % BARRAGE_GAPS.size()]
 			while is_equal_approx(g, last_gap):
 				g = BARRAGE_GAPS[randi() % BARRAGE_GAPS.size()]
 			last_gap = g
@@ -1182,22 +1246,34 @@ func _build_plan() -> void:
 			ang += _turn(n_att in big, turn)
 			if randf() < 0.25:
 				turn = -turn
-		plan.append({"hit": tt, "motion": motion, "ang": ang, "lead": last_gap if count > 0 else 1.9, "big": n_att in big})
+		var fake := g >= 1.2 and motion in ["pass", "arc", "blink", "dive"]
+		plan.append({"hit": tt, "motion": motion, "ang": ang, "big": n_att in big, "fake": fake})
 		count += 1
 		n_att += 1
-		if motion == "twin":
-			tt += TWIN_GAP
-			plan.append({"hit": tt, "motion": "twin2", "ang": ang, "lead": TWIN_GAP, "big": false})
-			count += 1
+		if motion == "volley":
+			volleys += 1
+			var vg_last := -1.0
+			for j in 2:
+				var vg: float = VOLLEY_GAPS[randi() % VOLLEY_GAPS.size()]
+				while is_equal_approx(vg, vg_last):
+					vg = VOLLEY_GAPS[randi() % VOLLEY_GAPS.size()]
+				vg_last = vg
+				tt += vg
+				plan.append({"hit": tt, "motion": "volley%d" % (j + 2), "ang": ang, "big": false, "fake": false})
+				count += 1
 		last_motion = motion
 	tt += FINAL_GAP
 	ang += _turn(false, turn)
-	plan.append({"hit": tt, "motion": "final", "ang": ang, "lead": FINAL_GAP, "big": false})
+	plan.append({"hit": tt, "motion": "final", "ang": ang, "big": false, "fake": false})
 
 
 func _turn(is_big: bool, dir: float) -> float:
 	var r: Array = TURN_BIG if is_big else TURN_SMALL
 	return dir * randf_range(r[0], r[1])
+
+
+func _is_volley(mv: String) -> bool:
+	return mv.begins_with("volley")
 
 
 func _barrage(delta: float) -> void:
@@ -1212,53 +1288,150 @@ func _barrage(delta: float) -> void:
 	var mv: String = s["motion"]
 	var prev_hit: float = plan[bi - 1]["hit"] if bi > 0 else 0.0
 	var p := G.player
-	# 1) 나타나기: 직전 타격 0.08초 뒤(첫 타는 포효가 끝날 무렵)
-	if _appeared != bi and mv != "twin2" and bt >= (prev_hit + 0.08 if bi > 0 else 1.3):
+	# 1) 나타나기: 직전 타격 0.08초 뒤(첫 타는 포효가 끝날 무렵). 연속 투척의 2·3번째는 그 자리 그대로.
+	var follow := mv == "volley2" or mv == "volley3"
+	if _appeared != bi and bt >= (prev_hit + 0.08 if bi > 0 else 1.3):
 		_appeared = bi
-		_barrage_appear(s)
-	if mv == "twin2":
-		_appeared = bi
-	# 2) 기다렸다가 타격 직전에 파고들기
-	var mt := MOVE_T * (1.6 if mv == "final" else 1.0)
-	if mv == "arc":
-		mt = 0.34
-	elif mv == "dive":
-		mt = 0.3
-	elif mv == "final":
-		mt = 0.38
+		if follow:
+			_volley_ready()
+		else:
+			_barrage_appear(s)
 	var to := p.global_position - global_position
 	to.y = 0.0
 	if to.length() > 0.05:
 		rotation.y = lerp_angle(rotation.y, atan2(-to.x, -to.z), 1.0 - exp(-18.0 * delta))
-	if mv != "twin2" and _appeared == bi:
-		if bt >= H - mt:
-			var k := clampf((bt - (H - mt)) / mt, 0.0, 1.0)
-			if mv == "arc":
-				# 플레이어 둘레를 휙 돌며 파고듦
-				var a := lerpf(_arc_a0, _arc_a1, k)
-				global_position = _arc_c + Vector3(cos(a), 0, sin(a)) * lerpf(3.6, 1.9, k * k)
-			else:
-				global_position = _from.lerp(_to, k * k)
-				if mv == "dive" or mv == "final":
-					lean = 0.55                # 앞으로 기울여
-					roll = -0.5 * _dive_side    # 비스듬히 베며 내려옴
-			_ghost_t -= delta
-			if _ghost_t <= 0.0:
-				_ghost_t = 0.035
-				Fx3D.afterimage(global_position, SCALE * 0.95, Color(0.6, 0.3, 1.0), 0.3)
-		else:
-			global_position = _from
-	if mv == "twin" or mv == "twin2":
-		body.rotation.y += delta * 16.0   # 빙글빙글 돌며 두 번
-	# 3) 섬광(타격 0.42초 전)
+	# 2) 움직임(기다렸다가 타격 직전에 파고들기)
+	if _appeared == bi:
+		var np := _barrage_pos(mv, H, s)
+		if np.distance_to(global_position) > 0.04:
+			_ghost(delta, 0.035)
+		global_position = np
+	if _is_volley(mv):
+		_volley_update(H)
+	# 3) 섬광(타격 BARRAGE_FLARE초 전)
 	if not _flared and bt >= H - BARRAGE_FLARE:
 		_flared = true
-		flash_cue(global_position + Vector3(0, 2.2, 0), "red")
+		var fp := hand_r.global_position + Vector3(0, 0.8, 0) if _is_volley(mv) else global_position + Vector3(0, 2.2, 0)
+		flash_cue(fp, "red")
 	var wk := clampf(1.0 - (H - bt) / 0.6, 0.0, 1.0)
 	set_glow("red", wk * 0.9 + (0.5 if _flared and fmod(bt, 0.08) < 0.04 else 0.0))
 	# 4) 타격
 	if bt >= H:
 		_barrage_hit(s)
+
+
+## 동작별 위치(타격 순간 _to에 닿도록)
+func _barrage_pos(mv: String, H: float, s: Dictionary) -> Vector3:
+	match mv:
+		"dash":
+			# 멀리서 휙 다가와 한 번 멈칫했다가 다시 파고듦(박자를 흔듦)
+			var mid := _from.lerp(_to, 0.55)
+			if bt < H - 0.66:
+				return _from
+			if bt < H - 0.5:
+				var k1 := (bt - (H - 0.66)) / 0.16
+				return _from.lerp(mid, 1.0 - (1.0 - k1) * (1.0 - k1))
+			if bt < H - 0.16:
+				return mid
+			var k2 := (bt - (H - 0.16)) / 0.16
+			return mid.lerp(_to, k2 * k2)
+		"blink":
+			# 옆에 나타났다가 사라져 정면에 다시 나타나 찌름
+			if bt < H - 0.3:
+				return _fake_off(s, H, _from)
+			if not _blinked:
+				_blinked = true
+				Fx3D.afterimage(global_position, SCALE * 0.95, Color(0.55, 0.3, 1.0), 0.35)
+				Fx3D.burst(_blink_pos + Vector3(0, 1.2, 0), Color("6a3aa0"), 18, 4.0, 0.1, 0.35, 0.0)
+				Sfx.play("vanish", 1.5, -4.0)
+			if bt < H - 0.12:
+				return _blink_pos
+			var kb := (bt - (H - 0.12)) / 0.12
+			return _blink_pos.lerp(_to, kb * kb)
+		"volley", "volley2", "volley3":
+			return _from
+	var mt := MOVE_T
+	match mv:
+		"arc":
+			mt = 0.34
+		"dive":
+			mt = 0.3
+		"final":
+			mt = 0.38
+	if bt < H - mt:
+		return _fake_off(s, H, _from)
+	var k := clampf((bt - (H - mt)) / mt, 0.0, 1.0)
+	if mv == "arc":
+		# 플레이어 둘레를 휙 돌며 파고듦
+		var a := lerpf(_arc_a0, _arc_a1, k)
+		return _arc_c + Vector3(cos(a), 0, sin(a)) * lerpf(3.6, 1.9, k * k)
+	if mv == "dive" or mv == "final":
+		lean = 0.55                # 앞으로 기울여
+		roll = -0.5 * _dive_side    # 비스듬히 베며 내려옴
+	return _from.lerp(_to, k * k)
+
+
+## 긴 간격(멈칫)일 때: 섬광 전에 한 번 찌르는 척 들어왔다가 물러남
+func _fake_off(s: Dictionary, H: float, base: Vector3) -> Vector3:
+	if not s.get("fake", false):
+		return base
+	var t0 := H - 1.05
+	if bt < t0 or bt > t0 + 0.32:
+		return base
+	var f := (bt - t0) / 0.32
+	if not s.get("fake_sfx", false):
+		s["fake_sfx"] = true
+		Sfx.play("swoosh", 0.8, -5.0)
+	return base + (_to - base) * 0.42 * sin(PI * f)
+
+
+## 단검 투척: 레이저로 날아올 길을 보여 주다가 타격 VOLLEY_FLIGHT초 전에 던짐 → 타격 순간 플레이어에게 닿음
+func _volley_ready() -> void:
+	_flared = false
+	_thrown = false
+	pose_rate = 14.0
+	pose_r = Vector3(2.3, 0, -0.6)   # 단검을 어깨 뒤로
+	pose_l = Vector3(0.5, 0, 0.5)
+	if lasers.is_empty():
+		var l := Telegraph.make("laser", RED)
+		GameMain.I.world.add_child(l)
+		lasers.append(l)
+
+
+func _volley_update(H: float) -> void:
+	var p := GameMain.I.player
+	var from := hand_r.global_position + Vector3(0, 0.3, 0)
+	var L := H - VOLLEY_FLIGHT
+	if not _thrown and bt >= L:
+		_thrown = true
+		_fly_from = from
+		_fly_to = p.chest()
+		_fly = Node3D.new()
+		GameMain.I.world.add_child(_fly)
+		var bl := Toon.add(_fly, Toon.box(Vector3(0.2, 0.1, 1.1)), Color("ffd0dc"), Vector3.ZERO, true, 2.2)
+		bl.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var gl := OmniLight3D.new()
+		gl.light_color = RED
+		gl.light_energy = 2.5
+		gl.omni_range = 2.5
+		_fly.add_child(gl)
+		_fly.global_position = from
+		_fly.look_at(_fly_to, Vector3.UP)
+		pose_rate = 30.0
+		pose_r = Vector3(-1.2, 0, 0.3)
+		Sfx.play("arrow", 0.85)
+	if _thrown and is_instance_valid(_fly):
+		var k := clampf((bt - L) / VOLLEY_FLIGHT, 0.0, 1.0)
+		_fly.global_position = _fly_from.lerp(_fly_to, k)
+		if fmod(bt, 0.03) < get_physics_process_delta_time():
+			Fx3D.burst(_fly.global_position, Color(1.0, 0.45, 0.55), 2, 0.6, 0.05, 0.2, 0.0)
+		_fly.rotate_object_local(Vector3.FORWARD, 0.6)
+	if not lasers.is_empty() and is_instance_valid(lasers[0]):
+		var c := (p.chest() - from)
+		var a := 0.0 if _thrown else clampf(1.0 - (L - bt) / 0.7, 0.25, 1.0)
+		if _flared and not _thrown:
+			a = 1.0 if fmod(bt, 0.06) < 0.03 else 0.55
+		lasers[0].laser(from, c, c.length() + 0.5, a)
 
 
 func _barrage_appear(s: Dictionary) -> void:
@@ -1275,10 +1448,12 @@ func _barrage_appear(s: Dictionary) -> void:
 			far = 6.0
 		"dive":
 			far = 4.6
-		"twin":
-			far = 2.3
+		"blink":
+			far = 3.0
 		"arc":
 			far = 3.6
+		"volley":
+			far = 7.0
 		"final":
 			far = 4.8
 			near = 1.8
@@ -1313,6 +1488,11 @@ func _barrage_appear(s: Dictionary) -> void:
 			_arc_a1 = ang
 			_arc_a0 = ang - 1.1 * (1.0 if randf() < 0.5 else -1.0)
 			_from = pp + Vector3(cos(_arc_a0), 0, sin(_arc_a0)) * far
+		"blink":
+			# 옆(약 57°)에 나타났다가 정면으로 순간이동
+			_blinked = false
+			_blink_pos = pp + u2 * 2.9
+			_from = pp + u2.rotated(Vector3.UP, 1.0 * (1.0 if randf() < 0.5 else -1.0)) * far
 	global_position = _from
 	_flared = false
 	_ghost_t = 0.0
@@ -1329,13 +1509,16 @@ func _barrage_appear(s: Dictionary) -> void:
 		"dive":
 			pose_r = Vector3(2.7, 0, -0.3)
 			pose_l = Vector3(2.7, 0, 0.3)
-		"twin":
-			pose_r = Vector3(0, 0, -1.6)
-			pose_l = Vector3(0, 0, 1.6)
+		"blink":
+			pose_r = Vector3(1.2, 0, 0)
+			pose_l = Vector3(-0.8, 0, 0.6)
+			twist = 0.3
 		"arc":
 			pose_l = Vector3(1.8, 0, 0.5)
 			pose_r = Vector3(-0.9, 0, -0.7)
 			twist = -0.45
+		"volley":
+			_volley_ready()
 
 
 func _barrage_hit(s: Dictionary) -> void:
@@ -1347,18 +1530,38 @@ func _barrage_hit(s: Dictionary) -> void:
 	roll = 0.0
 	_flared = false
 	set_glow("", 0.0)
-	pose_rate = 40.0
-	pose_r = Vector3(-1.5, 0, 0.6)
-	pose_l = Vector3(-1.5, 0, -0.6) if mv in ["dive", "twin", "twin2", "final", "arc"] else pose_l
-	twist = -twist
-	Fx3D.slash_arc(global_position + Vector3(0, 1.3, 0), rotation.y, Color(1.0, 0.4, 0.5), 3.4, true, 1.0 if bi % 2 == 0 else -1.0)
-	Sfx.play("slash_big", randf_range(0.8, 0.95), -2.0)
-	var parried := p.global_position.distance_to(global_position) < PARRY_REACH + 1.0 and p.try_parry(aim_point())
+	var vol := _is_volley(mv)
+	var parried := false
+	if vol:
+		# 단검이 플레이어에게 닿는 순간
+		parried = p.try_parry(_fly_from)
+		if is_instance_valid(_fly):
+			if parried:
+				# 튕겨낸 단검은 녹타 쪽으로 날아가 부딪혀 사라짐
+				var tw := _fly.create_tween()
+				tw.tween_property(_fly, "global_position", aim_point(), 0.16)
+				tw.tween_callback(_fly.queue_free)
+				var f := _fly
+				tw.tween_callback(func(): Fx3D.burst(f.global_position, Color("ffe9a0"), 14, 5.0, 0.06))
+			else:
+				Fx3D.burst(_fly.global_position, Color(1.0, 0.4, 0.5), 14, 5.0, 0.06)
+				_fly.queue_free()
+		_fly = null
+		if mv == "volley3":
+			_clear_marks()   # 투척이 끝나면 레이저 정리
+	else:
+		pose_rate = 40.0
+		pose_r = Vector3(-1.5, 0, 0.6)
+		pose_l = Vector3(-1.5, 0, -0.6) if mv in ["dive", "blink", "final", "arc"] else pose_l
+		twist = -twist
+		Fx3D.slash_arc(global_position + Vector3(0, 1.3, 0), rotation.y, Color(1.0, 0.4, 0.5), 3.4, true, 1.0 if bi % 2 == 0 else -1.0)
+		Sfx.play("slash_big", randf_range(0.8, 0.95), -2.0)
+		parried = p.global_position.distance_to(global_position) < PARRY_REACH + 1.0 and p.try_parry(aim_point())
 	if parried:
 		barrage_parried += 1
 	else:
 		barrage_hits_taken += 1
-		p.barrage_hurt(global_position)
+		p.barrage_hurt(_fly_from if vol else global_position)
 	if G.state != "play":
 		return
 	if mv == "pass":
@@ -1367,7 +1570,7 @@ func _barrage_hit(s: Dictionary) -> void:
 		_pass_tw.tween_property(self, "global_position", _after, 0.07).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	elif mv == "final":
 		_barrage_end(parried)
-	elif parried:
+	elif parried and not vol:
 		# 패링당하면 살짝 튕겨날 뿐(하이퍼아머: 어질어질 없이 곧바로 다음 공격)
 		var back := global_position - p.global_position
 		back.y = 0.0

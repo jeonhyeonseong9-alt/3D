@@ -229,6 +229,13 @@ func _walk_anim(v: Vector3, delta: float) -> void:
 		body.position.y = lerpf(body.position.y, 0.0, 1.0 - exp(-10.0 * delta))
 
 
+## 강공격(노랑 회전베기)을 준비하는 동안은 슈퍼아머: 맞아도 끊기거나 밀리거나 기절하지 않음
+func armor_now() -> String:
+	if state == "wind" and kind == "yellow":
+		return "super"
+	return armor
+
+
 func _start_wind() -> void:
 	state = "wind"
 	t = 0.0

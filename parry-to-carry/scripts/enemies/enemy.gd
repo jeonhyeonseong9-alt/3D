@@ -129,14 +129,15 @@ func armor_now() -> String:
 	return armor
 
 
-## 아머로 막혔을 때 머리 위에 작게 알림(너무 자주 뜨지 않게).
+## 슈퍼아머로 버텼을 때 머리 위에 작게 알림(너무 자주 뜨지 않게). 하이퍼아머는 글자 없이 조용히 무시.
 func armor_pop() -> void:
+	if armor_now() != "super":
+		return
 	var now := Time.get_ticks_msec()
 	if now - _armor_pop_ms < 450:
 		return
 	_armor_pop_ms = now
-	var hy := armor_now() == "hyper"
-	Fx3D.pop_text(aim_point() + Vector3(0, 1.2 + radius, 0), "하이퍼아머" if hy else "슈퍼아머", Color("d0b8ff") if hy else Color("ffd0a0"), 0.55)
+	Fx3D.pop_text(aim_point() + Vector3(0, 1.2 + radius, 0), "슈퍼아머", Color("ffd0a0"), 0.55)
 
 
 ## 공격을 끊고 잠깐 멈춥니다(하위 클래스에서 상태 정리). 토큰도 돌려줍니다.

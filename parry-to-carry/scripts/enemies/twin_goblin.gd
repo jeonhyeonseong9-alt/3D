@@ -90,6 +90,13 @@ func grant_token() -> void:
 		_start_wave()   # 멀리 있으면 그 자리에서 검기
 
 
+## 강공격(뒤로 빠지기 · X자 검기) 중에는 슈퍼아머
+func armor_now() -> String:
+	if state == "backdash" or state == "wave":
+		return "super"
+	return super.armor_now()
+
+
 ## 가까이 붙어서 공격할 차례: 보통은 2연속 베기, 가끔 뒤로 빠진 뒤 검기.
 func _start_wind() -> void:
 	combo = 0

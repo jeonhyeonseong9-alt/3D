@@ -527,6 +527,42 @@ func _quick_suite() -> void:
 	await _test_archer_laser()
 	await _test_slow_chain()
 	await _test_burst_pos()
+	await _test_heavy_armor()
+
+
+## 강공격 중인 고블린·쌍칼 고블린은 슈퍼아머: 강화 평타급으로 맞아도 피해만 받고 끊기지 않음
+func _test_heavy_armor() -> void:
+	await _clear_and_center()
+	var g := _spawn_test(Goblin.new(), 3.0) as Goblin
+	await wait(0.3)
+	g.hp = 20
+	g.kind = "red"
+	g.yellow_chance = 1.0
+	g._start_wind()
+	await wait(0.3)
+	var h0 := g.hp
+	g.take_damage(2, Vector3.FORWARD, true)
+	g.stun_for(3.0)
+	await wait(0.05)
+	print("HEAVY_ARMOR goblin: kind=", g.kind, " armor=", g.armor_now(), " state=", g.state, " hp ", h0, "->", g.hp, " stun=%.2f dizzy=%s" % [g.stun, g.stun_lbl.visible])
+	await shot("19_goblin_heavy_super_armor")
+	G.enemies.erase(g)
+	g.queue_free()
+	var tg := _spawn_test(TwinGoblin.new(), 6.0) as TwinGoblin
+	await wait(0.3)
+	tg.hp = 20
+	tg._start_wave()
+	await wait(0.3)
+	h0 = tg.hp
+	tg.take_damage(2, Vector3.FORWARD, true)
+	tg.stun_for(3.0)
+	await wait(0.05)
+	print("HEAVY_ARMOR twin wave: armor=", tg.armor_now(), " state=", tg.state, " hp ", h0, "->", tg.hp, " stun=%.2f" % tg.stun)
+	# 평소(빨간 베기)에는 아머 없음
+	await until(func(): return tg.state != "wave", 4.0)
+	print("HEAVY_ARMOR twin normal: armor='", tg.armor_now(), "' state=", tg.state)
+	G.enemies.erase(tg)
+	tg.queue_free()
 
 
 ## 다른 적을 모두 치우고, 플레이어를 가장 넓게 트인 칸 한가운데로(카메라가 벽에 눌리지 않게).
@@ -734,6 +770,11 @@ func _test_boss() -> void:
 	b._start_throw()
 	await wait(0.6)
 	await shot("22_boss_throw_lasers")
+	await until(func(): return b.state != "throw", 3.0)
+	var t_after := Time.get_ticks_msec()
+	var st_after := b.state
+	await until(func(): return b.state != "aftercast", 3.0)
+	print("BOSS_AFTER_THROW state_after_throw=", st_after, " pause_ms=", Time.get_ticks_msec() - t_after, " next=", b.state)
 	await until(func(): return b.state != "throw" and b.state != "step", 3.0)
 	await until(func(): return b.state == "chase" or b.state == "recover", 5.0)
 	var hp_r := p.hp
@@ -794,11 +835,20 @@ func _test_boss() -> void:
 	var parry0: int = G.stats["parry"]
 	var hp0 := p.hp
 	var flits := 0
+	var offbeats := 0
+	var was_offbeat := false
 	var was_dash := false
 	while Time.get_ticks_msec() < t_end and b.state != "barrage":
 		if b._dash_t > 0.0 and not was_dash:
 			flits += 1
 		was_dash = b._dash_t > 0.0
+		if b.state == "wind" and b.cur.get("offbeat", false):
+			if not was_offbeat:
+				offbeats += 1
+			if not seen.has("combo_offbeat") and b.t > b.cur["w"] - 0.5:
+				seen["combo_offbeat"] = true
+				shot("24b_boss_offbeat_hold")
+		was_offbeat = b.state == "wind" and b.cur.get("offbeat", false)
 		if b.state in ["retreat", "charge"] and not seen.has(b.state):
 			seen[b.state] = true
 		if b.state == "charge" and is_equal_approx(b._charge_w, Boss.CHARGE_WIND2):
@@ -818,19 +868,21 @@ func _test_boss() -> void:
 		if Time.get_ticks_msec() > t_end - 40000 and b.hp > 6:
 			b.hp = 6
 		await get_tree().process_frame
-	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " max_hp=", b.max_hp)
+	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " offbeat_combos=", offbeats, " max_hp=", b.max_hp)
 	# 난타
 	await until(func(): return b.state == "barrage", 20.0)
-	# 회전 2연타(0.28초 간격) 두 번을 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)
+	# 날아오는 단검 하나와 근접 공격 하나를 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)
 	skip_barrage.clear()
 	for i in b.plan.size():
-		if b.plan[i]["motion"] == "twin":
+		if b.plan[i]["motion"] == "volley2":
 			skip_barrage.append(i)
-			skip_barrage.append(i + 1)
 			break
-	if skip_barrage.is_empty():
-		skip_barrage.append(4)
-		skip_barrage.append(5)
+	for i in range(2, b.plan.size() - 1):
+		if not str(b.plan[i]["motion"]).begins_with("volley") and not skip_barrage.has(i):
+			skip_barrage.append(i)
+			break
+	if skip_barrage.size() < 2:
+		skip_barrage.append(6)
 	mash_cps = 3.0   # 첫 최종 공격은 일부러 느리게(실패 → 재기 확인)
 	_mash_count = 0
 	var gaps := []
@@ -855,6 +907,8 @@ func _test_boss() -> void:
 	var air_seen := 0
 	var air_shot := false
 	var dive_shot := false
+	var volley_shot := false
+	var blink_shot := false
 	while b.state == "barrage" and G.state == "play":
 		if b.bi < b.plan.size() - 1:
 			min_slow = minf(min_slow, G.slow_factor())
@@ -877,6 +931,12 @@ func _test_boss() -> void:
 			if not air_shot and G._cam_air > 0.9:
 				air_shot = true
 				shot("26b_barrage_air")
+		if not volley_shot and b.bi < b.plan.size() and str(b.plan[b.bi]["motion"]).begins_with("volley") and b._thrown and b.time_to_hit() < 0.25:
+			volley_shot = true
+			shot("26d_barrage_volley")
+		if not blink_shot and b.bi < b.plan.size() and b.plan[b.bi]["motion"] == "blink" and b._blinked and b.time_to_hit() < 0.2:
+			blink_shot = true
+			shot("26e_barrage_blink")
 		if not dive_shot and b.bi < b.plan.size() and b.plan[b.bi]["motion"] == "dive" and b.time_to_hit() < 0.13 and b.time_to_hit() > 0.05:
 			dive_shot = true
 			shot("26c_barrage_dive")
@@ -895,7 +955,7 @@ func _test_boss() -> void:
 		await get_tree().process_frame
 	var same_gap_row := 0
 	for i in range(1, gaps.size()):
-		if gaps[i] == gaps[i - 1] and motions[i] != "twin2" and motions[i + 1] != "twin2":
+		if gaps[i] == gaps[i - 1] and not str(motions[i]).begins_with("volley") and not str(motions[i + 1]).begins_with("volley"):
 			same_gap_row += 1
 	var same_motion_row := 0
 	for i in range(1, motions.size()):
@@ -914,7 +974,7 @@ func _test_boss() -> void:
 			small += 1
 		elif a >= 110:
 			bigs += 1
-	print("BARRAGE turns: small(<=60)=", small, " big(>=110)=", bigs, " other=", angs.size() - small - bigs - angs.count(0), " shadow_motion=", motions.has("shadow"), " arc_motion=", motions.has("arc"))
+	print("BARRAGE turns: small(<=60)=", small, " big(>=110)=", bigs, " other=", angs.size() - small - bigs - angs.count(0), " twin_motion=", motions.has("twin"), " blink=", motions.count("blink"), " volley_sets=", motions.count("volley"), " arc=", motions.count("arc"))
 	print("BARRAGE camera: off_deg_at_hit=", cam_off, " boss_on_screen=", on_screen, "/", cam_off.size())
 	print("BARRAGE dizzy: max_stun=%.2f dizzy_label_frames=%d" % [max_stun, dizzy_frames])
 	print("BARRAGE air: frames_in_air=", air_frames, " boss_on_screen_in_air=", air_seen, " min_gap=", gaps.min() if not gaps.is_empty() else 0.0)
