@@ -1,6 +1,7 @@
 extends Node
 ## 자동 점검: 봇이 던전을 직접 돌며 스크린샷을 남깁니다.
 ## 실행: godot --path . -- --test     (결과: tests/out/*.png)
+## 빠른 점검(쌍칼 고블린·파티클만): godot --path . -- --test --quick
 ## 봇은 빨간 빛 공격을 패링하고, 노란 빛 공격은 회피하고, 강화 평타로 반격합니다.
 
 var G: GameMain
@@ -14,6 +15,12 @@ var _max_tok := 0
 var _max_atk_all := 0
 var _min_ts := 1.0
 var _map_floor := 0
+## 켜면 봇은 이동·공격 없이 패링·회피만 합니다(쌍칼 고블린 연속 베기 확인용).
+var parry_only := false
+var _parry_times: Array[int] = []
+## 쌍칼 테스트 중 패링한 베기 번호(0 = 첫 베기, 1 = 두 번째 베기)
+var _twin: TwinGoblin
+var _twin_hits: Array[int] = []
 
 
 func _ready() -> void:
@@ -57,6 +64,15 @@ func until(cond: Callable, timeout: float) -> bool:
 
 func _run() -> void:
 	await wait(1.5)
+	if OS.get_cmdline_user_args().has("--quick"):
+		# 빠른 점검: 쌍칼 고블린 + 파티클 위치만
+		G.start_run()
+		await wait(1.5)
+		await _test_twin()
+		await _test_burst_pos()
+		print("TEST DONE")
+		get_tree().quit()
+		return
 	await shot("01_title")
 	await _test_settings()
 	G.start_run()
@@ -151,6 +167,8 @@ func _run() -> void:
 	var rx := G.player.vis.rotation.x
 	print("RESTART state=", G.state, " floor=", G.floor_n, " vis_rot_x=%.3f" % rx, " upright=", absf(rx) < 0.01)
 	await shot("12_restart")
+	await _test_twin()
+	await _test_burst_pos()
 	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ") min_time_scale=%.2f" % _min_ts)
 	print("TEST DONE")
 	get_tree().quit()
@@ -187,7 +205,7 @@ func _measure() -> void:
 		if g and (g.state == "wind" or g.state == "approach"):
 			atk += 1
 			if g.state == "wind" and g._flared:
-				var dur := Goblin.WIND_RED if g.kind == "red" else Goblin.WIND_YELLOW
+				var dur := g.wind_dur()
 				if g.t - (dur - Enemy.FLARE_LEAD) > 0.05:
 					_once("03c_flare_" + g.kind)
 		var a := e as Archer
@@ -220,7 +238,7 @@ func _physics_process(_d: float) -> void:
 		var g := e as Goblin
 		if g and g.state == "wind":
 			var d := g.global_position.distance_to(p.global_position)
-			var dur := Goblin.WIND_RED if g.kind == "red" else Goblin.WIND_YELLOW
+			var dur := g.wind_dur()
 			if g.kind == "red" and g.t / dur > 0.5:
 				_once("03_red_telegraph")
 			if g.kind == "yellow" and g.t / dur > 0.5:
@@ -243,6 +261,9 @@ func _physics_process(_d: float) -> void:
 			elif ar.yellow and d < 4.5:
 				var side := Vector3(-ar.vel.z, 0, ar.vel.x).normalized()
 				p.press_dodge(side)
+	if parry_only:
+		p.bot_move = Vector2.ZERO
+		return
 	# 공격 / 이동
 	var t := G.nearest_enemy(p.global_position, 99.0, null)
 	if t == null:
@@ -264,6 +285,9 @@ func _physics_process(_d: float) -> void:
 
 
 func _on_parried() -> void:
+	_parry_times.append(Time.get_ticks_msec())
+	if is_instance_valid(_twin):
+		_twin_hits.append(_twin.combo)
 	if _flags.has("05_parry"):
 		return
 	_once("05_parry")
@@ -368,3 +392,73 @@ func _test_parry_buffer() -> void:
 	print("PARRY_CHAIN success=", ok, " restarted=", p.parry_on and not p.parry_hit, " t=%.2f" % p.parry_t)
 	await wait(1.2)
 	bot = true
+
+
+## 쌍칼 고블린: 다른 적은 멈춰 두고 눈앞에 한 마리를 세운 뒤, 봇이 패링만 하며 연속 베기를 받아냄.
+## 첫 베기 → 두 번째 베기 순서로 둘 다 패링한 횟수 = 쌍칼 연속 베기를 끝까지 막아낸 횟수.
+func _test_twin() -> void:
+	var p := G.player
+	await until(func(): return G._intro <= 0.0, 5.0)
+	for e in G.enemies.duplicate():
+		G.enemies.erase(e)
+		if is_instance_valid(e):
+			e.queue_free()
+	G.token_holders.clear()
+	# 가장 넓게 트인 칸 한가운데로 옮겨서(카메라가 벽에 눌리지 않게) 화면 앞쪽 3m에 세움
+	var best_c = null
+	var best_o := -1
+	for c in G.dungeon.floor_cells():
+		var o: int = G.dungeon.openness(c)
+		if o > best_o:
+			best_o = o
+			best_c = c
+	p.global_position = G.dungeon.center(best_c) + Vector3(0, 0.05, 0)
+	var cf := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
+	var tg := TwinGoblin.new()
+	G.world.add_child(tg)
+	tg.global_position = G.open_spot(p.global_position + cf * 3.0, 0.05)
+	await wait(0.3)
+	tg.setup_floor(5)
+	tg.atk_cd = 0.3
+	G.enemies.append(tg)
+	_twin = tg
+	_twin_hits.clear()
+	tg.active = true
+	p.hp = 99
+	parry_only = true
+	bot = true
+	_parry_times.clear()
+	var combos := 0
+	var last_combo := 0
+	var gaps: Array[float] = []
+	var end := Time.get_ticks_msec() + 14000
+	while Time.get_ticks_msec() < end and is_instance_valid(tg):
+		if tg.combo == 1 and tg.state == "wind" and last_combo == 0:
+			combos += 1
+			gaps.append(snappedf(tg.gap, 0.01))
+			if combos == 1:
+				for k in 4:
+					await wait(0.12)
+					await shot("13_twin_goblin_%d" % k)
+					print("TWINSHOT ", k, " t=%.2f gap=%.2f ts=%.2f d=%.1f cam_d=%.1f" % [tg.t, tg.gap, Engine.time_scale, tg.global_position.distance_to(p.global_position), tg.global_position.distance_to(G.cam.global_position)])
+		last_combo = tg.combo if tg.state == "wind" else 0
+		await get_tree().process_frame
+	var doubles := 0
+	for i in range(1, _twin_hits.size()):
+		if _twin_hits[i - 1] == 0 and _twin_hits[i] == 1:
+			doubles += 1
+	print("TWIN combos=", combos, " parried_hits=", _twin_hits, " both_parried=", doubles, " gaps=", gaps, " player_hp_lost=", 99 - p.hp)
+	parry_only = false
+	bot = false
+
+
+## 파티클 위치: 맵 원점에서 먼 곳(플레이어 옆)에 불꽃을 터뜨려, 그 자리에 보이는지 사진으로 확인.
+func _test_burst_pos() -> void:
+	var p := G.player
+	p.global_position = G.open_spot(p.global_position, 0.05)
+	print("BURST at=", p.global_position.snapped(Vector3.ONE * 0.1), " dist_from_origin=%.1f" % Vector2(p.global_position.x, p.global_position.z).length())
+	for i in 3:
+		Fx3D.burst(p.chest() + G.player.forward() * 1.2, Color("ff3cf0"), 60, 3.0, 0.12, 1.2, 0.0)
+		p.press_dodge(Vector3.RIGHT)
+		await wait(0.12)
+	await shot("14_burst_at_player")

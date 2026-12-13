@@ -13,6 +13,15 @@ static func _free_after(n: Node, t: float) -> void:
 	n.get_tree().create_timer(t).timeout.connect(n.queue_free)
 
 
+## 파티클은 트리에 넣기 "전에" 위치를 정해야 합니다.
+## 넣은 뒤에 global_position을 바꾸면 같은 프레임의 첫 방출이 이전 위치(맵 원점)에서 터지는 버그가 있었습니다.
+static func _spawn(p: CPUParticles3D, pos: Vector3) -> void:
+	var r := _root()
+	p.position = r.global_transform.affine_inverse() * pos
+	r.add_child(p)
+	p.emitting = true
+
+
 static func label(text: String, color: Color, size: int = 96) -> Label3D:
 	var l := Label3D.new()
 	l.text = text
@@ -57,9 +66,7 @@ static func burst(pos: Vector3, color: Color, amount: int = 24, speed: float = 6
 	c.add_point(Vector2(0, 1))
 	c.add_point(Vector2(1, 0))
 	p.scale_amount_curve = c
-	_root().add_child(p)
-	p.global_position = pos
-	p.emitting = true
+	_spawn(p, pos)
 	_free_after(p, life + 0.4)
 
 
@@ -92,9 +99,7 @@ static func confetti(pos: Vector3, amount: int = 90) -> void:
 	g.offsets = PackedFloat32Array([0.0, 0.2, 0.4, 0.6, 0.8])
 	g.colors = PackedColorArray([Color("ff7eb6"), Color("ffd84a"), Color("5ad1ff"), Color("7be07b"), Color("b48cff")])
 	p.color_initial_ramp = g
-	_root().add_child(p)
-	p.global_position = pos
-	p.emitting = true
+	_spawn(p, pos)
 	_free_after(p, 2.8)
 
 

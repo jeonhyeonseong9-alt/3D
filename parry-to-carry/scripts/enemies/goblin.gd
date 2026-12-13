@@ -29,13 +29,17 @@ var aura_mat: StandardMaterial3D
 var disc: MeshInstance3D
 var disc_mat: StandardMaterial3D
 var _spark_t := 0.0
+## 몸 색(쌍칼 고블린 등 변종이 _init에서 바꿈)
+var skin_col := Color("7fcf6a")
+## 베기 궤적 방향(1 = 오른손, -1 = 왼손)
+var swing_dir := 1.0
 
 
 func _ready() -> void:
 	_setup_base(1.75, 0.5)
 	body = Node3D.new()
 	vis.add_child(body)
-	var skin := Color("7fcf6a")
+	var skin := skin_col
 	var b := Toon.add(body, Toon.sphere(0.52, 24), skin, Vector3(0, 0.62, 0))
 	b.scale = Vector3(1.0, 0.95, 0.95)
 	var belly := Toon.add(body, Toon.sphere(0.36, 18), Color("c8eeb0"), Vector3(0, 0.5, -0.24), false)
@@ -183,7 +187,7 @@ func _physics_process(delta: float) -> void:
 				atk_cd = 0.5
 		"wind":
 			t += delta
-			var dur := WIND_RED if kind == "red" else WIND_YELLOW
+			var dur := wind_dur()
 			var k := minf(t / dur, 1.0)
 			if kind == "red":
 				_face(p.global_position, delta, 6.0)
@@ -196,7 +200,7 @@ func _physics_process(delta: float) -> void:
 			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
 			set_glow(kind, k * 0.8 + flick * 0.5)
 			body.position.x = sin(t * 60.0) * 0.03 * k
-			_move(Vector3.ZERO)
+			_move(_wind_step(to, d))
 			if t >= dur:
 				_strike()
 		"recover":
@@ -209,6 +213,11 @@ func _physics_process(delta: float) -> void:
 				# 물러나서 다시 기다림
 				state = "wait"
 				atk_cd = randf_range(1.4, 2.6)
+
+
+## 공격 준비 중 이동(기본: 제자리). 쌍칼 고블린은 두 번째 베기 때 따라붙음.
+func _wind_step(_to: Vector3, _d: float) -> Vector3:
+	return Vector3.ZERO
 
 
 func _walk_anim(v: Vector3, delta: float) -> void:
@@ -244,16 +253,8 @@ func _strike() -> void:
 	to.y = 0.0
 	var d := to.length()
 	if kind == "red":
-		create_tween().tween_property(weapon, "rotation:x", -1.6, 0.07)
-		Fx3D.slash_arc(global_position + Vector3(0, 0.7, 0), rotation.y, Color(1.0, 0.4, 0.4), 2.4, false)
-		# 패링 판정은 넉넉하게(3.6m, 방향 무관), 맞는 판정은 3.0m 앞쪽
-		if d < 3.6 and p.try_parry(global_position + Vector3(0, 0.8, 0)):
+		if _red_hit():
 			_parried()
-			Sfx.play("slash", 0.8)
-			return
-		if d < 3.0 and (d < 0.6 or _fwd().dot(to / d) > 0.1):
-			p.hurt(global_position, 1)
-		Sfx.play("slash", 0.8)
 	else:
 		var tw := create_tween()
 		tw.tween_property(body, "rotation:y", body.rotation.y - TAU, 0.25)
@@ -269,6 +270,28 @@ func _strike() -> void:
 			if p.parry_on:
 				G.dodge_only_warn(p.chest())
 			p.hurt(global_position, 2)
+
+
+## 빨간 베기 한 번. 패링당했으면 true(반동 처리는 부르는 쪽에서).
+func _red_hit(pitch: float = 0.8) -> bool:
+	var p := GameMain.I.player
+	var to := p.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	create_tween().tween_property(weapon, "rotation:x", -1.6, 0.07)
+	Fx3D.slash_arc(global_position + Vector3(0, 0.7, 0), rotation.y, Color(1.0, 0.4, 0.4), 2.4, false, swing_dir)
+	Sfx.play("slash", pitch)
+	# 패링 판정은 넉넉하게(3.6m, 방향 무관), 맞는 판정은 3.0m 앞쪽
+	if d < 3.6 and p.try_parry(global_position + Vector3(0, 0.8, 0)):
+		return true
+	if d < 3.0 and (d < 0.6 or _fwd().dot(to / d) > 0.1):
+		p.hurt(global_position, 1)
+	return false
+
+
+## 지금 준비 중인 공격이 닿기까지 걸리는 시간.
+func wind_dur() -> float:
+	return WIND_RED if kind == "red" else WIND_YELLOW
 
 
 func _parried() -> void:

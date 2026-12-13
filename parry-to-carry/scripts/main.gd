@@ -13,6 +13,8 @@ signal parried
 
 const SLOT_FLOORS := [1, 3, 5]
 const WALL_H := 3.6
+## 쌍칼 고블린이 나오기 시작하는 층
+const TWIN_FLOOR := 5
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
@@ -1111,6 +1113,8 @@ func _pillar(c: Vector2) -> void:
 func _spawn_enemies() -> void:
 	var n := mini(2 + floor_n, 9)
 	var n_arch := clampi(int(round(n * 0.35)), 1, 4)
+	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
+	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 3)
 	var cands := dungeon.floor_cells()
 	cands.shuffle()
 	var used: Array[Vector3] = []
@@ -1119,6 +1123,8 @@ func _spawn_enemies() -> void:
 		if i < n_arch:
 			var a := Archer.new()
 			e = a
+		elif i < n_arch + n_twin:
+			e = TwinGoblin.new()
 		else:
 			var g := Goblin.new()
 			e = g
