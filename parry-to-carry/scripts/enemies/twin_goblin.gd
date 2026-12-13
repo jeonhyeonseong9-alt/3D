@@ -3,16 +3,33 @@ extends Goblin
 ## 쌍칼 고블린(5층부터). 양손에 칼을 들고 빨간 베기를 두 번 연달아 휘두릅니다.
 ## 첫 베기(오른손)를 패링해도 멈추지 않고 곧장 왼손으로 두 번째 베기가 들어옵니다.
 ## 두 번째까지 패링해야 크게 휘청입니다. 두 번째 베기 간격은 매번 조금씩 달라 박자를 외울 수 없습니다.
+##
+## 강공격(노란 빛, 패링 불가)은 일반 고블린의 회전베기 대신 원거리 "X자 검기"입니다.
+## - 멀리 있을 때(공격 차례를 받는 순간 WAVE_MIN_D 이상): WAVE_CHANCE 확률로 그 자리에서 쌍칼을 크게 휘둘러 검기를 날림.
+## - 붙어 있을 때: 더 낮은 BACKDASH_CHANCE 확률로 뒤로 고속 이동한 뒤 검기를 날림.
+## 검기가 지나갈 길은 바닥의 노란 반투명 띠로 미리 보이고, 안쪽 띠가 끝까지 차오르면 발사됩니다.
 
 const GAP_MIN := 0.5
 const GAP_MAX := 0.64
 ## 첫 베기를 패링당했을 때는 살짝만 밀림(바로 두 번째 베기로 이어짐)
 const FIRST_PARRY_KNOCK := 2.5
+const WAVE_MIN_D := 4.5
+const WAVE_WIND := 1.15     # 검기 준비 시간(쌍칼을 머리 위로 X자로 모음)
+const WAVE_LOCK := 0.35     # 발사 몇 초 전에 방향 고정(이후 띠가 깜빡임)
+const DASH_SPEED := 13.0
+const DASH_TIME := 0.32
 
 var combo := 0   # 0 = 첫 베기 준비, 1 = 두 번째 베기 준비
 var gap := 0.56
 var blade_r: Node3D
 var blade_l: Node3D
+## 검기 확률(일반 고블린 강공격 8%와 비슷하게 / 붙어 있을 때는 더 낮게)
+var wave_chance := 0.08
+var backdash_chance := 0.04
+var lane: Telegraph
+var wave_dir := Vector3.FORWARD
+var wave_len := 10.0
+var _ghost_t := 0.0
 
 
 func _init() -> void:
@@ -56,21 +73,39 @@ func setup_floor(floor_n: int) -> void:
 
 
 func wind_dur() -> float:
+	if state == "wave":
+		return WAVE_WIND
 	if kind == "red" and combo == 1:
 		return gap
 	return super.wind_dur()
 
 
+func grant_token() -> void:
+	super.grant_token()   # 보통은 다가가서 2연속 베기
+	var G := GameMain.I
+	var p := G.player.global_position
+	if global_position.distance_to(p) >= WAVE_MIN_D and randf() < wave_chance and G.dungeon.has_los(global_position, p):
+		_start_wave()   # 멀리 있으면 가끔 그 자리에서 검기
+
+
+## 가까이 붙어서 공격할 차례: 보통은 2연속 베기, 드물게 뒤로 빠진 뒤 검기.
 func _start_wind() -> void:
 	combo = 0
 	weapon = blade_r
 	swing_dir = 1.0
-	super._start_wind()
+	if randf() < backdash_chance:
+		_start_backdash()
+		return
+	state = "wind"
+	t = 0.0
+	_flared = false
+	kind = "red"   # 쌍칼 고블린의 근접 공격은 항상 빨강(패링 가능)
+	Sfx.play("warn", 1.0, -9.0)
 
 
 func _strike() -> void:
 	if kind != "red" or combo == 1:
-		super._strike()   # 노란 회전베기, 또는 두 번째 베기(여기서 토큰을 돌려줌)
+		super._strike()   # 두 번째 베기(여기서 토큰을 돌려줌)
 		return
 	# 첫 베기: 토큰은 그대로 쥐고 곧장 왼손 베기 준비
 	var parried := _red_hit(0.95)
@@ -82,7 +117,6 @@ func _strike() -> void:
 		var away := global_position - GameMain.I.player.global_position
 		away.y = 0.0
 		knock = (away.normalized() if away.length() > 0.01 else -_fwd()) * FIRST_PARRY_KNOCK
-		first.rotation = Vector3(-0.6, 0, 0.8)
 	combo = 1
 	weapon = blade_l
 	swing_dir = -1.0
@@ -99,11 +133,129 @@ func _wind_step(to: Vector3, d: float) -> Vector3:
 	return Vector3.ZERO
 
 
+func _physics_process(delta: float) -> void:
+	if state != "wave" and state != "backdash":
+		super._physics_process(delta)
+		return
+	if dead:
+		return
+	if _common(delta):
+		return
+	var G := GameMain.I
+	if not active or G.state != "play":
+		_move(Vector3.ZERO)
+		return
+	var p := G.player
+	var to := p.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	match state:
+		"backdash":
+			# 뒤로 고속 이동(잔상) → 끝나거나 벽에 닿으면 검기 준비
+			t += delta
+			_face(p.global_position, delta, 20.0)
+			var away := -to / maxf(d, 0.01)
+			_move(away * DASH_SPEED * (1.0 - 0.5 * t / DASH_TIME))
+			_ghost_t -= delta
+			if _ghost_t <= 0.0:
+				_ghost_t = 0.05
+				Fx3D.afterimage(global_position, 0.75, Color(1.0, 0.55, 0.3), 0.3)
+			if t >= DASH_TIME or (t > 0.1 and is_on_wall()):
+				_start_wave()
+		"wave":
+			t += delta
+			var k := minf(t / WAVE_WIND, 1.0)
+			var locked := t >= WAVE_WIND - WAVE_LOCK
+			if not locked:
+				_face(p.global_position, delta, 12.0)
+				if d > 0.1:
+					wave_dir = to / d
+				wave_len = G.ray_len(global_position + Vector3(0, 0.95, 0), wave_dir, 24.0)
+			# 쌍칼을 머리 위로 X자로 모았다가(기 모으기) 한 번에 내리침
+			var e := 1.0 - pow(1.0 - k, 2.0)
+			blade_r.rotation = Vector3(lerpf(0.0, 2.5, e), 0.0, lerpf(0.0, -0.7, e))
+			blade_l.rotation = Vector3(lerpf(0.0, 2.5, e), 0.0, lerpf(0.0, 0.7, e))
+			body.position.x = sin(t * 50.0) * 0.025 * k
+			if not _flared and t >= WAVE_WIND - FLARE_LEAD:
+				_flared = true
+				flash_cue(global_position + Vector3(0, 1.5, 0), "yellow")
+			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
+			set_glow("yellow", k * 0.8 + flick * 0.5)
+			if lane:
+				var la := (1.0 if fmod(t, 0.1) < 0.05 else 0.4) if locked else 0.3 + 0.4 * k
+				lane.lane(global_position + wave_dir * 0.4, wave_dir, maxf(wave_len - 0.4, 0.5), SwordWave.LANE_W, k, la)
+			_move(Vector3.ZERO)
+			if t >= WAVE_WIND:
+				_release_wave()
+
+
+func _start_backdash() -> void:
+	state = "backdash"
+	t = 0.0
+	_ghost_t = 0.0
+	Sfx.play("dash", 0.8)
+	Sfx.play("vanish", 1.2, -6.0)
+
+
+func _start_wave() -> void:
+	state = "wave"
+	t = 0.0
+	_flared = false
+	kind = "yellow"
+	combo = 0
+	var p := GameMain.I.player.global_position
+	var to := Vector3(p.x - global_position.x, 0, p.z - global_position.z)
+	if to.length() > 0.1:
+		wave_dir = to.normalized()
+	_clear_lane()
+	lane = Telegraph.make("lane", YELLOW)
+	GameMain.I.world.add_child(lane)
+	Sfx.play("warn_spike", 0.9, -4.0)
+	Sfx.play("charge", 1.3, -6.0)
+
+
+func _release_wave() -> void:
+	var G := GameMain.I
+	state = "recover"
+	t = 0.0
+	give_back_token()
+	set_glow("", 0.0)
+	body.position.x = 0.0
+	var w := SwordWave.new()
+	w.setup(global_position + wave_dir * 0.6, wave_dir, maxf(wave_len - 0.6, 1.0))
+	G.world.add_child(w)
+	_clear_lane()
+	# 내리치기 → 잠시 뒤 칼을 거둠
+	var tw := create_tween().set_parallel()
+	tw.tween_property(blade_r, "rotation", Vector3(-1.4, 0.0, 0.9), 0.08)
+	tw.tween_property(blade_l, "rotation", Vector3(-1.4, 0.0, -0.9), 0.08)
+	tw.chain().tween_interval(0.3)
+	tw.chain().tween_property(blade_r, "rotation", Vector3.ZERO, 0.3)
+	tw.parallel().tween_property(blade_l, "rotation", Vector3.ZERO, 0.3)
+	Fx3D.slash_arc(global_position + Vector3(0, 0.9, 0), rotation.y, Color(1.0, 0.85, 0.3), 2.2, true, 1.0)
+	Fx3D.slash_arc(global_position + Vector3(0, 0.9, 0), rotation.y, Color(1.0, 0.85, 0.3), 2.2, true, -1.0)
+	Sfx.play("slash_big", 1.15)
+	Sfx.play("swoosh", 0.6)
+	G.add_shake(0.25)
+
+
+func _clear_lane() -> void:
+	if is_instance_valid(lane):
+		lane.vanish(0.2)
+	lane = null
+
+
 func interrupt(t_: float) -> void:
 	super.interrupt(t_)
 	combo = 0
+	_clear_lane()
 	if blade_r:
 		blade_r.rotation = Vector3.ZERO
 		blade_l.rotation = Vector3.ZERO
 		weapon = blade_r
 	swing_dir = 1.0
+
+
+func die() -> void:
+	_clear_lane()
+	super.die()

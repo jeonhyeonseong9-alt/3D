@@ -4,11 +4,12 @@ extends RefCounted
 ##
 ## 방은 2m 칸으로 된 지도입니다. 1 = 바닥, 0 = 벽(돌덩이).
 ## 모양: 큰 홀, 십자, 회랑(가운데가 막힌 고리), 두 방(통로로 연결), ㄱ자, T자, 팔각 투기장.
+## 보스 층은 둥근 "보스 투기장"(arena) 하나로 고정입니다(장애물 없음).
 ## 몬스터는 벽에 막히면 지도를 따라 돌아서 옵니다(바닥 칸 거리 지도 = 흐름장).
 
 const C := 2.0   # 한 칸 크기(m)
 const SHAPES := ["hall", "cross", "ring", "twin", "ell", "tee", "octagon"]
-const SHAPE_NAMES := {"hall": "큰 홀", "cross": "십자 방", "ring": "회랑", "twin": "이어진 두 방", "ell": "ㄱ자 방", "tee": "T자 방", "octagon": "팔각 투기장"}
+const SHAPE_NAMES := {"hall": "큰 홀", "cross": "십자 방", "ring": "회랑", "twin": "이어진 두 방", "ell": "ㄱ자 방", "tee": "T자 방", "octagon": "팔각 투기장", "arena": "보스 투기장"}
 
 var gw := 0
 var gh := 0
@@ -58,17 +59,20 @@ func openness(c: Vector2i, r: int = 1) -> int:
 
 # ───────────────────────── 생성
 
-func generate(rng: RandomNumberGenerator) -> void:
+func generate(rng: RandomNumberGenerator, force_shape: String = "") -> void:
 	_fields.clear()
 	var W := rng.randi_range(14, 17)
 	var H := rng.randi_range(16, 19)
+	if force_shape == "arena":
+		W = 13
+		H = 15
 	gw = W + 2
 	gh = H + 2
 	cells = PackedByteArray()
 	cells.resize(gw * gh)
 	cells.fill(0)
 	origin = Vector2(-gw * C * 0.5, -gh * C * 0.5)
-	shape = SHAPES[rng.randi() % SHAPES.size()]
+	shape = force_shape if force_shape != "" else SHAPES[rng.randi() % SHAPES.size()]
 	match shape:
 		"hall":
 			_rect(0, 0, W, H, 1)
@@ -98,6 +102,16 @@ func generate(rng: RandomNumberGenerator) -> void:
 			_rect(0, 0, W, 7, 1)
 			var sw := 7
 			_rect((W - sw) / 2, 6, sw, H - 6, 1)
+		"arena":
+			# 둥근 투기장(지름 약 26~30m)
+			var cx := (W - 1) * 0.5
+			var cy := (H - 1) * 0.5
+			for y in H:
+				for x in W:
+					var ex := (x - cx) / (W * 0.5)
+					var ey := (y - cy) / (H * 0.5)
+					if ex * ex + ey * ey <= 1.0:
+						cells[(y + 1) * gw + (x + 1)] = 1
 		"octagon":
 			_rect(0, 0, W, H, 1)
 			var cut := 4

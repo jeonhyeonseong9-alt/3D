@@ -15,6 +15,13 @@ const SLOT_FLOORS := [1, 3, 5]
 const WALL_H := 3.6
 ## 쌍칼 고블린이 나오기 시작하는 층
 const TWIN_FLOOR := 5
+## 보스 층 간격(10층, 20층, 30층 …). 보스를 쓰러뜨려도 런은 계속 이어집니다.
+const BOSS_EVERY := 10
+## 보스 최종 공격(연타): 제한 시간, 한 번 누를 때 차는 양, 초당 줄어드는 양.
+## 초당 약 5.5번 넘게 눌러야 제한 시간 안에 가득 찹니다.
+const FIN_TIME := 4.0
+const FIN_PER_CLICK := 0.1
+const FIN_DECAY := 0.3
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
@@ -31,6 +38,14 @@ var parry_count := 0
 var stats := {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
 var test_mode := false
 
+var env: Environment
+## 지금 층의 보스(없으면 null)
+var boss: Boss
+## 최종 공격(연타) 진행 중
+var finisher_on := false
+var fin_gauge := 0.0
+var fin_left := 0.0
+var _real_us := 0
 var world: Node3D
 var fx_root: Node3D
 var player: Player
@@ -112,7 +127,7 @@ func _setup_input() -> void:
 
 
 func _setup_env() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0c0912")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
@@ -193,6 +208,10 @@ func _process(delta: float) -> void:
 	cam.v_offset = randf_range(-1.0, 1.0) * s * 0.3
 	_update_time()
 	var rd := delta / maxf(Engine.time_scale, 0.02)   # 실제 시간
+	# 최종 공격 제한 시간은 실제 시계로(멈칫·슬로우 영향 없음)
+	var now_us := Time.get_ticks_usec()
+	_update_finisher(clampf((now_us - _real_us) / 1000000.0, 0.0, 0.1) if _real_us > 0 else 0.0)
+	_real_us = now_us
 	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
 	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():
@@ -371,6 +390,23 @@ func inner_slot(e: Enemy) -> Vector3:
 
 
 func _separate_enemies() -> void:
+	# 플레이어와 겹치지 않게: 보스는 무거워서 플레이어를 밀어내고, 다른 적은 스스로 비켜섭니다.
+	var pp := player.global_position
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var b := e as Boss
+		if b and b.state in ["barrage", "groggy", "dying", "step"]:
+			continue
+		var dp := e.global_position - pp
+		dp.y = 0.0
+		var md := e.radius + 0.4
+		if dp.length() < md and dp.length() > 0.001:
+			var push := dp.normalized() * (md - dp.length())
+			if b:
+				player.global_position -= push
+			else:
+				e.global_position += push
 	for i in enemies.size():
 		var a := enemies[i]
 		if not is_instance_valid(a) or a.dead:
@@ -457,6 +493,9 @@ func start_run() -> void:
 
 func _enter_floor() -> void:
 	_reset_time()
+	finisher_on = false
+	hud.show_finisher(false)
+	set_boss_mood(false, true)
 	slots_open = 1
 	for i in 3:
 		if floor_n >= SLOT_FLOORS[i]:
@@ -472,6 +511,10 @@ func _enter_floor() -> void:
 	player.input_enabled = true
 	if not test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if is_boss_floor():
+		_intro = 1.6
+		hud.banner("지하 %d층 · 보스" % floor_n, Boss.TITLE, Boss.EYE, 2.4)
+		return
 	var sub := "몬스터를 모두 쓰러뜨리세요"
 	if floor_n > 1 and SLOT_FLOORS.has(floor_n):
 		sub = "검에 유물 장착 칸이 하나 더 열렸어요!  (I 키)"
@@ -535,11 +578,19 @@ func on_parry(pos: Vector3) -> void:
 	Fx3D.ring(pos, Color.WHITE, 2.0)
 	Fx3D.ring(player.global_position + Vector3(0, 0.1, 0), Color("ffe9a0"), 3.6, true)
 	Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
-	hud.flash_parry()
+	# 연속 패링이면 멈칫·슬로우를 약하게. 보스 난타 중에는 슬로우 없이 짧은 멈칫만(박자가 무너지지 않게).
+	var now := Time.get_ticks_usec()
+	_parry_chain = _parry_chain + 1 if now - _last_parry_us < CHAIN_WINDOW_US else 0
+	_last_parry_us = now
+	var in_barrage := is_instance_valid(boss) and boss.in_barrage()
+	hud.flash_parry(0.3 if in_barrage or _parry_chain > 0 else 0.55)
 	add_shake(0.5)
 	fov_kick(0.6)
-	hitstop(0.08)
-	slowmo()
+	if in_barrage:
+		hitstop(0.045)
+	else:
+		hitstop(0.08 if _parry_chain == 0 else 0.05)
+		slowmo(SLOW_CHAIN[mini(_parry_chain, SLOW_CHAIN.size() - 1)])
 	if has_relic("bell"):
 		# 종: 주변 광역 충격파(피해 + 밀쳐내기, 기절 없음)
 		var r := 4.2
@@ -613,13 +664,22 @@ func dodge_only_warn(pos: Vector3) -> void:
 # ───────────────────────── 시간 연출 (히트스톱 + 슬로우)
 # 실제 시간 기준으로 매 프레임 Engine.time_scale을 계산합니다. 둘이 겹치면 더 느린 쪽.
 
-const SLOW_MIN := 0.45    # 슬로우가 가장 깊을 때 속도(가볍게)
-const SLOW_IN := 0.08     # 느려지는 데 걸리는 시간(짧게)
-const SLOW_HOLD := 0.15   # 가장 느린 상태 유지
-const SLOW_TOTAL := 1.0   # 전체 1초 — 나머지 0.77초 동안 원래 속도로(페이드 아웃이 더 김)
+const SLOW_MIN := 0.58    # 슬로우가 가장 깊을 때 속도(예전 0.45에서 덜 느리게)
+const SLOW_IN := 0.07     # 느려지는 데 걸리는 시간(짧게)
+const SLOW_HOLD := 0.1    # 가장 느린 상태 유지
+const SLOW_TOTAL := 0.8   # 전체 0.8초(예전 1초) — 나머지 동안 원래 속도로(페이드 아웃이 더 김)
+## 연속 패링: 1.3초 안에 또 패링하면 슬로우를 약하고 짧게(템포가 과하게 늘어지지 않게).
+## 값 = 슬로우 깊이(1 = 기본, 0 = 슬로우 없음). 첫 패링, 두 번째, 세 번째 이후.
+const SLOW_CHAIN := [1.0, 0.45, 0.2]
+const CHAIN_WINDOW_US := 1300000
 
 var _hs_end := 0
 var _slow_start := -1
+var _slow_min := SLOW_MIN
+var _slow_total := SLOW_TOTAL
+var _slow_from := 1.0
+var _parry_chain := 0
+var _last_parry_us := -10000000
 var _time_locked := false
 
 
@@ -627,7 +687,13 @@ func hitstop(dur: float) -> void:
 	_hs_end = maxi(_hs_end, Time.get_ticks_usec() + int(dur * 1000000.0))
 
 
-func slowmo() -> void:
+## depth: 1 = 기본 슬로우, 0 = 없음, 1보다 크면 더 깊고 길게(보스 마무리 등).
+func slowmo(depth: float = 1.0) -> void:
+	if depth <= 0.01:
+		return
+	_slow_from = slow_factor()
+	_slow_min = lerpf(1.0, SLOW_MIN, depth)
+	_slow_total = SLOW_TOTAL * (lerpf(0.55, 1.0, depth) if depth <= 1.0 else depth)
 	_slow_start = Time.get_ticks_usec()
 
 
@@ -635,16 +701,16 @@ func slow_factor() -> float:
 	if _slow_start < 0:
 		return 1.0
 	var t := (Time.get_ticks_usec() - _slow_start) / 1000000.0
-	if t >= SLOW_TOTAL:
+	if t >= _slow_total:
 		_slow_start = -1
 		return 1.0
 	if t < SLOW_IN:
 		var k := t / SLOW_IN
-		return lerpf(1.0, SLOW_MIN, 1.0 - (1.0 - k) * (1.0 - k))
+		return lerpf(_slow_from, _slow_min, 1.0 - (1.0 - k) * (1.0 - k))
 	if t < SLOW_IN + SLOW_HOLD:
-		return SLOW_MIN
-	var k2 := (t - SLOW_IN - SLOW_HOLD) / (SLOW_TOTAL - SLOW_IN - SLOW_HOLD)
-	return lerpf(SLOW_MIN, 1.0, k2 * k2)
+		return _slow_min
+	var k2 := (t - SLOW_IN - SLOW_HOLD) / (_slow_total - SLOW_IN - SLOW_HOLD)
+	return lerpf(_slow_min, 1.0, k2 * k2)
 
 
 func _update_time() -> void:
@@ -655,8 +721,9 @@ func _update_time() -> void:
 	if Time.get_ticks_usec() < _hs_end:
 		ts = minf(ts, 0.02)
 	Engine.time_scale = ts
-	AudioServer.playback_speed_scale = lerpf(0.7, 1.0, (sf - SLOW_MIN) / (1.0 - SLOW_MIN))
-	hud.set_slow(1.0 - (sf - SLOW_MIN) / (1.0 - SLOW_MIN))
+	var deep := clampf((1.0 - sf) / (1.0 - SLOW_MIN), 0.0, 1.0)
+	AudioServer.playback_speed_scale = lerpf(1.0, 0.7, deep)
+	hud.set_slow(deep)
 
 
 func _reset_time() -> void:
@@ -696,6 +763,12 @@ func nearest_threat(from: Vector3, maxd: float):
 			if d2 < bd:
 				bd = d2
 				best = g.global_position
+		var b := e as Boss
+		if b and b.is_threat():
+			var d3 := b.global_position.distance_to(from)
+			if d3 < bd + 6.0:   # 보스는 커서 조금 멀어도 우선
+				bd = d3
+				best = b.global_position
 	return best
 
 
@@ -863,12 +936,13 @@ func build_room() -> void:
 	torches.clear()
 	pillars.clear()
 	chest = null
+	boss = null
 	world = Node3D.new()
 	add_child(world)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = floor_n * 7919 + randi() % 100000
 	dungeon = Dungeon.new()
-	dungeon.generate(rng)
+	dungeon.generate(rng, "arena" if is_boss_floor() else "")
 	var D := dungeon
 	room_w = D.gw * Dungeon.C
 	room_d = D.gh * Dungeon.C
@@ -954,7 +1028,7 @@ func build_room() -> void:
 		if D.openness(c, 1) == 9 and D.center(c).distance_to(sc) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
 			open_cells.append(c)
 	_shuffle(open_cells, rng)
-	var n_pillar := rng.randi_range(2, 5)
+	var n_pillar := 0 if is_boss_floor() else rng.randi_range(2, 5)   # 보스 투기장은 탁 트이게
 	for c in open_cells:
 		if pillars.size() >= n_pillar:
 			break
@@ -1111,6 +1185,9 @@ func _pillar(c: Vector2) -> void:
 
 
 func _spawn_enemies() -> void:
+	if is_boss_floor():
+		_spawn_boss()
+		return
 	var n := mini(2 + floor_n, 9)
 	var n_arch := clampi(int(round(n * 0.35)), 1, 4)
 	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
@@ -1148,3 +1225,119 @@ func _spawn_enemies() -> void:
 		enemies.append(e)
 		e.vis.scale = Vector3.ONE * 0.1
 		e.vis.create_tween().tween_property(e.vis, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+# ───────────────────────── 보스
+
+func is_boss_floor() -> bool:
+	return floor_n % BOSS_EVERY == 0
+
+
+## 보스는 투기장 가운데, 플레이어(남쪽 입구)와 먼 쪽에 혼자 섭니다(1대1 결투).
+func _spawn_boss() -> void:
+	var b := Boss.new()
+	# 입구 벽에 카메라가 눌리지 않게 플레이어를 몇 걸음 안쪽에서 시작
+	for k in [6.0, 4.0, 2.0]:
+		var inner := player.global_position + Vector3(0, 0, -k)
+		if dungeon.is_floor(inner) and dungeon.openness(dungeon.cell_of(inner), 1) == 9:
+			player.global_position = inner
+			break
+	var pos := Vector3.ZERO
+	var best := -1.0
+	for c in dungeon.floor_cells():
+		var p := dungeon.center(c)
+		if dungeon.openness(c, 2) < 25:
+			continue
+		var d := p.distance_to(player.global_position)
+		var score := d - absf(p.x) * 0.8   # 가운데 줄에 가깝게
+		if d < 15.0 and score > best:
+			best = score
+			pos = p
+	world.add_child(b)
+	b.global_position = pos
+	b.setup_floor(floor_n)
+	enemies.append(b)
+	boss = b
+
+
+## from에서 dir 방향으로 벽·기둥에 닿기까지의 거리(최대 maxd). 레이저·검기 길이에 씀.
+func ray_len(from: Vector3, dir: Vector3, maxd: float) -> float:
+	var d := dir.normalized()
+	var step := 0.2
+	var t := step
+	while t < maxd:
+		var p := from + d * t
+		if not inside_room(p) or hits_pillar(p) or p.y < 0.0:
+			return maxf(t - step, 0.1)
+		t += step
+	return maxd
+
+
+## 보스 난타 분위기: 방이 어두워지고 카메라가 조금 멀어져 사방이 보이게.
+func set_boss_mood(on: bool, instant: bool = false) -> void:
+	var amb := 0.2 if on else 0.55
+	var arm := 8.6 if on else 6.8
+	var fog := Color("2a1240") if on else Color("1c1530")
+	if instant:
+		env.ambient_light_energy = amb
+		env.fog_light_color = fog
+		spring.spring_length = arm
+		return
+	var tw := create_tween().set_parallel()
+	tw.set_ignore_time_scale(true)
+	tw.tween_property(env, "ambient_light_energy", amb, 0.6)
+	tw.tween_property(env, "fog_light_color", fog, 0.6)
+	tw.tween_property(spring, "spring_length", arm, 0.8).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## 최종 공격 시작: 쓰러진 보스에게 좌클릭을 빠르게 연타하면 게이지가 차고, 가득 차면 마무리 일격.
+func finisher_start() -> void:
+	finisher_on = true
+	fin_gauge = 0.0
+	fin_left = FIN_TIME
+	player.finisher = true
+	player.parry_only = false
+	hud.show_finisher(true)
+	hud.banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2)
+
+
+func finisher_click() -> void:
+	if not finisher_on or not is_instance_valid(boss):
+		return
+	fin_gauge = minf(fin_gauge + FIN_PER_CLICK, 1.0)
+	player.finisher_swing(boss.aim_point())
+	boss.finisher_hit(fin_gauge)
+	if fin_gauge >= 1.0:
+		_finisher_end(true)
+
+
+func _update_finisher(rd: float) -> void:
+	if not finisher_on:
+		return
+	if state != "play" or not is_instance_valid(boss):
+		_finisher_end(false)
+		return
+	fin_left -= rd
+	fin_gauge = maxf(fin_gauge - FIN_DECAY * rd, 0.0)
+	hud.set_finisher(fin_gauge, fin_left / FIN_TIME)
+	if fin_left <= 0.0:
+		_finisher_end(false)
+
+
+func _finisher_end(ok: bool) -> void:
+	finisher_on = false
+	player.finisher = false
+	hud.show_finisher(false)
+	if not is_instance_valid(boss) or state != "play":
+		return
+	if ok:
+		boss.final_blow()
+	else:
+		boss.get_up()
+
+
+## 테스트용: 바로 원하는 층으로.
+func debug_goto_floor(n: int) -> void:
+	floor_n = n
+	player.reset_state(false)
+	_enter_floor()

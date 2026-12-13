@@ -36,6 +36,16 @@ var over_layer: Control
 var inventory: Inventory
 var settings: SettingsPanel
 var _btw: Tween
+## 보스 체력 막대(위 가운데)
+var boss_box: VBoxContainer
+var boss_name: Label
+var boss_fill: Panel
+var boss_sub: Label
+## 최종 공격 연타 게이지(아래 가운데)
+var fin_box: VBoxContainer
+var fin_fill: Panel
+var fin_time: Panel
+var fin_lbl: Label
 var _t := 0.0
 
 
@@ -215,6 +225,63 @@ func _ready() -> void:
 	left_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(left_lbl)
 
+	# 위 가운데(층 아래): 보스 체력
+	boss_box = VBoxContainer.new()
+	boss_box.anchor_left = 0.5
+	boss_box.anchor_right = 0.5
+	boss_box.offset_top = 92
+	boss_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	boss_box.add_theme_constant_override("separation", 4)
+	boss_box.visible = false
+	hud_root.add_child(boss_box)
+	boss_name = lbl("", F_DISP, 26, Color("e6d2ff"), 10)
+	boss_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_box.add_child(boss_name)
+	var bbg := Panel.new()
+	bbg.custom_minimum_size = Vector2(560, 22)
+	bbg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 11, 3, Color("8a7fa0")))
+	boss_box.add_child(bbg)
+	boss_fill = Panel.new()
+	boss_fill.position = Vector2(4, 4)
+	boss_fill.size = Vector2(552, 14)
+	boss_fill.add_theme_stylebox_override("panel", sb(Color("b06cff"), 7))
+	bbg.add_child(boss_fill)
+	boss_sub = lbl("", F_BOLD, 18, Color("ffd84a"), 7)
+	boss_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_box.add_child(boss_sub)
+
+	# 아래 가운데: 최종 공격 연타 게이지
+	fin_box = VBoxContainer.new()
+	fin_box.anchor_left = 0.5
+	fin_box.anchor_right = 0.5
+	fin_box.anchor_top = 1.0
+	fin_box.anchor_bottom = 1.0
+	fin_box.offset_top = -250
+	fin_box.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	fin_box.add_theme_constant_override("separation", 6)
+	fin_box.visible = false
+	hud_root.add_child(fin_box)
+	fin_lbl = lbl("연타!  좌클릭", F_DISP, 46, Player.EMP_COL, 14)
+	fin_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fin_box.add_child(fin_lbl)
+	var fbg := Panel.new()
+	fbg.custom_minimum_size = Vector2(460, 30)
+	fbg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 15, 3, Color.WHITE))
+	fin_box.add_child(fbg)
+	fin_fill = Panel.new()
+	fin_fill.position = Vector2(4, 4)
+	fin_fill.size = Vector2(0, 22)
+	fin_fill.add_theme_stylebox_override("panel", sb(Player.EMP_COL, 11))
+	fbg.add_child(fin_fill)
+	var tbg := Panel.new()
+	tbg.custom_minimum_size = Vector2(460, 8)
+	tbg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 4))
+	fin_box.add_child(tbg)
+	fin_time = Panel.new()
+	fin_time.size = Vector2(460, 8)
+	fin_time.add_theme_stylebox_override("panel", sb(Color("ff8a8a"), 4))
+	tbg.add_child(fin_time)
+
 	# 아래 가운데: 강화 평타
 	emp_lbl = lbl("강화 평타 준비!  좌클릭", F_DISP, 30, Player.EMP_COL, 12)
 	emp_lbl.anchor_left = 0.5
@@ -382,6 +449,7 @@ func update_live(G: GameMain) -> void:
 	left_lbl.text = ("남은 몬스터 %d" % left) if left > 0 else "북쪽 문이 열렸어요"
 	emp_lbl.visible = p.empowered
 	emp_lbl.text = "검은 심장 강화 평타!  좌클릭" if p.empowered and G.has_relic("black_heart") else "강화 평타 준비!  좌클릭"
+	_update_boss(G)
 
 
 func set_relics(equipped: Array, slots_open: int) -> void:
@@ -579,8 +647,8 @@ func threat_cue(world_pos: Vector3, color: Color) -> void:
 
 
 ## 패링 성공: 화면 전체가 하얗게 번쩍.
-func flash_parry() -> void:
-	parry_rect.color.a = 0.55
+func flash_parry(a: float = 0.55) -> void:
+	parry_rect.color.a = a
 	var tw := create_tween()
 	tw.set_ignore_time_scale(true)
 	tw.tween_property(parry_rect, "color:a", 0.0, 0.35).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -608,3 +676,45 @@ func _update_parry(p: Player) -> void:
 		st.bg_color = Player.EMP_COL
 		parry_lbl.text = "준비"
 		parry_lbl.add_theme_color_override("font_color", Player.EMP_COL)
+
+
+func _update_boss(G: GameMain) -> void:
+	var b := G.boss
+	var on := is_instance_valid(b) and not b.dead and G.state == "play"
+	boss_box.visible = on
+	# 보스 막대가 있으면 가운데 안내 문구를 조금 아래로(겹치지 않게)
+	var ba := 0.34 if on else 0.24
+	banner_box.anchor_top = ba
+	banner_box.anchor_bottom = ba
+	if not on:
+		return
+	boss_name.text = Boss.TITLE
+	var k := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
+	boss_fill.size.x = 552.0 * k
+	var st := boss_fill.get_theme_stylebox("panel") as StyleBoxFlat
+	if b.in_barrage():
+		st.bg_color = Color("ff5a7a").lerp(Color("ffd84a"), 0.5 + 0.5 * sin(_t * 12.0))
+		boss_sub.text = "최후의 발악!  패링만 가능  ·  %d / %d" % [b.barrage_parried, b.barrage_total]
+	elif b.state == "groggy":
+		st.bg_color = Player.EMP_COL
+		boss_sub.text = "쓰러졌다!  좌클릭 연타!"
+	else:
+		st.bg_color = Color("ff5a7a") if b.phase2 else Color("b06cff")
+		boss_sub.text = "분노" if b.phase2 else ""
+		return
+	emp_lbl.visible = false   # 난타·최종 공격 중에는 강화 평타 안내를 숨김
+
+
+func show_finisher(on: bool) -> void:
+	if fin_box:
+		fin_box.visible = on
+		fin_fill.size.x = 0.0
+		fin_time.size.x = 460.0
+
+
+## g = 연타 게이지(0~1), time_k = 남은 시간(0~1)
+func set_finisher(g: float, time_k: float) -> void:
+	fin_fill.size.x = 452.0 * clampf(g, 0.0, 1.0)
+	fin_time.size.x = 460.0 * clampf(time_k, 0.0, 1.0)
+	fin_lbl.scale = Vector2.ONE * (1.0 + 0.06 * sin(_t * 30.0))
+	fin_lbl.pivot_offset = fin_lbl.size * 0.5

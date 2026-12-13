@@ -44,6 +44,8 @@ func _ready() -> void:
 	lib["parry_heavy"] = _make(1.4, _s_parry_heavy)
 	lib["charge"] = _make(1.5, _s_charge)
 	lib["clash"] = _make(0.8, _s_clash)
+	lib["roar"] = _make(1.5, _s_roar)
+	lib["vanish"] = _make(0.28, _s_vanish)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -349,3 +351,22 @@ func _s_clash(t: float) -> float:
 		var t2 := t - 0.025
 		v += sin(TAU * 4420.0 * t2) * 0.1 * exp(-t2 * 12.0)
 	return clampf(v, -1.0, 1.0)
+
+
+# 보스 포효: 낮게 으르렁거리는 톱니파 + 거친 숨소리, 점점 커졌다 사라짐
+func _s_roar(t: float) -> float:
+	var k := t / _dur
+	var env := minf(t / 0.15, 1.0) * pow(1.0 - k, 1.4)
+	var f := 72.0 + 26.0 * sin(TAU * 2.5 * t) + 30.0 * (1.0 - k)
+	var saw := fmod(f * t, 1.0) * 2.0 - 1.0
+	var growl := saw * (0.65 + 0.35 * sin(TAU * 31.0 * t))
+	var breath := _lowpass(_noise(), 0.18) * 0.7
+	return (_lowpass(growl, 0.2) * 0.75 + breath) * env * 0.9
+
+
+# 그림자 걸음(사라졌다 나타남): 거꾸로 빨려 드는 바람 소리
+func _s_vanish(t: float) -> float:
+	var k := t / _dur
+	var n := _noise()
+	var hp := n - _lowpass(n, 0.05 + 0.4 * k)
+	return hp * k * k * 0.8 * (1.0 if k < 0.92 else (1.0 - k) / 0.08)

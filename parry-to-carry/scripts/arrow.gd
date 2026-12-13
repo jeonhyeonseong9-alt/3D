@@ -1,6 +1,6 @@
 class_name Arrow
 extends Node3D
-## 해골 궁수의 화살.
+## 해골 궁수의 화살(보스가 던지는 단검도 같은 규칙: dagger = true면 단검 모양).
 ## 빨간 화살은 패링하면 쏜 궁수에게 되돌아가 피해를 줍니다. 노란 마법 화살은 패링 불가.
 
 const HIT_R := 0.55
@@ -15,6 +15,7 @@ var target: Enemy
 var life := 4.0
 var warned := false
 var light: OmniLight3D
+var dagger := false
 
 
 func setup(from: Vector3, to: Vector3, speed: float, is_yellow: bool, src: Enemy) -> void:
@@ -26,7 +27,15 @@ func setup(from: Vector3, to: Vector3, speed: float, is_yellow: bool, src: Enemy
 
 func _ready() -> void:
 	var col := Enemy.YELLOW if yellow else Enemy.RED
-	if yellow:
+	if dagger:
+		# 휜 단검: 손잡이 + 넓은 날 + 빛나는 날끝
+		var blade := Toon.add(self, Toon.box(Vector3(0.09, 0.03, 0.5)), Color("d9dcef"), Vector3(0, 0, -0.12), true, 0.6)
+		blade.rotation.y = 0.08
+		var tip := Toon.add(self, Toon.cyl(0.0, 0.05, 0.16, 4), col, Vector3(0, 0, -0.44), true, 3.0)
+		tip.rotation.x = -PI / 2
+		Toon.add(self, Toon.box(Vector3(0.22, 0.04, 0.05)), Color("3d2b5c"), Vector3(0, 0, 0.15))
+		Toon.add(self, Toon.cyl(0.03, 0.03, 0.2, 6), Color("5a3a2c"), Vector3(0, 0, 0.27), false).rotation.x = PI / 2
+	elif yellow:
 		var orb := Toon.add(self, Toon.sphere(0.16, 12), col, Vector3.ZERO, true, 3.0)
 		orb.scale = Vector3(0.8, 0.8, 1.8)
 		Toon.add(self, Toon.sphere(0.07, 8), Color.WHITE, Vector3(0, 0, -0.12), false, 2.0)

@@ -1,7 +1,8 @@
 extends Node
 ## 자동 점검: 봇이 던전을 직접 돌며 스크린샷을 남깁니다.
 ## 실행: godot --path . -- --test     (결과: tests/out/*.png)
-## 빠른 점검(쌍칼 고블린·파티클만): godot --path . -- --test --quick
+## 빠른 점검(쌍칼 고블린·궁수 레이저·연속 패링 슬로우·파티클): godot --path . -- --test --quick
+## 보스전(10층 녹타: 패턴·난타·최종 공격 실패→재기→성공·11층 진행): godot --path . -- --test --boss
 ## 봇은 빨간 빛 공격을 패링하고, 노란 빛 공격은 회피하고, 강화 평타로 반격합니다.
 
 var G: GameMain
@@ -17,10 +18,19 @@ var _min_ts := 1.0
 var _map_floor := 0
 ## 켜면 봇은 이동·공격 없이 패링·회피만 합니다(쌍칼 고블린 연속 베기 확인용).
 var parry_only := false
+## 켜면 층이 바뀔 때 지도 사진을 찍지 않음(보스 테스트처럼 층을 바로 건너뛸 때)
+var no_map := false
 var _parry_times: Array[int] = []
 ## 쌍칼 테스트 중 패링한 베기 번호(0 = 첫 베기, 1 = 두 번째 베기)
 var _twin: TwinGoblin
 var _twin_hits: Array[int] = []
+## 보스 테스트용
+var mash_cps := 9.0
+var _mash_next := 0
+var _mash_count := 0
+var _barrage_pressed := -1
+## 난타에서 일부러 패링하지 않을 타격 번호(맞으면 하트 1개씩 깎이는지 확인)
+var skip_barrage: Array[int] = []
 
 
 func _ready() -> void:
@@ -64,12 +74,17 @@ func until(cond: Callable, timeout: float) -> bool:
 
 func _run() -> void:
 	await wait(1.5)
-	if OS.get_cmdline_user_args().has("--quick"):
-		# 빠른 점검: 쌍칼 고블린 + 파티클 위치만
+	var args := OS.get_cmdline_user_args()
+	if args.has("--quick"):
+		# 빠른 점검: 쌍칼 고블린(2연속 베기·검기·뒤로 빠진 뒤 검기), 궁수 레이저, 연속 패링 슬로우, 파티클 위치
 		G.start_run()
 		await wait(1.5)
-		await _test_twin()
-		await _test_burst_pos()
+		await _quick_suite()
+		print("TEST DONE")
+		get_tree().quit()
+		return
+	if args.has("--boss"):
+		await _test_boss()
 		print("TEST DONE")
 		get_tree().quit()
 		return
@@ -167,8 +182,7 @@ func _run() -> void:
 	var rx := G.player.vis.rotation.x
 	print("RESTART state=", G.state, " floor=", G.floor_n, " vis_rot_x=%.3f" % rx, " upright=", absf(rx) < 0.01)
 	await shot("12_restart")
-	await _test_twin()
-	await _test_burst_pos()
+	await _quick_suite()
 	print("OVERALL max_attackers=", _max_atk_all, " (tokens=", GameMain.ATTACK_TOKENS, ") min_time_scale=%.2f" % _min_ts)
 	print("TEST DONE")
 	get_tree().quit()
@@ -176,12 +190,13 @@ func _run() -> void:
 
 
 func _process(_d: float) -> void:
-	if G.state == "play" and G.floor_n != _map_floor and _intro_ok():
+	if not no_map and G.state == "play" and G.floor_n != _map_floor and _intro_ok():
 		_map_floor = G.floor_n
 		_map_shot()
 	if Time.get_ticks_msec() > _log_t:
 		_log_t = Time.get_ticks_msec() + 5000
-		print("T%d %s floor=%d hp=%d stam=%.1f emp=%s %s" % [Time.get_ticks_msec() / 1000, G.state, G.floor_n, G.player.hp, G.player.stamina, G.player.empowered, G.stats])
+		var cd := G.chest.global_position.distance_to(G.player.global_position) if is_instance_valid(G.chest) else -1.0
+		print("T%d %s floor=%d hp=%d stam=%.1f emp=%s %s pos=%s move=%s chest_d=%.1f bot=%s parry_on=%s" % [Time.get_ticks_msec() / 1000, G.state, G.floor_n, G.player.hp, G.player.stamina, G.player.empowered, G.stats, G.player.global_position.snapped(Vector3.ONE * 0.1), G.player.bot_move, cd, bot, G.player.parry_on])
 
 
 func _go(p: Player, target: Vector3, stop: float = 0.2) -> void:
@@ -228,6 +243,13 @@ func _physics_process(_d: float) -> void:
 		else:
 			_go(p, G.gate_pos, 0.0)
 		return
+	if G.finisher_on:
+		# 최종 공격 연타: 초당 약 mash_cps번
+		if Time.get_ticks_msec() >= _mash_next:
+			_mash_next = Time.get_ticks_msec() + int(1000.0 / mash_cps)
+			p.press_attack()
+			_mash_count += 1
+		return
 	if G.state != "play":
 		return
 	var me := p.chest()
@@ -252,6 +274,9 @@ func _physics_process(_d: float) -> void:
 		var a := e as Archer
 		if a and a.state == "aim" and a.t > 0.5:
 			_once("03b_archer_" + a.kind)
+		var b := e as Boss
+		if b:
+			_bot_boss(p, b)
 	for c in G.world.get_children():
 		var ar := c as Arrow
 		if ar and not ar.deflected:
@@ -261,6 +286,18 @@ func _physics_process(_d: float) -> void:
 			elif ar.yellow and d < 4.5:
 				var side := Vector3(-ar.vel.z, 0, ar.vel.x).normalized()
 				p.press_dodge(side)
+		var sw := c as SwordWave
+		if sw:
+			# 검기: 띠 안에 있고 가까이 오면 옆으로 구름
+			var rel := p.global_position - sw.global_position
+			rel.y = 0.0
+			var ahead := rel.dot(sw.dir)
+			var lat := (rel - sw.dir * ahead).length()
+			if ahead > 0.0 and ahead < 3.2 and lat < SwordWave.LANE_W * 0.5 + 0.5:
+				var sd := Vector3(-sw.dir.z, 0, sw.dir.x)
+				if sd.dot(rel) < 0.0:
+					sd = -sd
+				p.press_dodge(sd)
 	if parry_only:
 		p.bot_move = Vector2.ZERO
 		return
@@ -270,12 +307,12 @@ func _physics_process(_d: float) -> void:
 		p.bot_move = Vector2.ZERO
 		return
 	var dist := t.global_position.distance_to(p.global_position)
-	var keep := 1.7 if t is Goblin else 1.4
+	var keep := 1.7 if t is Goblin else (2.4 if t is Boss else 1.4)
 	# 사람처럼 마우스로 카메라를 목표 쪽으로 돌림(화면 고정이라 몸도 따라 돎)
 	var to_t := t.global_position - p.global_position
 	G.cam_yaw = lerp_angle(G.cam_yaw, atan2(-to_t.x, -to_t.z), 0.06)
 	_go(p, t.global_position, keep)
-	if dist < 2.3:
+	if dist < (3.3 if t is Boss else 2.3):
 		if p.empowered:
 			_flags["emp_pending"] = true
 		p.press_attack()
@@ -398,32 +435,13 @@ func _test_parry_buffer() -> void:
 ## 첫 베기 → 두 번째 베기 순서로 둘 다 패링한 횟수 = 쌍칼 연속 베기를 끝까지 막아낸 횟수.
 func _test_twin() -> void:
 	var p := G.player
-	await until(func(): return G._intro <= 0.0, 5.0)
-	for e in G.enemies.duplicate():
-		G.enemies.erase(e)
-		if is_instance_valid(e):
-			e.queue_free()
-	G.token_holders.clear()
-	# 가장 넓게 트인 칸 한가운데로 옮겨서(카메라가 벽에 눌리지 않게) 화면 앞쪽 3m에 세움
-	var best_c = null
-	var best_o := -1
-	for c in G.dungeon.floor_cells():
-		var o: int = G.dungeon.openness(c)
-		if o > best_o:
-			best_o = o
-			best_c = c
-	p.global_position = G.dungeon.center(best_c) + Vector3(0, 0.05, 0)
-	var cf := Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw))
-	var tg := TwinGoblin.new()
-	G.world.add_child(tg)
-	tg.global_position = G.open_spot(p.global_position + cf * 3.0, 0.05)
+	await _clear_and_center()
+	var tg := _spawn_test(TwinGoblin.new(), 3.0) as TwinGoblin
 	await wait(0.3)
-	tg.setup_floor(5)
 	tg.atk_cd = 0.3
-	G.enemies.append(tg)
+	tg.backdash_chance = 0.0   # 이 테스트는 2연속 베기만
 	_twin = tg
 	_twin_hits.clear()
-	tg.active = true
 	p.hp = 99
 	parry_only = true
 	bot = true
@@ -462,3 +480,343 @@ func _test_burst_pos() -> void:
 		p.press_dodge(Vector3.RIGHT)
 		await wait(0.12)
 	await shot("14_burst_at_player")
+
+
+## 봇의 보스 대응: 빨간 단검은 패링, 노란 회전베기는 굴러서 피하고, 단검비 원 안이면 밖으로 구름, 난타는 매 타격 패링.
+func _bot_boss(p: Player, b: Boss) -> void:
+	var d := b.global_position.distance_to(p.global_position)
+	var lead := p.parry_startup() + 0.07
+	match b.state:
+		"wind":
+			var w: float = b.cur["w"]
+			if b.cur["kind"] == "red":
+				if b.time_to_hit() < lead and d < Boss.PARRY_REACH:
+					p.press_parry()
+			elif b.t > w - 0.2:
+				var away := (p.global_position - b.global_position).normalized()
+				p.press_dodge(away)
+		"rain":
+			if b.t > Boss.RAIN_T - 0.25:
+				for s in b.rain_spots:
+					var rel := Vector3(p.global_position.x - s.x, 0, p.global_position.z - s.z)
+					if rel.length() < Boss.RAIN_R + 0.4:
+						p.press_dodge(rel.normalized() if rel.length() > 0.1 else Vector3.RIGHT)
+						break
+		"barrage":
+			if b.time_to_hit() < lead and _barrage_pressed != b.bi and not skip_barrage.has(b.bi):
+				_barrage_pressed = b.bi
+				p.press_parry()
+
+
+func _quick_suite() -> void:
+	await _test_twin()
+	await _test_twin_wave()
+	await _test_archer_laser()
+	await _test_slow_chain()
+	await _test_burst_pos()
+
+
+## 다른 적을 모두 치우고, 플레이어를 가장 넓게 트인 칸 한가운데로(카메라가 벽에 눌리지 않게).
+func _clear_and_center() -> void:
+	await until(func(): return G._intro <= 0.0, 5.0)
+	for e in G.enemies.duplicate():
+		G.enemies.erase(e)
+		if is_instance_valid(e):
+			e.queue_free()
+	G.token_holders.clear()
+	var best_c = null
+	var best_o := -1
+	for c in G.dungeon.floor_cells():
+		var o: int = G.dungeon.openness(c, 2)
+		if o > best_o:
+			best_o = o
+			best_c = c
+	G.player.global_position = G.dungeon.center(best_c) + Vector3(0, 0.05, 0)
+	G.player.hp = 99
+	await wait(0.2)
+
+
+## 화면 앞쪽 dist m에 적을 세움(5층 기준 능력치).
+func _spawn_test(e: Enemy, dist: float) -> Enemy:
+	# 빈 바닥이 dist m 이어지는 방향을 찾아 카메라도 그쪽을 보게 함
+	var pp := G.player.global_position
+	var spot := pp + Vector3(0, 0, -dist)
+	for i in 16:
+		var a := G.cam_yaw + i * TAU / 16.0
+		var dir := Vector3(-sin(a), 0, -cos(a))
+		var c := pp + dir * dist
+		if G.inside_room(c) and not G.hits_pillar(c) and G.dungeon.has_clear_path(pp, c, 0.6):
+			spot = c
+			G.cam_yaw = a
+			break
+	G.world.add_child(e)
+	e.global_position = Vector3(spot.x, 0, spot.z)
+	e.call("setup_floor", 5)
+	G.enemies.append(e)
+	e.active = true
+	return e
+
+
+func _find_wave() -> SwordWave:
+	for c in G.world.get_children():
+		if c is SwordWave:
+			return c
+	return null
+
+
+## 쌍칼 고블린 검기: ① 멀리서 검기(봇이 굴러 피함) ② 가만히 맞기(2 피해) ③ 붙어 있을 때 뒤로 고속 이동 후 검기
+func _test_twin_wave() -> void:
+	var p := G.player
+	await _clear_and_center()
+	var tg := _spawn_test(TwinGoblin.new(), 8.0) as TwinGoblin
+	tg.atk_cd = 99.0
+	parry_only = true
+	bot = true
+	await wait(0.4)
+	tg._start_wave()
+	await wait(0.75)
+	await shot("16_twin_wave_lane")
+	var lane_len := tg.wave_len
+	var hp0 := p.hp
+	await until(func(): return _find_wave() != null, 2.0)
+	await wait(0.12)
+	await shot("17_twin_wave_fly")
+	await until(func(): return _find_wave() == null, 3.0)
+	print("TWIN_WAVE dodge: lane_len=%.1f d=%.1f hp_lost=%d" % [lane_len, tg.global_position.distance_to(p.global_position), hp0 - p.hp])
+	# 가만히 서 있으면 맞아야 함
+	bot = false
+	p.bot_move = Vector2.ZERO
+	p.invuln = 0.0
+	await wait(1.0)
+	tg.atk_cd = 99.0
+	tg.state = "wait"
+	tg._start_wave()
+	hp0 = p.hp
+	await until(func(): return _find_wave() != null, 2.0)
+	await until(func(): return _find_wave() == null, 3.0)
+	print("TWIN_WAVE stand: hp_lost=%d (expect %d)" % [hp0 - p.hp, SwordWave.DMG])
+	# 붙어 있을 때: 뒤로 고속 이동 → 검기
+	await wait(1.0)
+	p.invuln = 0.0
+	tg.state = "wait"
+	tg.atk_cd = 99.0
+	tg.global_position = G.open_spot(p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 2.0, 0.05)
+	await wait(0.2)
+	var d0 := tg.global_position.distance_to(p.global_position)
+	bot = true
+	tg._start_backdash()
+	await wait(0.12)
+	await shot("18_twin_backdash")
+	await until(func(): return tg.state == "wave", 1.0)
+	var d1 := tg.global_position.distance_to(p.global_position)
+	await wait(0.6)
+	await shot("19_twin_backdash_lane")
+	hp0 = p.hp
+	await until(func(): return _find_wave() != null, 2.0)
+	await until(func(): return _find_wave() == null, 3.0)
+	print("TWIN_BACKDASH d_before=%.1f d_after_dash=%.1f wave_state_reached=%s hp_lost=%d" % [d0, d1, d1 > d0 + 2.0, hp0 - p.hp])
+	# 확률 확인: 멀리서 차례를 받을 때 / 붙어서 공격할 때
+	var far := 0
+	var near := 0
+	var n := 2000
+	for i in n:
+		if randf() < tg.wave_chance:
+			far += 1
+		if randf() < tg.backdash_chance:
+			near += 1
+	print("TWIN_WAVE chances far=%.3f near=%.3f (goblin heavy=%.2f) sample far=%d near=%d of %d" % [tg.wave_chance, tg.backdash_chance, 0.08, far, near, n])
+	parry_only = false
+	bot = false
+
+
+## 궁수 레이저: 겨누는 동안 레이저가 보이고, 화살이 정확히 그 선을 따라 날아가는지(빨강 → 패링, 노랑 → 회피).
+func _test_archer_laser() -> void:
+	var p := G.player
+	await _clear_and_center()
+	for yellow in [false, true]:
+		var a := _spawn_test(Archer.new(), 9.0) as Archer
+		a.max_hp = 99   # 되돌아온 화살에 쓰러지지 않게(테스트용)
+		a.hp = 99
+		a.shoot_cd = 99.0
+		a.yellow_chance = 1.0 if yellow else 0.0
+		parry_only = true
+		bot = true
+		await wait(0.5)
+		a.grant_token()
+		await wait(0.55)
+		await shot("15_archer_laser_yellow" if yellow else "15_archer_laser")
+		var laser_len: float = a.laser._len if is_instance_valid(a.laser) else -1.0
+		var dir := a.aim_dir
+		await until(func():
+			for c in G.world.get_children():
+				if c is Arrow:
+					return true
+			return false, 1.5)
+		var ang := -1.0
+		for c in G.world.get_children():
+			if c is Arrow:
+				ang = rad_to_deg((c as Arrow).vel.normalized().angle_to(dir))
+		var hp0 := p.hp
+		await wait(1.2)
+		print("ARCHER_LASER kind=%s laser_len=%.1f arrow_vs_laser_deg=%.2f laser_gone=%s hp_lost=%d" % ["yellow" if yellow else "red", laser_len, ang, not is_instance_valid(a.laser), hp0 - p.hp])
+		G.enemies.erase(a)
+		a.queue_free()
+	parry_only = false
+	bot = false
+
+
+## 연속 패링 슬로우: 0.5초 간격으로 세 번 패링하면 슬로우가 점점 약하고 짧아져야 함.
+func _test_slow_chain() -> void:
+	var p := G.player
+	bot = false
+	p.bot_move = Vector2.ZERO
+	await wait(1.5)
+	var mins := []
+	var totals := []
+	for i in 3:
+		p.parry_cd = 0.0
+		p.press_parry()
+		await until(func(): return p.parry_active(), 1.0)
+		var ok := p.try_parry(p.global_position + Vector3(0, 0.8, -2.0))
+		if not ok:
+			print("SLOW_CHAIN parry failed at ", i)
+		mins.append(snappedf(G._slow_min, 0.01))
+		totals.append(snappedf(G._slow_total, 0.01))
+		await wait(0.5)
+	print("SLOW_CHAIN slow_min=", mins, " total_s=", totals, " (first parry was 0.45 / 1.0s before)")
+	await wait(1.0)
+
+
+## 보스전 전체: 10층 → 등장 → 근접·원거리 패턴 → 분노 → 난타(패링만) → 최종 공격 실패 → 재기 → 다시 쓰러뜨려 최종 공격 성공 → 11층.
+func _test_boss() -> void:
+	var p := G.player
+	no_map = true
+	G.start_run()
+	await wait(0.5)
+	G.debug_goto_floor(10)
+	await wait(0.6)
+	await shot("20_boss_banner")
+	var b := G.boss
+	print("BOSS floor=", G.floor_n, " shape=", G.dungeon.shape, " hp=", b.max_hp, " is_boss_floor=", G.is_boss_floor())
+	await until(func(): return b.state == "intro" and b.t > 0.6, 6.0)
+	await shot("21_boss_intro")
+	await until(func(): return b.state == "chase", 4.0)
+	p.hp = 99
+	# 정면 모습
+	b.action_cd = 9.0
+	b.speed = 0.0
+	var bf := Vector3(-sin(b.rotation.y), 0, -cos(b.rotation.y))
+	p.global_position = b.global_position + bf * 6.0 + Vector3(0, 0.05, 0)
+	G.cam_yaw = atan2(bf.x, bf.z)
+	G.cam_pitch = -0.3
+	await wait(0.6)
+	await shot("21b_boss_front")
+	G.cam_pitch = -0.62
+	b.speed = 3.3
+	b.action_cd = 0.5
+	bot = true
+	# 원거리 패턴 확인: 단검 투척(레이저) → 그림자 단검비
+	b._start_throw()
+	await wait(0.6)
+	await shot("22_boss_throw_lasers")
+	await until(func(): return b.state != "throw" and b.state != "step", 3.0)
+	await until(func(): return b.state == "chase" or b.state == "recover", 5.0)
+	var hp_r := p.hp
+	b._start_rain()
+	await wait(0.9)
+	await shot("23_boss_rain")
+	await until(func(): return b.state != "rain", 3.0)
+	print("BOSS ranged done: rain_spots=", b.rain_spots.size(), " hp_lost_in_rain=", hp_r - p.hp)
+	# 근접 싸움(봇이 패링·회피·반격). 너무 오래 걸리면 체력을 줄여 난타로 넘김
+	var seen := {}
+	var t_end := Time.get_ticks_msec() + 70000
+	var parry0: int = G.stats["parry"]
+	var hp0 := p.hp
+	while Time.get_ticks_msec() < t_end and b.state != "barrage":
+		if b.state == "wind":
+			var key := "wind_" + str(b.cur["move"])
+			if not seen.has(key) and b.t > b.cur["w"] * 0.6:
+				seen[key] = true
+				shot("24_boss_" + key)
+		if b.phase2 and not seen.has("phase2"):
+			seen["phase2"] = true
+			shot("25_boss_phase2")
+		if Time.get_ticks_msec() > t_end - 40000 and b.hp > 6:
+			b.hp = 6
+		await get_tree().process_frame
+	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp)
+	# 난타
+	await until(func(): return b.state == "barrage", 20.0)
+	# 회전 2연타(0.28초 간격) 두 번을 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)
+	skip_barrage.clear()
+	for i in b.plan.size():
+		if b.plan[i]["motion"] == "twin":
+			skip_barrage.append(i)
+			skip_barrage.append(i + 1)
+			break
+	if skip_barrage.is_empty():
+		skip_barrage.append(4)
+		skip_barrage.append(5)
+	mash_cps = 3.0   # 첫 최종 공격은 일부러 느리게(실패 → 재기 확인)
+	_mash_count = 0
+	var gaps := []
+	var motions := []
+	var angs := []
+	for i in b.plan.size():
+		var s: Dictionary = b.plan[i]
+		motions.append(s["motion"])
+		if i > 0:
+			gaps.append(snappedf(s["hit"] - b.plan[i - 1]["hit"], 0.01))
+			angs.append(int(rad_to_deg(absf(angle_difference(float(s["ang"]), float(b.plan[i - 1]["ang"]))))))
+	var hp_b := p.hp
+	var min_slow := 1.0
+	var shots := 0
+	while b.state == "barrage" and G.state == "play":
+		if b.bi < b.plan.size() - 1:
+			min_slow = minf(min_slow, G.slow_factor())
+		if shots < 3 and b.bi == [3, 7, 11][shots] and b.time_to_hit() < 0.25:
+			shot("26_barrage_%d" % shots)
+			shots += 1
+		await get_tree().process_frame
+	var same_gap_row := 0
+	for i in range(1, gaps.size()):
+		if gaps[i] == gaps[i - 1] and motions[i] != "twin2" and motions[i + 1] != "twin2":
+			same_gap_row += 1
+	var same_motion_row := 0
+	for i in range(1, motions.size()):
+		if motions[i] == motions[i - 1]:
+			same_motion_row += 1
+	print("BARRAGE total=", b.barrage_total, " parried=", b.barrage_parried, " hits_taken=", b.barrage_hits_taken, " hearts_lost=", hp_b - p.hp, " skipped=", skip_barrage)
+	print("BARRAGE gaps=", gaps)
+	print("BARRAGE motions=", motions, " same_motion_in_a_row=", same_motion_row, " same_gap_in_a_row=", same_gap_row)
+	print("BARRAGE dir_change_deg=", angs, " min_slow_factor_before_final=%.2f" % min_slow)
+	# 최종 공격: 일부러 느리게 눌러 실패 → 녹타가 다시 일어섬
+	await until(func(): return G.finisher_on, 3.0)
+	await wait(0.4)
+	await shot("27_finisher")
+	await until(func(): return not G.finisher_on, 6.0)
+	print("FINISHER slow mash(3/s): clicks=", _mash_count, " boss_state=", b.state, " boss_hp=", b.hp, " final_ready=", b.final_ready)
+	await shot("27b_boss_got_up")
+	# 다시 쓰러뜨리면 바로 연타 단계 → 빠르게 눌러 성공
+	mash_cps = 9.0
+	await until(func(): return G.finisher_on, 40.0)
+	print("FINISHER again: state=", b.state, " (barrage skipped=", b.state == "groggy", ")")
+	_mash_count = 0
+	var t0 := Time.get_ticks_msec()
+	await until(func(): return not G.finisher_on, 6.0)
+	print("FINISHER fast mash(9/s): clicks=", _mash_count, " time_ms=", Time.get_ticks_msec() - t0, " boss_state=", b.state if is_instance_valid(b) else "freed")
+	await wait(0.25)
+	await shot("28_final_blow")
+	await until(func(): return G.state == "cleared", 4.0)
+	await wait(1.2)
+	await shot("28b_boss_cleared")
+	print("BOSS cleared state=", G.state, " floor=", G.floor_n)
+	await until(func(): return G.floor_n == 11 and G.state == "play", 40.0)
+	await wait(1.5)
+	await shot("29_floor11")
+	var twins := 0
+	for e in G.enemies:
+		if e is TwinGoblin:
+			twins += 1
+	print("FLOOR11 state=", G.state, " floor=", G.floor_n, " enemies=", G.enemies.size(), " twins=", twins, " boss=", is_instance_valid(G.boss), " shape=", G.dungeon.shape)
+	bot = false

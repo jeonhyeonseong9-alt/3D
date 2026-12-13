@@ -3,8 +3,12 @@ extends Enemy
 ## 해골 궁수(원거리). 거리를 두고 옆걸음치다가, 공격 토큰을 받았을 때만 화살을 쏩니다.
 ## - 빨간 빛 화살: 패링하면 쏜 궁수에게 되돌아갑니다.
 ## - 노란 빛 마법 화살: 패링 불가. 회피로 피하세요.
+## 겨누는 동안 화살이 날아갈 궤도를 레이저 포인터로 보여 줍니다(화살 색과 같은 색).
+## 쏘기 직전(LOCK초 전)에 조준이 고정되며 레이저가 깜빡이고, 화살은 정확히 그 선을 따라 날아갑니다.
 
 const WIND := 0.85
+## 쏘기 몇 초 전에 조준(레이저)을 고정할지
+const LOCK := 0.15
 
 var state := "move"
 var t := 0.0
@@ -17,6 +21,8 @@ var nock: MeshInstance3D
 var yellow_chance := 0.25
 var arrow_speed := 12.0
 var _flared := false
+var laser: Telegraph
+var aim_dir := Vector3.FORWARD
 
 
 func _ready() -> void:
@@ -85,6 +91,7 @@ func interrupt(t_: float) -> void:
 	state = "move"
 	shoot_cd = maxf(shoot_cd, 1.0)
 	nock.visible = false
+	_clear_laser()
 
 
 func wants_token() -> bool:
@@ -102,6 +109,10 @@ func grant_token() -> void:
 	kind = "yellow" if kind != "yellow" and randf() < yellow_chance else "red"
 	nock.visible = true
 	Sfx.play("warn" if kind == "red" else "warn_spike", 1.15, -10.0)
+	_clear_laser()
+	laser = Telegraph.make("laser", RED if kind == "red" else YELLOW)
+	GameMain.I.world.add_child(laser)
+	aim_dir = _predict_dir()
 
 
 func _physics_process(delta: float) -> void:
@@ -141,6 +152,14 @@ func _physics_process(delta: float) -> void:
 			var flick := 1.0 if _flared and fmod(t, 0.08) < 0.04 else 0.0
 			set_glow(kind, k * 0.8 + flick * 0.4)
 			nock.position.z = lerpf(-0.1, 0.12, k)
+			# 레이저: 고정 전에는 플레이어를 따라가고, 고정 후에는 깜빡임
+			if t < WIND - LOCK:
+				aim_dir = _predict_dir()
+			var la := 0.35 + 0.45 * k
+			if t >= WIND - LOCK:
+				la = 1.0 if fmod(t, 0.06) < 0.03 else 0.55
+			if laser:
+				laser.laser(_muzzle(), aim_dir, 30.0, la)
 			_move(Vector3.ZERO)
 			if t >= WIND:
 				_fire()
@@ -159,14 +178,41 @@ func _fire() -> void:
 	set_glow("", 0.0)
 	nock.visible = false
 	shoot_cd = randf_range(1.8, 3.0)
-	var from := bow.global_position + Vector3(0, 0.05, 0)
-	var spd := arrow_speed * (0.85 if kind == "yellow" else 1.0)
-	var target := G.player.chest()
-	var pv := Vector3(G.player.velocity.x, 0, G.player.velocity.z)
-	for i in 2:
-		target = G.player.chest() + pv * (from.distance_to(target) / spd) * 0.8
+	var from := _muzzle()
 	var a := Arrow.new()
-	a.setup(from, target, spd, kind == "yellow", self)
+	a.setup(from, from + aim_dir, _arrow_spd(), kind == "yellow", self)
+	_clear_laser()
 	G.world.add_child(a)
 	a.global_position = from
 	Sfx.play("arrow", randf_range(0.9, 1.1))
+
+
+func _muzzle() -> Vector3:
+	return bow.global_position + Vector3(0, 0.05, 0)
+
+
+func _arrow_spd() -> float:
+	return arrow_speed * (0.85 if kind == "yellow" else 1.0)
+
+
+## 플레이어가 움직이는 쪽을 조금 앞질러 겨눈 방향
+func _predict_dir() -> Vector3:
+	var p := GameMain.I.player
+	var from := _muzzle()
+	var spd := _arrow_spd()
+	var target := p.chest()
+	var pv := Vector3(p.velocity.x, 0, p.velocity.z)
+	for i in 2:
+		target = p.chest() + pv * (from.distance_to(target) / spd) * 0.8
+	return (target - from).normalized()
+
+
+func _clear_laser() -> void:
+	if is_instance_valid(laser):
+		laser.vanish(0.12)
+	laser = null
+
+
+func die() -> void:
+	_clear_laser()
+	super.die()

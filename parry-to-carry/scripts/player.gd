@@ -71,6 +71,11 @@ var _death_tw: Tween
 var walk_phase := 0.0
 var squash := 0.0
 var _time := 0.0
+## 보스 난타 중: 패링만 할 수 있음(이동·평타·회피 막힘)
+var parry_only := false
+## 보스 최종 공격 중: 좌클릭 연타만(누를 때마다 보스를 벰)
+var finisher := false
+var _fin_dir := 1.0
 
 var vis: Node3D
 var swing: Node3D
@@ -277,6 +282,8 @@ func reset_state(full: bool) -> void:
 	face_t = 0.0
 	push = Vector3.ZERO
 	_last_push = Vector3.ZERO
+	parry_only = false
+	finisher = false
 	stagger_t = 0.0
 	dodge_rec = 0.0
 	# 쓰러짐 연출(눕기)을 되돌립니다. 이게 빠져서 다시 시작할 때 누운 채로 움직이던 버그가 있었음.
@@ -351,6 +358,8 @@ func _physics_process(delta: float) -> void:
 	var dir := right * inp.x - fwd * inp.y
 	if input_enabled and bot_move != Vector2.ZERO:
 		dir = (dir + Vector3(bot_move.x, 0, bot_move.y)).limit_length(1.0)
+	if parry_only or finisher:
+		dir = Vector3.ZERO   # 난타·최종 공격 중에는 제자리
 	if input_enabled and stagger_t <= 0.0:
 		if Input.is_action_just_pressed("attack"):
 			press_attack()
@@ -413,7 +422,10 @@ func _face(p) -> void:
 
 
 func press_attack() -> void:
-	if parry_on or stagger_t > 0.0:
+	if finisher:
+		GameMain.I.finisher_click()
+		return
+	if parry_only or parry_on or stagger_t > 0.0:
 		return
 	var fast := false
 	if dodge_t > 0.0:
@@ -531,6 +543,8 @@ func _do_hit(big: bool) -> void:
 
 
 func press_parry() -> void:
+	if finisher:
+		return
 	# 선입력: 지금 패링할 수 없으면(판정·후딜레이·구르기·비틀거림 중) 잠깐 기억했다가 가능해지는 순간 자동으로 나감
 	if parry_on and parry_hit:
 		pass   # 패링 성공 직후에는 바로 다시 패링 가능(연속 공격 대응)
@@ -595,7 +609,7 @@ func hurt(from: Vector3, dmg: int = 1) -> bool:
 
 
 func press_dodge(dir: Vector3) -> void:
-	if stamina < 1.0 or dodge_t > 0.0:
+	if parry_only or finisher or stamina < 1.0 or dodge_t > 0.0:
 		return
 	stamina -= 1.0
 	var d := dir
@@ -625,3 +639,39 @@ func play_death() -> void:
 		_death_tw.kill()
 	_death_tw = create_tween()
 	_death_tw.tween_property(vis, "rotation:x", PI / 2, 0.4)
+
+
+## 보스 난타에 맞음: 맞을 때마다 하트 1개(무적 시간 없이 매번 깎임). 밀려나지 않고 아주 잠깐만 비틀거림.
+func barrage_hurt(from: Vector3) -> void:
+	if hp <= 0:
+		return
+	hp = maxi(hp - 1, 0)
+	invuln = 0.0
+	var away := global_position - from
+	away.y = 0.0
+	if away.length() > 0.01:
+		push = away.normalized() * 2.0
+	squash = 0.2
+	stagger_t = 0.1
+	_cancel_attack()
+	parry_on = false
+	_pose(REST_SWING, REST_SWORD, 0.08)
+	GameMain.I.on_player_hurt(1)
+
+
+## 최종 공격 연타 한 번: 좌우 번갈아 빠르게 벰(보스 쪽을 봄).
+func finisher_swing(target: Vector3) -> void:
+	_face(target)
+	_fin_dir = -_fin_dir
+	var sw := Vector3(0, 1.1 * _fin_dir, 0)
+	var sd := Vector3(-PI / 2 + 0.2, 0.0, -PI / 2 * _fin_dir)
+	if _pose_tw:
+		_pose_tw.kill()
+	swing.rotation = Vector3(0, -1.0 * _fin_dir, 0)
+	_pose_tw = create_tween().set_parallel().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pose_tw.tween_property(swing, "rotation", sw, 0.07)
+	_pose_tw.tween_property(sword, "rotation", sd, 0.07)
+	push += forward() * 0.6
+	squash = 0.08
+	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, EMP_COL, 2.6, false, _fin_dir)
+	Sfx.play("slash", randf_range(0.95, 1.2), -3.0)

@@ -245,3 +245,29 @@ static func converge(center: Vector3, color: Color, radius: float = 2.2) -> void
 	tw.tween_property(mi, "global_position", center, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_property(mi, "scale", Vector3.ONE * 0.3, 0.32)
 	tw.chain().tween_callback(mi.queue_free)
+
+
+## 잔상: 고속 이동한 자리에 반투명한 그림자 실루엣이 잠깐 남습니다(보스 그림자 걸음).
+static func afterimage(pos: Vector3, s: float, color: Color = Color(0.55, 0.3, 1.0), life: float = 0.4) -> void:
+	var n := Node3D.new()
+	_root().add_child(n)
+	n.global_position = pos
+	var m := Toon.unshaded(Color(color.r, color.g, color.b, 0.45), true)
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.no_depth_test = false
+	var body := MeshInstance3D.new()
+	body.mesh = Toon.cyl(0.25 * s, 0.6 * s, 1.0 * s, 16)
+	body.position.y = 0.5 * s
+	body.material_override = m
+	body.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(body)
+	var head := MeshInstance3D.new()
+	head.mesh = Toon.sphere(0.45 * s, 14)
+	head.position.y = 1.2 * s
+	head.material_override = m
+	head.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	n.add_child(head)
+	var tw := n.create_tween().set_parallel()
+	tw.tween_property(m, "albedo_color:a", 0.0, life)
+	tw.tween_property(n, "scale", Vector3(1.15, 1.0, 1.15), life)
+	tw.chain().tween_callback(n.queue_free)
