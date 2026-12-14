@@ -36,6 +36,20 @@ var _barrage_pressed := -1
 var skip_barrage: Array[int] = []
 var charge_mode := "parry"   # 보스 돌진: parry / dodge / stand
 var _charge_armed := false
+## 봇 막힘 감지·풀기
+var _stk_pos := Vector3.ZERO
+var _stk_t := 0.0
+var _unstick_t := 0.0
+var _unstick_dir := Vector3.ZERO
+var _stuck_n := 0
+var _stuck_last_ms := 0
+var _stuck_last_pos := Vector3.ZERO
+var _tgt: Enemy
+var _tgt_next := 0
+## 층마다 재는 것(봇이 도는 동안): 카메라가 벽에 눌린 비율, 적이 벽에 붙은 비율, 싸움 없이 걷는 비율 등
+var _fs := {}
+var _fs_floor := -1
+var _fs_gd := {}   # 고블린별 [시각, 걸어서 거리, 안 다가옴]
 
 
 func _ready() -> void:
@@ -93,6 +107,11 @@ func _run() -> void:
 		print("TEST DONE")
 		get_tree().quit()
 		return
+	if args.has("--maps"):
+		_test_maps()
+		print("TEST DONE")
+		get_tree().quit()
+		return
 	await shot("01_title")
 	await _test_settings()
 	G.start_run()
@@ -144,6 +163,20 @@ func _run() -> void:
 		G.player.bot_move = Vector2.ZERO
 		G.player.invuln = 99.0
 		G.player.global_position = G.open_spot(G.player.global_position, 0.05) + Vector3(0, 0.05, 0)
+		# 방이 여러 개라 적이 다른 방에 흩어져 있음 → 대형만 보려고 플레이어가 있는 방 안(5~11m, 보이는 곳)으로 모음
+		var pp0 := G.player.global_position
+		var room_cells: Array[Vector2i] = []
+		for c in G.dungeon.floor_cells():
+			var q := G.dungeon.center(c)
+			var dq := q.distance_to(pp0)
+			if dq > 5.0 and dq < 11.0 and G.dungeon.has_los(q, pp0) and G.clear_spot(q, 0.9) and not G.dungeon.is_prep_cell(c):
+				room_cells.append(c)
+		room_cells.shuffle()
+		var gi := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and not e.dead and e is Goblin and gi < room_cells.size():
+				e.global_position = G.dungeon.center(room_cells[gi]) + Vector3(0, 0.05, 0)
+				gi += 1
 		for e in G.enemies:
 			if is_instance_valid(e) and not e.dead:
 				e.alert(0.1)   # 포위 대형 확인: 모두 플레이어를 알아챈 상태로
@@ -153,8 +186,10 @@ func _run() -> void:
 		await until(func(): return G.token_holders.is_empty(), 6.0)
 		G.spring.spring_length = 15.0
 		G.cam_pitch = -1.45
+		G.ceiling_root.visible = false   # 위에서 내려다보려면 천장을 잠깐 숨김(지도 사진처럼)
 		await wait(0.3)
 		await shot("10_surround_floor%d" % G.floor_n)
+		G.ceiling_root.visible = true
 		await wait(3.0)
 		var waiting := 0
 		for e in G.enemies:
@@ -185,6 +220,12 @@ func _run() -> void:
 				elif dd2 < 4.2:
 					near_now += 1
 		print("SURROUND enemies=", G.enemies.size(), " waiting_goblins=", waiting, " goblins front/side/back=", front, "/", side, "/", back, " max_attackers=", _max_atk, " max_tokens=", _max_tok, " melee_max=", _max_melee, " engaged_max=", _max_near, " (limit ", GameMain.ENGAGE_MAX, ") near_now=", near_now, " loiter_far=", loiter)
+		var det := []
+		for e in G.enemies:
+			if is_instance_valid(e) and e is Goblin:
+				var gg := e as Goblin
+				det.append("%s/%s/r%.1f/d%.1f/wd%.1f/los%s" % [gg.state, "E" if gg.engaged else "-", gg.slot_r, gg.global_position.distance_to(G.player.global_position), G.dungeon.wall_dist(gg.global_position, 2.0), G.dungeon.has_los(gg.global_position, G.player.global_position)])
+		print("SURROUND_DETAIL in_prep=", G.dungeon.in_prep(G.player.global_position), " player_wall=%.1f " % G.dungeon.wall_dist(G.player.global_position, 4.0), det)
 		G.cam_pitch = -0.62
 		G.spring.spring_length = 6.8
 		G.player.invuln = 0.0
@@ -222,12 +263,180 @@ func _go(p: Player, target: Vector3, stop: float = 0.2) -> void:
 	d.y = 0.0
 	if d.length() < stop:
 		p.bot_move = Vector2.ZERO
+		_stk_t = 0.0
+		return
+	var dt := get_physics_process_delta_time()
+	if _unstick_t > 0.0:
+		_unstick_t -= dt
+		p.bot_move = Vector2(_unstick_dir.x, _unstick_dir.z)
+		return
+	var n := G.dungeon.steer(p.global_position, target)   # 벽에 막히면 돌아감
+	p.bot_move = Vector2(n.x, n.z)
+	_check_stuck(p, n, target)
+
+
+## 봇 막힘 감지: 걸으려는데 0.8초 동안 0.4m도 못 갔으면 막힌 것.
+## → 지금 칸 가운데로 잠깐 돌아갔다가(모서리·물건에서 떨어짐) 다시 길을 찾고, 같은 곳에서 또 막히면 옆으로 구름.
+## 사람이 키보드로 빼 줄 필요가 없게 합니다. 막힌 자리와 주변을 로그에 남겨 원인을 찾을 수 있게.
+func _check_stuck(p: Player, n: Vector3, target: Vector3) -> void:
+	var busy := p.atk_t >= 0.0 or p.parry_on or p.charge_t >= 0.0 or p.dodge_t > 0.0 or p.stagger_t > 0.0 or p.parry_only
+	if busy or n.length() < 0.1:
+		_stk_t = 0.0
+		return
+	if _stk_t <= 0.0:
+		_stk_pos = p.global_position
+	_stk_t += get_physics_process_delta_time()
+	if _stk_t < 0.8:
+		return
+	_stk_t = 0.0
+	var moved := Vector2(p.global_position.x - _stk_pos.x, p.global_position.z - _stk_pos.z).length()
+	if moved >= 0.4:
+		return
+	var D := G.dungeon
+	var now := Time.get_ticks_msec()
+	var again := now - _stuck_last_ms < 3500 and p.global_position.distance_to(_stuck_last_pos) < 1.2
+	_stuck_last_ms = now
+	_stuck_last_pos = p.global_position
+	_stuck_n += 1
+	_fs["stuck"] = _fs.get("stuck", 0) + 1
+	var cc := D.center(D.cell_of(p.global_position))
+	var to_c := cc - p.global_position
+	to_c.y = 0.0
+	var side := Vector3(-n.z, 0, n.x) * (1.0 if _stuck_n % 2 == 0 else -1.0)
+	if again:
+		p.press_dodge(side)
+		_unstick_dir = side
+	elif to_c.length() > 0.3:
+		_unstick_dir = to_c.normalized()
 	else:
-		var n := G.dungeon.steer(p.global_position, target)   # 벽에 막히면 돌아감
-		p.bot_move = Vector2(n.x, n.z)
+		_unstick_dir = side
+	_unstick_t = 0.45
+	print("BOT_STUCK floor=%d pos=%s cell=%s floor_cell=%s wall_d=%.2f pillar=%s target=%s again=%s fix=%s" % [G.floor_n, p.global_position.snapped(Vector3.ONE * 0.1), D.cell_of(p.global_position), D.is_floor(p.global_position), D.wall_dist(p.global_position), G.hits_pillar(p.global_position), target.snapped(Vector3.ONE * 0.1), again, "dodge" if again else ("center" if to_c.length() > 0.3 else "side")])
+
+
+## 봇의 목표: 걸어서 가장 가까운 적(벽 너머 직선거리로 고르면 방 사이를 오락가락함)
+func _bot_target(p: Player) -> Enemy:
+	var now := Time.get_ticks_msec()
+	if now < _tgt_next and is_instance_valid(_tgt) and not _tgt.dead:
+		return _tgt
+	_tgt_next = now + 250
+	_tgt = null
+	var bd := INF
+	for e in G.enemies:
+		if not is_instance_valid(e) or e.dead:
+			continue
+		var d := G.dungeon.path_dist(e.global_position, p.global_position)
+		if d == INF:
+			d = 500.0 + e.global_position.distance_to(p.global_position)
+		if d < bd:
+			bd = d
+			_tgt = e
+	return _tgt
+
+
+## 층이 바뀌면 지난 층 기록을 출력하고 새로 시작
+func _fs_roll() -> void:
+	if G.floor_n == _fs_floor:
+		return
+	_fs_print()
+	_fs_floor = G.floor_n
+	_fs_gd.clear()
+	_fs = {"t0": Time.get_ticks_msec(), "prep": -1, "alert": -1, "clear": -1, "frames": 0, "idle": 0, "cam_n": 0, "cam_sq": 0, "cam_lift": 0, "cam_sum": 0.0,
+		"g_n": 0, "g_wall": 0, "g_far": 0, "g_stall": 0, "g_wall_route": 0, "g_wall_eng": 0, "a_n": 0, "a_wall": 0, "a_corner": 0, "stuck": 0, "bot_frames": 0}
+
+
+func _fs_print() -> void:
+	if _fs.is_empty() or _fs.get("bot_frames", 0) < 120 or _fs.get("clear", -1) < 0:
+		return   # 봇이 실제로 층을 정리한 경우만(빠른 점검의 특수 배치는 빼고)
+	var t0: int = _fs["t0"]
+	var pct := func(a, b): return 100.0 * a / maxf(b, 1)
+	print("FLOORSTAT floor=%d rooms=%d prep_exit=%.1fs first_alert=+%.1fs clear=+%.1fs idle_walk=%.0f%% cam_squeezed=%.1f%% cam_avg=%.2f cam_lifted=%.1f%% goblin_at_wall=%.1f%%(on_the_way=%d%% engaged=%d%%) goblin_far=%.1f%% goblin_far_not_coming=%.1f%% archer_at_wall=%.1f%% archer_cornered=%.1f%% bot_stuck=%d" % [
+		_fs_floor, G.dungeon.rooms.size() if _fs_floor == G.floor_n else -1,
+		(_fs["prep"] - t0) / 1000.0, (_fs["alert"] - _fs["prep"]) / 1000.0 if _fs["alert"] > 0 else -1.0, (_fs["clear"] - _fs["prep"]) / 1000.0 if _fs["clear"] > 0 else -1.0,
+		pct.call(_fs["idle"], _fs["frames"]), pct.call(_fs["cam_sq"], _fs["cam_n"]), _fs["cam_sum"] / maxf(_fs["cam_n"], 1), pct.call(_fs["cam_lift"], _fs["cam_n"]),
+		pct.call(_fs["g_wall"], _fs["g_n"]), int(pct.call(_fs["g_wall_route"], _fs["g_wall"])), int(pct.call(_fs["g_wall_eng"], _fs["g_wall"])), pct.call(_fs["g_far"], _fs["g_n"]), pct.call(_fs["g_stall"], _fs["g_n"]), pct.call(_fs["a_wall"], _fs["a_n"]), pct.call(_fs["a_corner"], _fs["a_n"]), _fs["stuck"]])
+
+
+func _floor_stats() -> void:
+	_fs_roll()
+	if not bot:
+		return
+	var now := Time.get_ticks_msec()
+	if G.state == "cleared" and _fs["clear"] < 0:
+		_fs["clear"] = now
+	if G.state != "play" or not G.prep_done:
+		return
+	_fs["bot_frames"] += 1
+	if _fs["prep"] < 0:
+		_fs["prep"] = now
+	var D := G.dungeon
+	var pp := G.player.global_position
+	var any_alert := false
+	var near_fight := false
+	for e in G.enemies:
+		if not is_instance_valid(e) or e.dead or not e.alerted:
+			continue
+		any_alert = true
+		var d := e.global_position.distance_to(pp)
+		if d < 12.0 and D.has_los(e.global_position, pp):
+			near_fight = true
+		var wd := D.wall_dist(e.global_position, 2.0)
+		if e is Goblin and (e as Goblin).state == "wait":
+			_fs["g_n"] += 1
+			if wd < e.radius + 0.35:
+				_fs["g_wall"] += 1
+				# 원인 나누기: 자리까지 가는 중(길이 벽을 따라감) / 자리에 서 있는데 자리가 벽 옆
+				var sw: Vector3 = G.slot_world(e) if e.slot_r > 0.0 else e.global_position
+				if Vector2(sw.x - e.global_position.x, sw.z - e.global_position.z).length() > 1.2:
+					_fs["g_wall_route"] += 1
+				if (e as Goblin).engaged:
+					_fs["g_wall_eng"] += 1
+			var pd := D.path_dist(e.global_position, pp)
+			if pd > 14.0:
+				_fs["g_far"] += 1
+				# 멀리 있으면서 다가오지도 않음(0.5초 전보다 0.5m 이상 가까워지지 않음) = 도망가거나 멈춰 있음
+				var key := e.get_instance_id()
+				var prev: Array = _fs_gd.get(key, [now, pd, false])
+				if now - int(prev[0]) >= 500:
+					prev = [now, pd, pd > float(prev[1]) - 0.5]
+					_fs_gd[key] = prev
+				if prev[2]:
+					_fs["g_stall"] += 1
+		elif e is Archer and (e as Archer).state == "move":
+			_fs["a_n"] += 1
+			if wd < e.radius + 0.35:
+				_fs["a_wall"] += 1
+				# 구석: 벽이 두 방향 이상
+				var c := D.cell_of(e.global_position)
+				var walls := 0
+				for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					if not D.is_floor_cell(c.x + dd.x, c.y + dd.y):
+						walls += 1
+				if walls >= 2:
+					_fs["a_corner"] += 1
+	if any_alert and _fs["alert"] < 0:
+		_fs["alert"] = now
+	_fs["frames"] += 1
+	if not near_fight:
+		_fs["idle"] += 1
+	if G.boss == null:
+		var r := G.spring.get_hit_length() / maxf(G.spring.spring_length, 0.01)
+		_fs["cam_n"] += 1
+		_fs["cam_sum"] += r
+		if r < 0.6:
+			_fs["cam_sq"] += 1
+			_fs["sq_run"] = _fs.get("sq_run", 0) + 1
+			if _fs["sq_run"] == 25 and not _fs.has("sq_shot"):
+				_fs["sq_shot"] = true
+				shot("fs_cam_squeeze_f%d" % G.floor_n)
+		else:
+			_fs["sq_run"] = 0
+		if G._wall_pitch < -0.12:
+			_fs["cam_lift"] += 1
 
 
 func _measure() -> void:
+	_floor_stats()
 	if G.state != "play":
 		return
 	var atk := 0
@@ -333,16 +542,18 @@ func _physics_process(_d: float) -> void:
 		p.bot_move = Vector2.ZERO
 		return
 	# 공격 / 이동
-	var t := G.nearest_enemy(p.global_position, 99.0, null)
+	var t := _bot_target(p)
 	if t == null:
 		p.bot_move = Vector2.ZERO
 		return
 	var dist := t.global_position.distance_to(p.global_position)
 	var keep := 1.7 if t is Goblin else (2.4 if t is Boss else 1.4)
-	# 사람처럼 마우스로 카메라를 목표 쪽으로 돌림(화면 고정이라 몸도 따라 돎)
-	var to_t := t.global_position - p.global_position
-	G.cam_yaw = lerp_angle(G.cam_yaw, atan2(-to_t.x, -to_t.z), 0.06)
 	_go(p, t.global_position, keep)
+	# 사람처럼 마우스로 카메라를 돌림(화면 고정이라 몸도 따라 돎): 목표가 보이면 목표 쪽, 벽 너머면 걷는 쪽
+	var to_t := t.global_position - p.global_position
+	if not G.dungeon.has_los(p.global_position, t.global_position) and p.bot_move.length() > 0.1:
+		to_t = Vector3(p.bot_move.x, 0, p.bot_move.y)
+	G.cam_yaw = lerp_angle(G.cam_yaw, atan2(-to_t.x, -to_t.z), 0.06)
 	if dist < (3.3 if t is Boss else 2.3):
 		if p.empowered:
 			_flags["emp_pending"] = true
@@ -362,6 +573,75 @@ func _on_parried() -> void:
 	await wait(0.55)
 	print("SLOWMO time_scale=%.2f" % Engine.time_scale)
 	shot("05c_slowmo")
+
+
+## 지도만 많이 만들어 봄(그리지 않음): 층 구간마다 200장씩 방 수·크기·복도·출구까지 걷는 거리·연결을 셈
+func _test_maps() -> void:
+	for f in [1, 4, 7]:
+		var S := {"maps": 0, "fail": 0, "rooms": 0.0, "room_w": [], "room_h": [], "small": 0, "big": 0, "nroom": 0, "corr": [], "corr_len_max": 0,
+			"walk": [], "dead": 0.0, "loops": 0.0, "area": [], "size_w": [], "size_h": [], "shapes": {}, "reward_dead": 0, "prep_ok": 0, "lfallback": 0}
+		for i in 200:
+			var rng := RandomNumberGenerator.new()
+			rng.seed = i * 7919 + f
+			var D := Dungeon.new()
+			D.generate(rng, "", G.rooms_for_floor(f))
+			S["maps"] += 1
+			var ok := D._connected() and D.gate_cell != Vector2i.ZERO
+			# 준비방이 다른 방과 붙지 않았는지(문 한 칸으로만 이어짐)
+			var prep_ok := true
+			for y in range(D.prep_rect.position.y - 1, D.prep_rect.end.y + 1):
+				for x in range(D.prep_rect.position.x - 1, D.prep_rect.end.x + 1):
+					var c := Vector2i(x, y)
+					if D.is_floor_cell(x, y) and not D.is_prep_cell(c) and c != D.spawn_cell:
+						prep_ok = false
+			if prep_ok:
+				S["prep_ok"] += 1
+			if not ok:
+				S["fail"] += 1
+				continue
+			S["rooms"] += D.rooms.size()
+			for rm in D.rooms:
+				var rc: Rect2i = rm["rect"]
+				S["room_w"].append(rc.size.x * 2)
+				S["room_h"].append(rc.size.y * 2)
+				S["nroom"] += 1
+				if mini(rc.size.x, rc.size.y) < Dungeon.ROOM_MIN:
+					S["small"] += 1
+				if maxi(rc.size.x, rc.size.y) > Dungeon.ROOM_MAX:
+					S["big"] += 1
+				S["shapes"][rm["shape"]] = S["shapes"].get(rm["shape"], 0) + 1
+			var corr := 0
+			for c in D.floor_cells():
+				if D.is_corridor(c):
+					corr += 1
+			S["corr"].append(100.0 * corr / D.floor_cells().size())
+			S["area"].append(D.floor_cells().size() * 4)
+			S["size_w"].append(D.gw * 2)
+			S["size_h"].append(D.gh * 2)
+			S["walk"].append(D.path_dist(D.center(D.spawn_cell), D.center(D.gate_cell)))
+			var dead := 0
+			for r in D.rooms.size():
+				if D.neighbors(r).size() == 1 and r != D.start_room:
+					dead += 1
+			S["dead"] += dead
+			if D.reward_room >= 0 and D.neighbors(D.reward_room).size() == 1:
+				S["reward_dead"] += 1
+			for l in D.links:
+				if l[2]:
+					S["loops"] += 1
+		var good: int = S["maps"] - S["fail"]
+		var avg := func(a: Array) -> float:
+			var s := 0.0
+			for v in a:
+				s += v
+			return s / maxf(a.size(), 1)
+		var mn := func(a: Array): return a.min() if not a.is_empty() else 0
+		var mx := func(a: Array): return a.max() if not a.is_empty() else 0
+		print("MAPS floor=%d rooms=%d maps=%d fail=%d prep_ok=%d rooms_avg=%.1f room_w=%.0fm(%d~%d) room_h=%.0fm(%d~%d) under12m=%d over28m=%d map=%.0fx%.0fm floor=%.0fm2(%d~%d) corridor=%.1f%% walk_to_exit=%.0fm(%.0f~%.0f, %.1fs) dead_ends=%.2f reward_in_dead_end=%d%% loops=%.2f shapes=%s" % [
+			f, G.rooms_for_floor(f), S["maps"], S["fail"], S["prep_ok"], S["rooms"] / maxf(good, 1),
+			avg.call(S["room_w"]), mn.call(S["room_w"]), mx.call(S["room_w"]), avg.call(S["room_h"]), mn.call(S["room_h"]), mx.call(S["room_h"]), S["small"], S["big"],
+			avg.call(S["size_w"]), avg.call(S["size_h"]), avg.call(S["area"]), mn.call(S["area"]), mx.call(S["area"]), avg.call(S["corr"]),
+			avg.call(S["walk"]), mn.call(S["walk"]), mx.call(S["walk"]), avg.call(S["walk"]) / Player.SPEED, S["dead"] / maxf(good, 1), int(100.0 * S["reward_dead"] / maxf(good, 1)), S["loops"] / maxf(good, 1), S["shapes"]])
 
 
 ## 소리 설정 창: 열기 → 막대 조절 → 모두 끄기/켜기 → 닫기. 사용자의 원래 설정은 끝나고 되돌립니다.
@@ -422,14 +702,33 @@ func _map_shot() -> void:
 	var pos := G.cam_rig.position
 	await wait(0.5)
 	G.spring.collision_mask = 0
-	G.spring.spring_length = 40.0
+	G.spring.spring_length = maxf(40.0, maxf(G.room_w, G.room_d) * 0.95)
 	G.ceiling_root.visible = false   # 위에서 내려다볼 때만 천장을 걷어 냄
 	G.cam_pitch = -1.5
 	await get_tree().process_frame
 	G.cam_rig.position = Vector3(0, 1.1, 2.0)
 	await get_tree().process_frame
 	await shot("map_floor%d_%s" % [G.floor_n, G.dungeon.shape])
-	print("MAP floor=", G.floor_n, " shape=", G.dungeon.shape, " size=", G.dungeon.gw * 2, "x", G.dungeon.gh * 2, "m floor_cells=", G.dungeon.floor_cells().size())
+	var D := G.dungeon
+	var rs := []
+	for rm in D.rooms:
+		var rc: Rect2i = rm["rect"]
+		rs.append("%s %dx%dm" % [rm["shape"], rc.size.x * 2, rc.size.y * 2])
+	var loops := 0
+	for l in D.links:
+		if l[2]:
+			loops += 1
+	var corr := 0
+	for c in D.floor_cells():
+		if D.is_corridor(c):
+			corr += 1
+	var dead := 0
+	for r in D.rooms.size():
+		if D.neighbors(r).size() == 1 and r != D.start_room:
+			dead += 1
+	var walk := D.path_dist(D.center(D.spawn_cell), D.center(D.gate_cell))
+	print("MAP floor=", G.floor_n, " shape=", D.shape, " size=", D.gw * 2, "x", D.gh * 2, "m floor_cells=", D.floor_cells().size(), " rooms=", D.rooms.size(), " ", rs,
+		" links=", D.links.size(), " loops=", loops, " corridor_cells=", corr, " dead_ends=", dead, " start=", D.start_room, " exit=", D.exit_room, " reward=", D.reward_room, " walk_to_exit=%.0fm(%.1fs)" % [walk, walk / Player.SPEED])
 	G.ceiling_root.visible = true
 	G.spring.spring_length = sl
 	G.spring.collision_mask = 1
@@ -575,7 +874,78 @@ func _quick_suite() -> void:
 	await _test_relics()
 	await _test_archer_aim()
 	await _test_start_setup()
+	await _test_cam_wall()
 	await _test_prep()
+
+
+## 벽에 등을 붙였을 때 카메라: 예전(벽에 밀려 뒤통수에 붙음)과 지금(위로 올라가 내려다봄) 비교.
+## 벽에서 0.3 / 0.6 / 1.5 / 3m 떨어져 섰을 때 카메라와 머리 사이 거리, 기울기를 잼.
+func _test_cam_wall() -> void:
+	# 보통 층(여러 방)에서: 보스 투기장이 아니라
+	_map_floor = 3   # 이 테스트 중엔 지도 사진을 찍지 않음
+	G.hud.title_floor = 3
+	G.hud.title_relics.clear()
+	G.state = "dead"
+	G.start_run()
+	await wait(0.8)
+	await _clear_and_center()
+	await until(func(): return G.state == "play" or G.state == "cleared", 3.0)
+	var D := G.dungeon
+	var p := G.player
+	p.invuln = 0.0   # 무적이면 깜빡여서 스크린샷에 안 보일 수 있음(적이 없으니 괜찮음)
+	var space := G.get_world_3d().direct_space_state
+	bot = false
+	p.bot_move = Vector2.ZERO
+	# 남쪽(+z)이 벽이고 북쪽으로 4칸 이상 트인 칸(준비방·복도 아님)
+	var spot := Vector2i(-1, -1)
+	var best := -1
+	for c in D.floor_cells():
+		if D.is_floor_cell(c.x, c.y + 1) or D.is_prep_cell(c) or D.is_corridor(c) or D.room_at(c) < 0:
+			continue
+		# 진짜 벽인지(통·상자·기둥이 아니라): 4m 높이에서 남쪽으로 쏴서 셀 가장자리에서 맞아야 함
+		var cc := D.center(c)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(cc + Vector3(0, 4.0, 0), cc + Vector3(0, 4.0, 1.4), 1))
+		if hit.is_empty() or G.hits_pillar(cc + Vector3(0, 0, 2.0)):
+			continue
+		var run := 0
+		while run < 6 and D.is_floor_cell(c.x, c.y - run - 1) and D.is_floor_cell(c.x - 1, c.y - run) and D.is_floor_cell(c.x + 1, c.y - run):
+			run += 1
+		if run > best:
+			best = run
+			spot = c
+	if spot.x < 0:
+		print("CAM_WALL no spot")
+		bot = true
+		return
+	var wall_z := D.center(spot).z + Dungeon.C * 0.5   # 남쪽 벽 면
+	var res := []
+	G.cam_pitch = -0.62
+	G.cam_yaw = 0.0   # 카메라가 남쪽(벽 쪽) 뒤에 있음 = 플레이어는 북쪽을 봄
+	var rows := []
+	for gap: float in [0.3, 0.6, 1.5, 3.0]:
+		var row := []
+		for lift in [false, true]:
+			G.cam_wall_lift = lift
+			G.cam_fade_on = lift
+			p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - 0.35 - gap)
+			p.vis.rotation.y = 0.0
+			G.cam_yaw = 0.0
+			await wait(1.3)
+			var head := p.global_position + Vector3(0, 1.1, 0)
+			var cd := G.cam.global_position.distance_to(head)
+			var pitch := rad_to_deg(G.cam_rig.rotation.x)
+			row.append("%s:cam_to_head=%.1fm pitch=%.0fdeg fade=%.2f" % ["new" if lift else "old", cd, pitch, p._fade])
+			if gap < 1.0:
+				await shot("40%s_cam_wall_gap%s_%s" % ["b" if lift else "a", str(gap).replace(".", ""), "new" if lift else "old"])
+		rows.append("gap%.1fm[%s]" % [gap, " ".join(PackedStringArray(row))])
+	print("CAM_WALL ", " | ".join(PackedStringArray(rows)))
+	# 벽에서 떨어지면 원래 각도로 돌아오는지
+	p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - maxf(best * Dungeon.C - 1.0, 3.0))
+	await wait(2.0)
+	print("CAM_WALL back_to_normal pitch=%.0fdeg (normal %.0f)" % [rad_to_deg(G.cam_rig.rotation.x), rad_to_deg(G.cam_pitch)])
+	G.cam_wall_lift = true
+	G.cam_fade_on = true
+	bot = true
 
 
 ## 떼로 몰려오지 않는지: 근접 적 7마리를 한꺼번에 풀어 두고 10초 동안 지켜봄(플레이어는 가만히, 무적)
@@ -1403,8 +1773,20 @@ func _test_boss() -> void:
 		# 패턴 분포를 보려고 24개를 쓸 때까지는 체력을 60 아래로 안 내림 → 그다음 난타로
 		if b.pattern_log.size() < 24 and b.hp < int(b.max_hp * 0.55):
 			b.hp = int(b.max_hp * 0.55)
-		if b.pattern_log.size() >= 24 and b.hp > 30:
-			b.hp = 30
+		# 패턴 24개를 다 봤으면: 플레이어를 투기장 가장자리 쪽(가운데에서 9m)에 두고 난타를 시작시킴 → 포효 반동으로 가운데로 밀려나는지
+		if b.pattern_log.size() >= 24 and b.state == "chase" and not _flags.has("push_setup"):
+			_flags["push_setup"] = true
+			var ctr := G.arena_center()
+			var dir := p.global_position - ctr
+			dir.y = 0.0
+			dir = dir.normalized() if dir.length() > 0.5 else Vector3.RIGHT
+			var r := 9.0
+			while r > 3.0 and (not G.inside_room(ctr + dir * r) or G.dungeon.wall_dist(ctr + dir * r, 2.0) < 1.2):
+				r -= 0.5
+			p.global_position = ctr + dir * r + Vector3(0, 0.05, 0)
+			b.global_position = ctr + dir * (r - 3.0)
+			b.hp = 1
+			b.take_damage(5, dir, false)
 		await get_tree().process_frame
 	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " offbeat_combos=", offbeats, " max_hp=", b.max_hp)
 	var run := 1
@@ -1415,6 +1797,34 @@ func _test_boss() -> void:
 	print("BOSS patterns: total=", b.pattern_log.size(), " counts=", b.pat_count, " max_same_in_a_row=", max_run, " (limit ", Boss.MAX_REPEAT, ") log=", b.pattern_log)
 	# 난타
 	await until(func(): return b.state == "barrage", 20.0)
+	# 포효 반동: 가운데로 밀려나는지, 밀리는 방향이 녹타에게서 멀어지는 쪽인지, 첫 타격 전에 착지하는지
+	var ctr0 := G.arena_center()
+	var bt0 := Time.get_ticks_msec()
+	var d_push0 := Vector2(p.global_position.x - ctr0.x, p.global_position.z - ctr0.z).length()
+	var away0 := p.global_position - b.global_position
+	away0.y = 0.0
+	var to_ctr := ctr0 - p.global_position
+	to_ctr.y = 0.0
+	var push_vs_boss := rad_to_deg(away0.angle_to(to_ctr)) if away0.length() > 0.1 and to_ctr.length() > 0.1 else 0.0
+	var max_h := 0.0
+	var land_ms := -1
+	var mid_shot := false
+	var lean_max := 0.0
+	var could_move := false
+	while Time.get_ticks_msec() - bt0 < 1500:
+		max_h = maxf(max_h, p.global_position.y)
+		lean_max = maxf(lean_max, p.vis.rotation.x)
+		if p.blown_t > 0.18 and not mid_shot:
+			mid_shot = true
+			shot("26a_barrage_push")
+		if p.blown_t < 0.0 and land_ms < 0:
+			land_ms = Time.get_ticks_msec() - bt0
+		if p.blown_t >= 0.0 and p.stagger_t <= 0.0:
+			could_move = true
+		await get_tree().process_frame
+	await shot("26a2_barrage_landed")
+	var d_push1 := Vector2(p.global_position.x - ctr0.x, p.global_position.z - ctr0.z).length()
+	print("BARRAGE_PUSH dist_to_center before=%.1fm after=%.1fm push_dir_vs_away_from_boss=%.0fdeg max_height=%.2fm lean_back=%.2f landed_at=%dms first_hit_at=%dms controls_locked_in_air=%s" % [d_push0, d_push1, push_vs_boss, max_h, lean_max, land_ms, int(b.plan[0]["hit"] * 1000.0), not could_move])
 	# 날아오는 단검 하나와 근접 공격 하나를 일부러 안 막음 → 하트 2개가 깎여야 함(무적 시간 없이)
 	skip_barrage.clear()
 	for i in b.plan.size():

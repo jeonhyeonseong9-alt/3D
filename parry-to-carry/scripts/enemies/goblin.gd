@@ -170,7 +170,8 @@ func _physics_process(delta: float) -> void:
 				v = G.dungeon.steer(global_position, target) * minf(sp, off.length() * 5.0)   # 벽에 막히면 돌아감
 			# 토큰 없이 너무 붙으면 살짝 물러남(바깥 원 차례인 적은 더 멀리)
 			if d < GameMain.INNER_R + 0.5 or (not engaged and d < GameMain.OUTER_R + 0.6):
-				v += -to.normalized() * 2.0
+				v += G.backoff_dir(global_position, -to) * 2.0   # 뒤가 벽이면 옆으로 비켜 물러남(벽에 붙지 않게)
+			v += G.dungeon.wall_push(global_position, radius + 0.6) * 1.4   # 기다리는 동안 벽에 몸을 붙이지 않음
 			_wait_extra(delta, d)
 			_walk_anim(v, delta)
 			_move(v)

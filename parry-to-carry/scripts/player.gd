@@ -99,6 +99,14 @@ var squash := 0.0
 var _time := 0.0
 ## 보스 난타 중: 패링만 할 수 있음(이동·평타·회피 막힘)
 var parry_only := false
+## 포효 반동으로 날아가는 중(-1 = 아님)
+const BLOWN_RECOVER := 0.3
+var blown_t := -1.0
+var _blown_from := Vector3.ZERO
+var _blown_to := Vector3.ZERO
+var _blown_dur := 0.5
+var _blown_h := 0.5
+var _blown_dust := 0.0
 ## 보스 최종 공격 중: 좌클릭 연타만(누를 때마다 보스를 벰)
 var finisher := false
 var _fin_dir := 1.0
@@ -362,6 +370,25 @@ func iframes() -> bool:
 	return dodge_t > 0.0 or invuln > 0.0
 
 
+## 카메라가 머리에 바짝 붙으면(벽에 등을 댔을 때) 캐릭터를 반투명하게 해서 화면을 가리지 않게 함. k: 0(불투명)~1
+var _fade := 0.0
+var _fade_meshes: Array[GeometryInstance3D] = []
+
+
+func set_cam_fade(k: float) -> void:
+	if absf(k - _fade) < 0.02 and not (k == 0.0 and _fade != 0.0):
+		return
+	_fade = k
+	if _fade_meshes.is_empty():
+		for n in vis.find_children("*", "GeometryInstance3D", true, false):
+			_fade_meshes.append(n as GeometryInstance3D)
+	for m in _fade_meshes:
+		if is_instance_valid(m):
+			m.transparency = k
+	if k == 0.0:
+		_fade_meshes.clear()   # 다음에 다시 모음(검에 박은 보석 등 새로 붙은 부분까지)
+
+
 func reset_state(full: bool) -> void:
 	if full:
 		hp = MAX_HP
@@ -387,6 +414,7 @@ func reset_state(full: bool) -> void:
 	finisher = false
 	stagger_t = 0.0
 	dodge_rec = 0.0
+	blown_t = -1.0
 	# 쓰러짐 연출(눕기)을 되돌립니다. 이게 빠져서 다시 시작할 때 누운 채로 움직이던 버그가 있었음.
 	if _death_tw:
 		_death_tw.kill()
@@ -458,6 +486,10 @@ func _physics_process(delta: float) -> void:
 		if input_enabled and stagger_t <= 0.0 and not parry_on and (atk_t < 0.0 or atk_t >= ATK_CHAIN) and dodge_t <= DODGE_TIME * 0.5:
 			atk_buffer = 0.0
 			press_attack()
+
+	if blown_t >= 0.0:
+		_update_blown(delta)   # 포효에 밀려 날아가는 중(조작 불가)
+		return
 
 	var inp := Vector2.ZERO
 	if input_enabled and stagger_t <= 0.0:
@@ -805,6 +837,58 @@ func barrage_hurt(from: Vector3) -> void:
 	parry_on = false
 	_pose(REST_SWING, REST_SWORD, 0.08)
 	GameMain.I.on_player_hurt(1)
+
+
+## 포효 반동: 녹타의 포효에 밀려 투기장 가운데(to)로 날아감.
+## 녹타 쪽을 본 채 뒤로 젖혀져 붕 떴다가(팔·검이 뒤로 휘날림) 착지하며 먼지를 일으키고 자세를 다시 잡음. 그동안 조작 불가.
+func roar_blown(to: Vector3, src: Vector3) -> void:
+	_cancel_attack()
+	_end_charge()
+	parry_on = false
+	parry_buffer = 0.0
+	atk_buffer = 0.0
+	dodge_t = 0.0
+	velocity = Vector3.ZERO
+	push = Vector3.ZERO
+	_blown_from = global_position
+	_blown_to = Vector3(to.x, global_position.y, to.z)
+	var d := Vector2(_blown_to.x - _blown_from.x, _blown_to.z - _blown_from.z).length()
+	_blown_dur = clampf(0.3 + d * 0.035, 0.35, 0.75) if d > 0.5 else 0.3
+	_blown_h = clampf(d * 0.08, 0.25, 0.9)
+	blown_t = 0.0
+	stagger_t = _blown_dur + BLOWN_RECOVER
+	_face(src)
+	face_t = _blown_dur + BLOWN_RECOVER + 0.2
+	_pose(Vector3(0, 1.1, 0), Vector3(-1.4, 0.0, 0.9), 0.08)   # 팔·검이 뒤로 휘날림
+	squash = -0.15
+	Sfx.play("swoosh", 0.65)
+	Sfx.play("dash", 0.7, -6.0)
+
+
+func _update_blown(delta: float) -> void:
+	blown_t += delta
+	var k := clampf(blown_t / _blown_dur, 0.0, 1.0)
+	var e := 1.0 - pow(1.0 - k, 2.2)   # 처음엔 확 밀리고 끝에서 느려짐
+	var p := _blown_from.lerp(_blown_to, e)
+	p.y = _blown_from.y + sin(PI * k) * _blown_h
+	global_position = p
+	velocity = Vector3.ZERO
+	vis.rotation.x = sin(PI * minf(k * 1.3, 1.0)) * 0.75   # 뒤로 젖혀짐
+	vis.rotation.z = sin(k * 18.0) * 0.08 * (1.0 - k)
+	_blown_dust -= delta
+	if _blown_dust <= 0.0 and k < 0.95:
+		_blown_dust = 0.05
+		Fx3D.burst(global_position + Vector3(0, 0.3, 0), Color("b8a8d0"), 3, 1.2, 0.07, 0.35, 0.0)
+	if k >= 1.0:
+		blown_t = -1.0
+		global_position.y = _blown_from.y
+		vis.rotation = Vector3(0, vis.rotation.y, 0)
+		squash = 0.28   # 착지하며 찌그러짐
+		Fx3D.ring(global_position + Vector3(0, 0.1, 0), Color("c9b8e8"), 1.8, true)
+		Fx3D.burst(global_position + Vector3(0, 0.2, 0), Color("b8a8d0"), 18, 3.5, 0.09, 0.5, -6.0)
+		Sfx.play("smash", 1.3, -8.0)
+		GameMain.I.add_shake(0.25)
+		_pose(PARRY_SWING, PARRY_SWORD, 0.25)   # 바로 패링 자세를 잡으며 일어섬
 
 
 ## 최종 공격 연타 한 번: 좌우 번갈아 빠르게 벰(보스 쪽을 봄).

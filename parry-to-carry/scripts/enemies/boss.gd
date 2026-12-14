@@ -55,6 +55,7 @@ const VOLLEY_GAPS := [0.65, 0.8, 0.95]     # 연속 투척 사이 간격(같은 
 const VOLLEY_FLIGHT := 0.42                # 단검이 날아오는 시간(던지는 순간 = 타격 0.42초 전)
 const MOVE_T := 0.2                        # 타격 직전 파고드는 시간
 const FINAL_GAP := 1.5
+const BARRAGE_PUSH_T := 0.45                # 난타 직전 포효로 밀쳐 낸 뒤 자세를 잡을 여유(첫 타격이 그만큼 늦게)
 const TURN_SMALL := [0.44, 0.96]           # 평소 방향 전환(라디안, 약 25~55°)
 const TURN_BIG := [2.1, 2.88]              # 가끔 크게 틀기(약 120~165°)
 ## 고속 이동(암살자)
@@ -1276,7 +1277,28 @@ func _start_barrage() -> void:
 	G.player.set_empowered(false)
 	G.set_boss_mood(true)
 	G.hud.banner("최후의 발악!", "녹타가 사방에서 달려듭니다. 패링에만 집중하세요!", EYE_RAGE, 1.6)
+	# 포효의 반동으로 플레이어를 투기장 가운데로 밀쳐 냄(사방에서 오는 난타를 보기 쉽고 패링을 준비할 수 있게).
+	# 밀려나는 방향이 포효와 맞도록, 녹타는 플레이어의 바깥쪽(가운데 반대편)으로 순간이동해서 포효함.
+	var ctr := G.arena_center()
+	var pp := G.player.global_position
+	var out := pp - ctr
+	out.y = 0.0
+	if out.length() > 1.0:
+		var dir := out.normalized()
+		var bp := ctr
+		for k: float in [2.6, 1.8, 1.0]:
+			var q: Vector3 = pp + dir * k
+			if G.inside_room(q) and G.dungeon.wall_dist(q, 2.0) > 0.9:
+				bp = q
+				break
+		if bp != ctr:
+			Fx3D.afterimage(global_position, SCALE * 0.95, Color(0.55, 0.3, 1.0), 0.35)
+			Sfx.play("vanish", 1.2, -3.0)
+			global_position = Vector3(bp.x, 0.0, bp.z)
+		rotation.y = atan2(dir.x, dir.z)   # 플레이어(가운데) 쪽을 봄
 	_roar_fx(1.2)
+	Fx3D.ring(global_position + Vector3(0, 1.4, 0), Color("d8b0ff"), 3.0, false)
+	G.player.roar_blown(ctr, global_position)
 
 
 ## 난타 계획: 간격·동작·방향을 매번 섞습니다.
@@ -1287,7 +1309,7 @@ func _start_barrage() -> void:
 ##   아주 가끔(2~3번, 최소 4타 간격) 120~165°로 크게 틀어 뒤쪽에서 기습
 func _build_plan() -> void:
 	plan.clear()
-	var tt := 1.9
+	var tt := 1.9 + BARRAGE_PUSH_T
 	var last_gap := -1.0
 	var last_motion := ""
 	var ang := atan2(-cos(GameMain.I.cam_yaw), -sin(GameMain.I.cam_yaw))   # 첫 타는 화면 앞쪽에서
@@ -1359,7 +1381,7 @@ func _barrage(delta: float) -> void:
 	var p := G.player
 	# 1) 나타나기: 직전 타격 0.08초 뒤(첫 타는 포효가 끝날 무렵). 연속 투척의 2·3번째는 그 자리 그대로.
 	var follow := mv == "volley2" or mv == "volley3"
-	if _appeared != bi and bt >= (prev_hit + 0.08 if bi > 0 else 1.3):
+	if _appeared != bi and bt >= (prev_hit + 0.08 if bi > 0 else 1.3 + BARRAGE_PUSH_T):
 		_appeared = bi
 		if follow:
 			_volley_ready()

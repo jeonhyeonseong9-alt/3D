@@ -32,6 +32,7 @@ var react_t := 0.0
 var home := Vector3.ZERO
 var _idle_t := 0.0
 var _idle_target := Vector3.ZERO
+var hear_t := -1.0   # 동료의 외침을 들었으면 이 시간 뒤 알아챔
 var _bar_y := 1.8
 ## 체력 숫자
 var hp_lbl: Label3D
@@ -333,6 +334,11 @@ func sentry(delta: float) -> bool:
 		_face(global_position + v, delta, 5.0)
 	_idle_anim(v, delta)
 	_move(v)
+	if hear_t > 0.0:
+		hear_t -= delta
+		if hear_t <= 0.0:
+			alert(0.35, false)   # 동료의 외침을 듣고 옴(이 적은 다시 외치지 않음)
+			return true
 	if can_see_player():
 		alert()
 	return true
@@ -355,10 +361,12 @@ func can_see_player() -> bool:
 
 
 ## 플레이어를 알아챔: 머리 위에 빨간 "!"를 잠깐 띄우고, react초 뒤 공격 시작
-func alert(react: float = REACT_T) -> void:
+func alert(react: float = REACT_T, shout: bool = true) -> void:
 	if alerted or dead:
 		return
 	alerted = true
+	if shout:
+		GameMain.I.on_enemy_alert(self)
 	react_t = react
 	wait_t = 0.0
 	var mark := Fx3D.label("!", RED, 150)

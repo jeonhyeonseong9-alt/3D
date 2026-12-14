@@ -78,6 +78,9 @@ func _ready() -> void:
 	strafe = 1.0 if randf() < 0.5 else -1.0
 
 
+var _flip_cd := 0.0
+
+
 func setup_floor(floor_n: int) -> void:
 	max_hp = 22 + floor_n * 3   # 평타(10) 3대부터, 층마다 +3
 	hp = max_hp
@@ -148,9 +151,17 @@ func _physics_process(delta: float) -> void:
 			if not G.dungeon.has_los(global_position, p.global_position):
 				v = G.dungeon.steer(global_position, p.global_position) * 2.6   # 벽 너머면 보이는 곳까지 돌아옴
 			elif d < 6.0:
-				v -= dir * 2.6
+				# 너무 가까우면 물러나되, 뒤가 벽·구석이면 트인 옆쪽으로(구석에 몰려 붙지 않게)
+				v += G.backoff_dir(global_position, -dir, 1.6) * 2.6
 			elif d > 10.0:
-				v += dir * 2.4
+				v += G.dungeon.steer(global_position, p.global_position) * 2.4
+			# 가려는 쪽이 벽이면 옆걸음 방향을 바꿈(0.6초에 한 번까지 — 구석에서 떨지 않게)
+			_flip_cd -= delta
+			if _flip_cd <= 0.0 and v.length() > 0.1 and not G.clear_spot(global_position + v.normalized() * 1.0, radius + 0.55):
+				_flip_cd = 0.6
+				strafe = -strafe
+				v = Vector3(-dir.z, 0, dir.x) * strafe * 1.4
+			v += G.dungeon.wall_push(global_position, radius + 0.8) * 1.8   # 벽에서 살짝 떨어져 다님
 			_move(v)
 			if get_slide_collision_count() > 0 and randf() < 0.05:
 				strafe = -strafe

@@ -26,6 +26,10 @@ const FIN_PER_CLICK := 0.1
 const FIN_DECAY := 0.3
 const BARRAGE_CAM_RATE := 5.0   # 난타 중 카메라가 녹타 쪽으로 돌아가는 빠르기
 const AIR_PITCH := -0.22         # 공중의 녹타를 볼 때 카메라 기울기(평소보다 덜 내려다봄)
+const CAM_ARM := 6.8              # 카메라 팔 길이
+const WALL_PITCH_MAX := -1.3      # 벽이 바로 뒤에 붙었을 때 가장 많이 내려다보는 기울기(약 75°, 팔 6.8m로도 천장 8m 아래)
+const CAM_SHORTEN := 0.75        # 벽이 뒤에 있을 때 팔이 이만큼까지 줄어드는 건 허용(그 뒤로는 위로 올라감)
+const CAM_FADE_D := 2.2          # 카메라가 머리에 이보다 가까우면 캐릭터가 반투명해짐
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
 ## 포위 자리: 안쪽 원 = 공격하는 자리, 바깥 원 = 기다리는 자리.
@@ -37,6 +41,10 @@ const ENGAGE_MAX := 3         # 플레이어 가까이(공격하는 적 포함) 
 const LOITER_R := 6.5         # 나머지 근접 적이 서성이는 바깥 원
 const BENCH_T := 2.5          # 공격을 마친 적이 바깥으로 빠져 쉬는 시간(차례 돌리기)
 const OUTER_R2 := 4.0
+const SHOUT_R := 12.0         # 적의 외침이 들리는 거리(걸어서, m)
+const LAST_HUNT := 2          # 남은 적이 이 수 이하면 플레이어를 찾아옴
+const HUNT_FAR := 14.0        # 이보다 멀리(걸어서) 있는 마지막 적만 찾아옴
+var _hunt_t := 0.0
 
 var state := "title"   # title, play, cleared, transition, dead
 var floor_n := 1
@@ -56,6 +64,9 @@ var fin_gauge := 0.0
 var fin_left := 0.0
 var _real_us := 0
 var _cam_air := 0.0
+var _wall_pitch := 0.0   # 벽이 뒤에 있으면 더 내려다보는 정도(라디안, 0 또는 음수)
+var cam_wall_lift := true   # 벽 앞 카메라 들어 올리기(점검에서 예전과 비교할 때만 끔)
+var cam_fade_on := true     # 카메라가 가까우면 캐릭터 반투명(점검에서 예전과 비교할 때만 끔)
 var _cam_air_off := Vector3.ZERO
 var world: Node3D
 var fx_root: Node3D
@@ -76,6 +87,7 @@ var prep_bars: Node3D
 var prep_col: CollisionShape3D
 var ceiling_root: Node3D
 var torches: Array[OmniLight3D] = []
+var chandeliers: Array[Vector3] = []
 var pillars: Array[Vector3] = []   # x, z, 반지름
 var room_w := 18.0
 var room_d := 22.0
@@ -180,7 +192,7 @@ func _setup_camera() -> void:
 	cam_rig = Node3D.new()
 	add_child(cam_rig)
 	spring = SpringArm3D.new()
-	spring.spring_length = 6.8
+	spring.spring_length = CAM_ARM
 	spring.collision_mask = 1
 	var sh := SphereShape3D.new()
 	sh.radius = 0.3
@@ -191,6 +203,30 @@ func _setup_camera() -> void:
 	cam.fov = 62.0
 	spring.add_child(cam)
 	cam.current = true
+
+
+## 카메라 뒤(수평)로 벽·기둥까지 거리를 재서, 카메라 팔이 벽에 닿지 않을 만큼 더 내려다보는 각도(0 또는 음수)
+func _wall_pitch_target() -> float:
+	if not cam_wall_lift or (state != "play" and state != "cleared"):
+		return 0.0
+	var space := get_world_3d().direct_space_state
+	# 머리보다 높이(바닥에서 약 2.6m)에서 잼: 통·상자처럼 낮은 물건은 카메라 팔에 걸리지 않으니 무시하고 벽·기둥만 봄
+	var from := cam_rig.position + Vector3(0, 1.5, 0)
+	var reach := CAM_ARM * cos(cam_pitch) + 0.5
+	var free := reach
+	for off: float in [0.0, 0.3, -0.3]:
+		var back := Vector3(sin(cam_yaw + off), 0, cos(cam_yaw + off))
+		var q := PhysicsRayQueryParameters3D.create(from, from + back * reach, 1, [player.get_rid()])
+		var hit := space.intersect_ray(q)
+		if not hit.is_empty():
+			free = minf(free, from.distance_to(hit["position"]) * cos(off))
+	# 먼저 팔이 CAM_SHORTEN까지 줄어드는 건 그대로 두고(보통 게임처럼), 그래도 모자랄 때만 위로 올림
+	var fit := free - 0.45   # 카메라 공 반지름 0.3 + 여유
+	var arm := CAM_ARM * CAM_SHORTEN
+	if fit >= arm * cos(cam_pitch):
+		return 0.0
+	var need := -acos(clampf(fit / arm, cos(-WALL_PITCH_MAX), 1.0))
+	return minf(need - cam_pitch, 0.0)
 
 
 func add_shake(v: float) -> void:
@@ -245,7 +281,13 @@ func _process(delta: float) -> void:
 	# 보스 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
 	if is_instance_valid(boss) and boss.in_barrage() and state == "play":
 		cam_yaw = lerp_angle(cam_yaw, boss.cam_yaw_target, 1.0 - exp(-BARRAGE_CAM_RATE * minf(rd, 0.05)))
-	cam_rig.rotation = Vector3(lerpf(cam_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
+	# 벽이 바로 뒤에 있으면 카메라가 벽에 밀려 뒤통수에 붙지 않게 위로 올라가 내려다봄(벽에서 떨어지면 천천히 돌아옴)
+	var wp := _wall_pitch_target()
+	_wall_pitch = lerpf(_wall_pitch, wp, 1.0 - exp(-(7.0 if wp < _wall_pitch else 2.5) * minf(rd, 0.05)))
+	cam_rig.rotation = Vector3(lerpf(cam_pitch + _wall_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
+	# 그래도 카메라가 머리에 2.2m보다 가까우면 캐릭터를 반투명하게(최대 75%) — 머리가 화면을 가리지 않게
+	var head_d := cam.global_position.distance_to(player.global_position + Vector3(0, 1.1, 0))
+	player.set_cam_fade(clampf((CAM_FADE_D - head_d) / 1.4, 0.0, 0.75) if cam_fade_on and (state == "play" or state == "cleared") else 0.0)
 	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
 	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():
@@ -271,15 +313,18 @@ func _physics_process(delta: float) -> void:
 			_slot_timer = 0.25
 			_assign_slots()
 		_separate_enemies()
+		_hunt_last(delta)
 		if not prep_done and dungeon.door_cell.x >= 0:
 			var pc := dungeon.cell_of(player.global_position)
 			var dz := player.global_position.z - dungeon.center(dungeon.door_cell).z
 			if pc.y < dungeon.door_cell.y and dz < -1.6 and not dungeon.is_prep_cell(pc):
 				close_prep()
-	elif state == "cleared":
+	if state == "play" or state == "cleared":
 		var pp := player.global_position
-		if chest and not chest_opened and Vector2(pp.x - chest.global_position.x, pp.z - chest.global_position.z).length() < 1.7:
+		if is_instance_valid(chest) and not chest_opened and Vector2(pp.x - chest.global_position.x, pp.z - chest.global_position.z).length() < 1.7:
 			open_chest()
+	if state == "cleared":
+		var pp := player.global_position
 		if Vector2(pp.x - gate_pos.x, pp.z - gate_pos.z).length() < 1.4:
 			next_floor()
 
@@ -416,12 +461,13 @@ func _place_loiter(list: Array[Enemy], pp: Vector3) -> void:
 		var best_a := a0
 		var best_r := LOITER_R
 		var found := false
-		# 좁은 방이면 반지름을 줄이기 전에 먼저 다른 방향(복도 끝 등)의 먼 자리를 찾음. 서로 1.8m 이상 떨어지게.
-		for tr: float in [LOITER_R, LOITER_R * 1.3, LOITER_R * 0.8]:
+		# 좁은 방이면 반지름을 줄이기 전에 먼저 다른 방향의 먼 자리를 찾음. 서로 1.8m 이상 떨어지게.
+		# 플레이어가 보이는 곳(벽 너머 옆방으로 가지 않게), 벽에서 1m 이상 떨어진 곳만.
+		for tr: float in [LOITER_R, LOITER_R * 0.8, LOITER_R * 1.25, LOITER_R * 0.6]:
 			for j in 13:
 				var a := a0 + ceilf(j / 2.0) * 0.45 * (1.0 if j % 2 == 0 else -1.0)
 				var pos := pp + Vector3(sin(a), 0, cos(a)) * tr
-				if not inside_room(pos) or hits_pillar(pos):
+				if not clear_spot(pos, 1.0) or not dungeon.has_los(pp, pos):
 					continue
 				var clash := false
 				for q in taken:
@@ -437,7 +483,11 @@ func _place_loiter(list: Array[Enemy], pp: Vector3) -> void:
 			if found:
 				break
 		if not found:
-			best_r = LOITER_R * 0.6
+			# 마땅한 자리가 없으면 지금 선 방향·거리 그대로(억지로 벽 쪽 자리로 보내지 않음)
+			var cur := list[i].global_position - pp
+			cur.y = 0.0
+			best_a = atan2(cur.x, cur.z)
+			best_r = clampf(cur.length(), OUTER_R + 1.0, LOITER_R)
 		taken.append(pp + Vector3(sin(best_a), 0, cos(best_a)) * best_r)
 		list[i].slot_ang = best_a - ring_rot
 		list[i].slot_r = best_r
@@ -466,14 +516,19 @@ func _place_ring(waiters: Array[Enemy], pp: Vector3) -> void:
 			var k := (i + 1) / 2 * (1 if i % 2 == 1 else -1)   # 0, +1, -1, +2, -2 …
 			var a := k * step + (0.0 if ring == 0 else step * 0.5)
 			var ok := false
-			for tr in [[a, r], [a, r * 0.75], [a + 0.35, r], [a - 0.35, r]]:
-				var ta: float = tr[0]
-				var trr: float = tr[1]
-				var pos := pp + Vector3(sin(ta + ring_rot), 0, cos(ta + ring_rot)) * trr
-				if inside_room(pos) and not hits_pillar(pos) and dungeon.has_los(pp, pos):
-					angs.append(ta)
-					radii.append(trr)
-					ok = true
+			# 벽에서 0.8m 이상 떨어진 자리부터(벽에 붙어 서지 않게), 없으면 방 안이기만 하면
+			for strict in [true, false]:
+				for tr in [[a, r], [a, r * 0.75], [a + 0.35, r], [a - 0.35, r], [a + 0.7, r * 0.85], [a - 0.7, r * 0.85]]:
+					var ta: float = tr[0]
+					var trr: float = tr[1]
+					var pos := pp + Vector3(sin(ta + ring_rot), 0, cos(ta + ring_rot)) * trr
+					var good := clear_spot(pos, 0.8) if strict else (inside_room(pos) and not hits_pillar(pos))
+					if good and dungeon.has_los(pp, pos):
+						angs.append(ta)
+						radii.append(trr)
+						ok = true
+						break
+				if ok:
 					break
 			if not ok:
 				continue
@@ -507,9 +562,23 @@ func _place_ring(waiters: Array[Enemy], pp: Vector3) -> void:
 
 
 ## 적의 포위 자리(월드 좌표). 원이 돌고 있으므로 매 프레임 다시 계산합니다.
+## 원이 돌다가 자리가 벽 속·벽 바로 옆으로 들어가면 플레이어 쪽으로 당겨 씀(벽에 몸을 비비지 않게).
 func slot_world(e: Enemy) -> Vector3:
 	var a := e.slot_ang + ring_rot
-	return player.global_position + Vector3(sin(a), 0, cos(a)) * e.slot_r
+	var pp := player.global_position
+	var off := Vector3(sin(a), 0, cos(a)) * e.slot_r
+	# 몸(반지름) + 0.5m 떨어진 곳 → 안 되면 살짝 옆으로 → 그래도 안 되면 안쪽으로 당김
+	var clr := e.radius + 0.5
+	for k: float in [1.0, 0.85, 0.7]:
+		for da: float in [0.0, 0.35, -0.35]:
+			var q: Vector3 = pp + off.rotated(Vector3.UP, da) * k
+			if clear_spot(q, clr):
+				return q
+	for k: float in [0.55, 0.45]:
+		var q: Vector3 = pp + off * k
+		if clear_spot(q, 0.6):
+			return q
+	return pp + off * 0.45
 
 
 ## 토큰을 가진 적이 들어올 안쪽 자리: 자기 방향 그대로, 다른 공격자와 겹치면 옆으로 비킴.
@@ -699,7 +768,8 @@ func room_cleared() -> void:
 	tw.tween_property(gate_bars, "position:y", -WALL_H, 1.0).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	gate_col.disabled = true
 	portal_light.light_energy = 2.5
-	_spawn_chest()
+	if chest == null:
+		_spawn_chest(chest_spot())
 	if player.hp < Player.MAX_HP:
 		player.hp += 1
 		Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "+1", Color("ff7a9a"), 0.8)
@@ -977,6 +1047,56 @@ func inside_room(p: Vector3) -> bool:
 	return dungeon != null and dungeon.is_floor(p) and p.y < wall_h
 
 
+## 적이 플레이어를 보고 알아채면 외침: 걸어서 SHOUT_R 안의 동료(옆방 문가 포함)가 조금 뒤 알아채고 옴.
+## 방마다 따로 찾아가 깨우는 시간이 줄어 싸움이 이어집니다(들은 적은 다시 외치지 않아 층 전체가 한꺼번에 몰려오지는 않음).
+func on_enemy_alert(src: Enemy) -> void:
+	if not prep_done:
+		return
+	for e in enemies:
+		if not is_instance_valid(e) or e.dead or e.alerted or e == src or e is Boss or e.hear_t > 0.0:
+			continue
+		if dungeon.path_dist(e.global_position, src.global_position) <= SHOUT_R:
+			e.hear_t = randf_range(0.5, 1.0)
+
+
+## 남은 적이 LAST_HUNT마리 이하면, 멀리 있는 적은 플레이어를 알아채고 찾아옴(마지막 적을 찾아 헤매지 않게)
+func _hunt_last(delta: float) -> void:
+	_hunt_t -= delta
+	if _hunt_t > 0.0 or not prep_done or is_boss_floor():
+		return
+	_hunt_t = 0.5
+	var alive: Array[Enemy] = []
+	for e in enemies:
+		if is_instance_valid(e) and not e.dead:
+			alive.append(e)
+	if alive.size() > LAST_HUNT:
+		return
+	var pp := player.global_position
+	for e in alive:
+		# 찾아 헤매야 하는 먼 적만(걸어서 HUNT_FAR 넘게). 가까이 있는 적은 평소 시야 규칙대로(등 뒤로 몰래 다가갈 수 있게).
+		if not e.alerted and dungeon.path_dist(e.global_position, pp) > HUNT_FAR:
+			e.alert(0.4, false)
+
+
+## 서 있기 좋은 자리: 방 안이고, 기둥이 아니고, 벽에서 min_wall 이상 떨어짐
+func clear_spot(p: Vector3, min_wall: float = 0.9) -> bool:
+	return inside_room(p) and not hits_pillar(p) and dungeon.wall_dist(p, 1.6) >= min_wall
+
+
+## 뒤로 물러날 방향: 원하는 쪽(want)이 벽이면 45°·90°씩 틀어 트인 쪽으로. 사방이 막혔으면 0(버팀).
+## 적이 플레이어에게서 물러나다가 벽·구석에 붙어 버리지 않게 합니다.
+func backoff_dir(from: Vector3, want: Vector3, look: float = 1.3) -> Vector3:
+	want.y = 0.0
+	if want.length() < 0.01:
+		return Vector3.ZERO
+	want = want.normalized()
+	for a in [0.0, 0.8, -0.8, 1.57, -1.57]:
+		var d := want.rotated(Vector3.UP, a)
+		if clear_spot(from + d * look, 0.9):
+			return d
+	return Vector3.ZERO
+
+
 func hits_pillar(p: Vector3) -> bool:
 	for pl in pillars:
 		if Vector2(p.x - pl.x, p.z - pl.y).length() < pl.z:
@@ -986,10 +1106,9 @@ func hits_pillar(p: Vector3) -> bool:
 
 # ───────────────────────── 상자
 
-func _spawn_chest() -> void:
+func _spawn_chest(at: Vector3, pop: bool = true) -> void:
 	chest = Node3D.new()
-	# 북쪽 문 바로 앞(문을 막지 않게 살짝 옆으로)
-	chest.position = chest_spot()
+	chest.position = at
 	world.add_child(chest)
 	chest_opened = false
 	Toon.add(chest, Toon.box(Vector3(1.1, 0.6, 0.7)), Color("a8693f"), Vector3(0, 0.3, 0))
@@ -1007,9 +1126,48 @@ func _spawn_chest() -> void:
 	l.omni_range = 4.0
 	l.position = Vector3(0, 1.2, 0)
 	chest.add_child(l)
-	chest.scale = Vector3.ONE * 0.1
-	chest.create_tween().tween_property(chest, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	Fx3D.burst(chest.global_position + Vector3(0, 0.5, 0), Color("ffe9a0"), 30, 5.0, 0.08)
+	if pop:
+		chest.scale = Vector3.ONE * 0.1
+		chest.create_tween().tween_property(chest, "scale", Vector3.ONE, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		Fx3D.burst(chest.global_position + Vector3(0, 0.5, 0), Color("ffe9a0"), 30, 5.0, 0.08)
+
+
+## 보상 방 안에서 넓게 트인, 방 가운데에 가까운 자리(기둥·통 자리는 빼고)
+func reward_spot() -> Vector3:
+	var D := dungeon
+	var r := D.reward_room if D.reward_room >= 0 else D.exit_room
+	var rc: Rect2i = D.rooms[r]["rect"]
+	var mid := D.center(rc.get_center())
+	var best := Vector3.INF
+	var bd := INF
+	for c in D.room_cells(r):
+		var p := D.center(c)
+		if D.openness(c, 1) < 9 or hits_pillar(p):
+			continue
+		var d := p.distance_to(mid)
+		if d < bd:
+			bd = d
+			best = p
+	return best if best != Vector3.INF else chest_spot()
+
+
+## 방 개수: 1~3층 4개, 4~6층 5개, 7층부터 6개(준비방 빼고)
+func rooms_for_floor(f: int) -> int:
+	if f <= 3:
+		return 4
+	if f <= 6:
+		return 5
+	return 6
+
+
+## c 둘레 r칸 안에 복도·준비방 문이 있는지(복도 입구를 막지 않게)
+func _near_corridor(c: Vector2i, r: int) -> bool:
+	for dy in range(-r, r + 1):
+		for dx in range(-r, r + 1):
+			var n := c + Vector2i(dx, dy)
+			if dungeon.is_corridor(n) or n == dungeon.door_cell or n == dungeon.spawn_cell:
+				return true
+	return false
 
 
 ## 상자 자리: 북쪽 문 바로 앞, 문 길을 막지 않게 옆으로 2m(벽·기둥이면 반대쪽 → 문 바로 앞)
@@ -1144,7 +1302,7 @@ func build_room() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = floor_n * 7919 + randi() % 100000
 	dungeon = Dungeon.new()
-	dungeon.generate(rng, "arena" if is_boss_floor() else "")
+	dungeon.generate(rng, "arena" if is_boss_floor() else "", rooms_for_floor(floor_n))
 	wall_h = ARENA_H if is_boss_floor() else ROOM_H
 	prep_done = false
 	var D := dungeon
@@ -1223,7 +1381,7 @@ func build_room() -> void:
 		placed.append(tp)
 		_torch(Vector3(tp.x, 2.3, tp.z), Vector3(-sx, 0, 0))
 	for ws in wall_spots:
-		if placed.size() >= 18:
+		if placed.size() >= 6 + 3 * D.rooms.size():
 			break
 		var c: Vector2i = ws[0]
 		var d: Vector2i = ws[1]
@@ -1240,47 +1398,68 @@ func build_room() -> void:
 			placed.append(p)
 			_torch(Vector3(p.x, 2.3, p.z), -out)
 
-	# 기둥: 넓게 트인 칸에, 시작·출구에서 떨어져서
-	var open_cells: Array[Vector2i] = []
-	for c in D.floor_cells():
-		if D.openness(c, 1) == 9 and D.center(c).distance_to(entry) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
-			open_cells.append(c)
-	_shuffle(open_cells, rng)
-	# 넓이에 비례하되 예전(16x18칸에 2~5개)보다 조금 성기게. 보스 투기장은 탁 트이게.
-	var area_k := D.floor_cells().size() / 270.0
-	var n_pillar := 0 if is_boss_floor() else int(round(rng.randf_range(2.0, 5.0) * area_k * 0.75))
-	for c in open_cells:
-		if pillars.size() >= n_pillar:
-			break
-		var p := D.center(c)
-		var ok := true
-		for pl in pillars:
-			if Vector2(pl.x - p.x, pl.y - p.z).length() < 7.0:
-				ok = false
-				break
-		if ok:
-			_pillar(Vector2(p.x, p.z))
-			D.block_cell(c)   # 기둥 칸은 길찾기·시야에서 벽(적·봇이 기둥에 걸려 멈추지 않게, 기둥 너머는 안 보임)
+	# 기둥: 넓은 방(가로·세로 10칸 이상인 큰 홀·팔각 방)에 대칭으로 2개 또는 4개.
+	# 기둥 칸은 길찾기·시야에서 벽(적·봇이 기둥에 걸려 멈추지 않게, 기둥 너머는 안 보임). 길이 끊기면 그 기둥은 뺌.
+	if not is_boss_floor():
+		for rm in D.rooms:
+			var rc: Rect2i = rm["rect"]
+			if not (rm["shape"] in ["hall", "octagon"]) or mini(rc.size.x, rc.size.y) < 10:
+				continue
+			var qx := maxi(2, rc.size.x / 4)
+			var qy := maxi(2, rc.size.y / 4)
+			var xa := rc.position.x + qx
+			var xb := rc.end.x - 1 - qx
+			var ya := rc.position.y + qy
+			var yb := rc.end.y - 1 - qy
+			var spots: Array[Vector2i] = []
+			if rng.randf() < 0.55:
+				spots = [Vector2i(xa, ya), Vector2i(xb, ya), Vector2i(xa, yb), Vector2i(xb, yb)]
+			elif rc.size.x >= rc.size.y:
+				spots = [Vector2i(xa, rc.get_center().y), Vector2i(xb, rc.get_center().y)]
+			else:
+				spots = [Vector2i(rc.get_center().x, ya), Vector2i(rc.get_center().x, yb)]
+			for c in spots:
+				var p := D.center(c)
+				if D.openness(c, 1) < 9 or p.distance_to(gate_pos) < 5.0 or p.distance_to(entry) < 6.0 or _near_corridor(c, 2):
+					continue
+				var under_light := false
+				for q in chandeliers:
+					if Vector2(q.x - p.x, q.z - p.z).length() < 2.5:
+						under_light = true
+				if under_light:
+					continue
+				if D.try_block(c):
+					_pillar(Vector2(p.x, p.z))
 
-	# 통, 상자 장식(벽 쪽에 붙여서)
-	var deco := 0
-	for ws in wall_spots:
-		if deco >= int(rng.randi_range(7, 11) * maxf(D.floor_cells().size() / 270.0, 1.0) * 0.75):
-			break
-		var c: Vector2i = ws[0]
-		var d: Vector2i = ws[1]
-		var p := D.center(c) + Vector3(d.x, 0, d.y) * (Dungeon.C * 0.5 - 0.6)
-		if p.distance_to(gate_pos) < 3.5 or p.distance_to(entry) < 3.0 or hits_pillar(p) or rng.randf() < 0.5:
-			continue
-		deco += 1
-		if rng.randf() < 0.5:
-			Toon.add(world, Toon.cyl(0.38, 0.38, 0.9, 16), Color("9a6a44"), Vector3(p.x, 0.45, p.z))
-			Toon.add(world, Toon.torus(0.36, 0.42), Color("5a5a6a"), Vector3(p.x, 0.65, p.z), false)
-			_static_box(Vector3(0.76, 1.0, 0.76), Vector3(p.x, 0.5, p.z))
-		else:
-			var bx := Toon.add(world, Toon.box(Vector3(0.8, 0.8, 0.8)), Color("b8854f"), Vector3(p.x, 0.4, p.z))
-			bx.rotation.y = rng.randf_range(-0.4, 0.4)
-			_static_box(Vector3(0.8, 0.8, 0.8), Vector3(p.x, 0.4, p.z))
+	# 통·상자: 방마다 벽에 붙은 칸에 1~3개. 그 칸은 길찾기에서 막아 둠(봇·적이 통에 걸려 멈추지 않게).
+	for rm in D.rooms:
+		var spots := []
+		for c in D.room_cells(rm["id"]):
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if not D.is_floor_cell(c.x + d.x, c.y + d.y):
+					spots.append([c, d])
+		_shuffle(spots, rng)
+		var want := clampi(D.room_cells(rm["id"]).size() / 40, 1, 3)
+		var deco := 0
+		for ws in spots:
+			if deco >= want:
+				break
+			var c: Vector2i = ws[0]
+			var d: Vector2i = ws[1]
+			var p := D.center(c) + Vector3(d.x, 0, d.y) * (Dungeon.C * 0.5 - 0.6)
+			if not D.is_floor_cell(c.x, c.y) or D.openness(c, 1) < 6 or _near_corridor(c, 1) or D.center(c).distance_to(gate_pos) < 4.0 or D.center(c).distance_to(entry) < 4.0:
+				continue
+			if not D.try_block(c):
+				continue
+			deco += 1
+			if rng.randf() < 0.5:
+				Toon.add(world, Toon.cyl(0.38, 0.38, 0.9, 16), Color("9a6a44"), Vector3(p.x, 0.45, p.z))
+				Toon.add(world, Toon.torus(0.36, 0.42), Color("5a5a6a"), Vector3(p.x, 0.65, p.z), false)
+				_static_box(Vector3(0.76, 1.0, 0.76), Vector3(p.x, 0.5, p.z))
+			else:
+				var bx := Toon.add(world, Toon.box(Vector3(0.8, 0.8, 0.8)), Color("b8854f"), Vector3(p.x, 0.4, p.z))
+				bx.rotation.y = rng.randf_range(-0.4, 0.4)
+				_static_box(Vector3(0.8, 0.8, 0.8), Vector3(p.x, 0.4, p.z))
 	# 뼈다귀 장식
 	var fcs := D.floor_cells()
 	for i in 10:
@@ -1288,6 +1467,10 @@ func build_room() -> void:
 		var p := D.center(c) + Vector3(rng.randf_range(-0.8, 0.8), 0.05, rng.randf_range(-0.8, 0.8))
 		var bone := Toon.add(world, Toon.cyl(0.04, 0.04, 0.5, 6), Color("efe6d6"), p, false)
 		bone.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
+
+	# 보상 상자: 처음부터 보상 방(막다른 방)에 놓여 있고, 다가가면 열림(보스 층은 예전처럼 정리 뒤 출구 앞에)
+	if not is_boss_floor():
+		_spawn_chest(reward_spot(), false)
 
 	player.global_position = sc + Vector3(0, 0.05, 0)
 	start_pos = player.global_position
@@ -1498,24 +1681,31 @@ func _build_ceiling(D: Dungeon, wall_tex: Texture2D, rng: RandomNumberGenerator)
 		var bm := Toon.add(ceiling_root, Toon.box(Vector3(room_w, 0.5, 0.45)), Color("3d2c24"), Vector3(0, ch - 0.25, z), false)
 		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		z += 6.0
-	# 샹들리에: 넓게 트인 곳 위에 서로 11m 이상 떨어지게(넓이에 비례 2~5개) + 준비방에 하나
-	var spots: Array[Vector3] = []
-	var cands := D.floor_cells()
-	_shuffle(cands, rng)
-	var n := clampi(int(round(cands.size() / 90.0)), 2, 5)
-	for c in cands:
-		if spots.size() >= n:
-			break
-		if D.openness(c, 1) < 9:
-			continue
-		var p := D.center(c)
-		var ok := p.distance_to(gate_pos) > 4.0
-		for q in spots:
-			if q.distance_to(p) < 11.0:
-				ok = false
-				break
-		if ok:
-			spots.append(p)
+	# 샹들리에: 방마다 가운데 위에 하나(넓은 방은 긴 쪽으로 둘) + 준비방에 하나
+	chandeliers.clear()
+	for rm in D.rooms:
+		var rc: Rect2i = rm["rect"]
+		var mids: Array[Vector2] = [Vector2(rc.get_center())]
+		if rc.get_area() >= 110:
+			var off := Vector2(rc.size.x / 4.0, 0) if rc.size.x >= rc.size.y else Vector2(0, rc.size.y / 4.0)
+			mids = [Vector2(rc.get_center()) - off, Vector2(rc.get_center()) + off]
+		for m in mids:
+			# 그 자리에서 가장 가까운 트인 칸(회랑 방은 가운데가 벽이라 둘레 쪽으로)
+			var best := Vector2i(-1, -1)
+			var bd := INF
+			for c in D.room_cells(rm["id"]):
+				if D.openness(c, 1) < 9:
+					continue
+				var d := Vector2(c).distance_to(m)
+				if d < bd:
+					bd = d
+					best = c
+			if best.x < 0:
+				continue
+			var p := D.center(best)
+			if p.distance_to(gate_pos) < 4.0:
+				continue
+			chandeliers.append(p)
 			_chandelier(p, ch, 1.9)
 	if D.door_cell.x >= 0:
 		_chandelier(D.center(D.start_cell), ch, 1.5)
@@ -1573,8 +1763,31 @@ func _spawn_enemies() -> void:
 	var n_arch := clampi(int(round(n * 0.25)), 1, 3)   # 원거리 적(해골 궁수)은 예전(35%, 최대 4)보다 조금 적게
 	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
 	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 3)
-	var cands := dungeon.floor_cells()
-	cands.shuffle()
+	# 방마다 나눠 배치: 넓은 방일수록 많이. 시작 방은 조금 적게(첫 싸움은 바로 시작되지만 문 앞이 붐비지 않게).
+	# 궁수는 넓은 방부터 한 마리씩(좁은 방에서는 물러날 자리가 없음).
+	var D := dungeon
+	var nr := D.rooms.size()
+	var weight: Array[float] = []
+	var count: Array[int] = []
+	for r in nr:
+		weight.append(float(D.room_cells(r).size()) * (0.6 if r == D.start_room and nr > 1 else 1.0))
+		count.append(0)
+	var by_size := range(nr)
+	by_size.sort_custom(func(a, b): return weight[a] > weight[b])
+	var room_plan: Array[int] = []
+	for i in n:
+		var r := -1
+		if i < n_arch:
+			r = by_size[i % nr]
+		else:
+			var bs := INF
+			for k in nr:
+				var s := (count[k] + 1) / maxf(weight[k], 1.0)
+				if s < bs:
+					bs = s
+					r = k
+		count[r] += 1
+		room_plan.append(r)
 	var used: Array[Vector3] = []
 	for i in n:
 		var e: Enemy
@@ -1586,13 +1799,15 @@ func _spawn_enemies() -> void:
 		else:
 			var g := Goblin.new()
 			e = g
-		# 준비방에서 시작하므로 플레이어 근처 제한 없음. 자리가 모자라면 서로 간격만 조금 줄임
-		var pos := dungeon.center(cands[0])
+		# 준비방에서 시작하므로 플레이어 근처 제한 없음(준비방 문 앞 칸만 비움). 자리가 모자라면 서로 간격만 조금 줄임
+		var cands := D.room_cells(room_plan[i])
+		cands.shuffle()
+		var pos := D.center(cands[0])
 		var found := false
 		for pass_i in 2:
 			for c in cands:
-				var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
-				if c == dungeon.spawn_cell or hits_pillar(p) or dungeon.openness(c) < 6:
+				var p := D.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
+				if (c - D.spawn_cell).length() < 2.5 or hits_pillar(p) or D.openness(c) < (8 if pass_i == 0 else 6):
 					continue
 				var ok := true
 				for o in used:
@@ -1640,6 +1855,14 @@ func _spawn_boss() -> void:
 	b.setup_floor(floor_n)
 	enemies.append(b)
 	boss = b
+
+
+## 보스 투기장(첫 방)의 가운데
+func arena_center() -> Vector3:
+	var rc: Rect2i = dungeon.rooms[0]["rect"]
+	var cx := dungeon.origin.x + (rc.position.x + rc.size.x * 0.5) * Dungeon.C
+	var cz := dungeon.origin.y + (rc.position.y + rc.size.y * 0.5) * Dungeon.C
+	return Vector3(cx, 0.0, cz)
 
 
 ## from에서 dir 방향으로 벽·기둥에 닿기까지의 거리(최대 maxd). 레이저·검기 길이에 씀.
