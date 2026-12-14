@@ -27,8 +27,7 @@ const FIN_DECAY := 0.3
 const BARRAGE_CAM_RATE := 5.0   # 난타 중 카메라가 녹타 쪽으로 돌아가는 빠르기
 const AIR_PITCH := -0.22         # 공중의 녹타를 볼 때 카메라 기울기(평소보다 덜 내려다봄)
 const CAM_ARM := 6.8              # 카메라 팔 길이
-const WALL_PITCH_MAX := -1.3      # 벽이 바로 뒤에 붙었을 때 가장 많이 내려다보는 기울기(약 75°, 팔 6.8m로도 천장 8m 아래)
-const CAM_SHORTEN := 0.75        # 벽이 뒤에 있을 때 팔이 이만큼까지 줄어드는 건 허용(그 뒤로는 위로 올라감)
+const CAM_RETURN := 5.0           # 벽에서 벗어난 뒤 카메라 팔이 다시 늘어나는 빠르기(클수록 빨리)
 const CAM_FADE_D := 2.2          # 카메라가 머리에 이보다 가까우면 캐릭터가 반투명해짐
 ## 공격 토큰 수 = 동시에 공격할 수 있는 적의 수(난이도).
 const ATTACK_TOKENS := 2
@@ -64,8 +63,10 @@ var fin_gauge := 0.0
 var fin_left := 0.0
 var _real_us := 0
 var _cam_air := 0.0
-var _wall_pitch := 0.0   # 벽이 뒤에 있으면 더 내려다보는 정도(라디안, 0 또는 음수)
-var cam_wall_lift := true   # 벽 앞 카메라 들어 올리기(점검에서 예전과 비교할 때만 끔)
+var _arm := CAM_ARM   # 지금 카메라 팔 길이(벽에 막히면 바로 줄고, 풀리면 부드럽게 늘어남)
+var cam_smooth := true   # 팔이 부드럽게 늘어나기(점검에서 예전과 비교할 때만 끔)
+var _last_len := CAM_ARM
+var _snap_n := 0
 var cam_fade_on := true     # 카메라가 가까우면 캐릭터 반투명(점검에서 예전과 비교할 때만 끔)
 var _cam_air_off := Vector3.ZERO
 var world: Node3D
@@ -199,34 +200,13 @@ func _setup_camera() -> void:
 	spring.shape = sh
 	spring.add_excluded_object(player.get_rid())
 	cam_rig.add_child(spring)
+	# 카메라는 팔(spring)의 자식이 아니라 같은 자리에 따로 둠: 팔이 잰 거리를 받아 직접 옮김
+	# (벽에 막히면 바로 당겨 오고, 벽에서 벗어나면 부드럽게 다시 멀어짐 — 위로 들어 올리지는 않음)
 	cam = Camera3D.new()
 	cam.fov = 62.0
-	spring.add_child(cam)
+	cam_rig.add_child(cam)
+	cam.position = Vector3(0, 0, CAM_ARM)
 	cam.current = true
-
-
-## 카메라 뒤(수평)로 벽·기둥까지 거리를 재서, 카메라 팔이 벽에 닿지 않을 만큼 더 내려다보는 각도(0 또는 음수)
-func _wall_pitch_target() -> float:
-	if not cam_wall_lift or (state != "play" and state != "cleared"):
-		return 0.0
-	var space := get_world_3d().direct_space_state
-	# 머리보다 높이(바닥에서 약 2.6m)에서 잼: 통·상자처럼 낮은 물건은 카메라 팔에 걸리지 않으니 무시하고 벽·기둥만 봄
-	var from := cam_rig.position + Vector3(0, 1.5, 0)
-	var reach := CAM_ARM * cos(cam_pitch) + 0.5
-	var free := reach
-	for off: float in [0.0, 0.3, -0.3]:
-		var back := Vector3(sin(cam_yaw + off), 0, cos(cam_yaw + off))
-		var q := PhysicsRayQueryParameters3D.create(from, from + back * reach, 1, [player.get_rid()])
-		var hit := space.intersect_ray(q)
-		if not hit.is_empty():
-			free = minf(free, from.distance_to(hit["position"]) * cos(off))
-	# 먼저 팔이 CAM_SHORTEN까지 줄어드는 건 그대로 두고(보통 게임처럼), 그래도 모자랄 때만 위로 올림
-	var fit := free - 0.45   # 카메라 공 반지름 0.3 + 여유
-	var arm := CAM_ARM * CAM_SHORTEN
-	if fit >= arm * cos(cam_pitch):
-		return 0.0
-	var need := -acos(clampf(fit / arm, cos(-WALL_PITCH_MAX), 1.0))
-	return minf(need - cam_pitch, 0.0)
 
 
 func add_shake(v: float) -> void:
@@ -281,13 +261,26 @@ func _process(delta: float) -> void:
 	# 보스 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
 	if is_instance_valid(boss) and boss.in_barrage() and state == "play":
 		cam_yaw = lerp_angle(cam_yaw, boss.cam_yaw_target, 1.0 - exp(-BARRAGE_CAM_RATE * minf(rd, 0.05)))
-	# 벽이 바로 뒤에 있으면 카메라가 벽에 밀려 뒤통수에 붙지 않게 위로 올라가 내려다봄(벽에서 떨어지면 천천히 돌아옴)
-	var wp := _wall_pitch_target()
-	_wall_pitch = lerpf(_wall_pitch, wp, 1.0 - exp(-(7.0 if wp < _wall_pitch else 2.5) * minf(rd, 0.05)))
-	cam_rig.rotation = Vector3(lerpf(cam_pitch + _wall_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
-	# 그래도 카메라가 머리에 2.2m보다 가까우면 캐릭터를 반투명하게(최대 75%) — 머리가 화면을 가리지 않게
+	cam_rig.rotation = Vector3(lerpf(cam_pitch, AIR_PITCH, _cam_air), cam_yaw, 0)
+	# 카메라 팔: 벽에 막히면 그 거리까지 바로 줄이고(벽 너머가 보이지 않게), 막힌 게 풀리면 부드럽게 다시 늘림
+	# (벽을 따라 걸을 때 카메라가 툭툭 튀지 않게). 기울기는 바꾸지 않음.
+	var free := spring.get_hit_length()
+	# 코드가 팔 길이를 크게 바꾸면(지도 사진 등) 바로 맞춤
+	if absf(spring.spring_length - _last_len) > 1.0:
+		_snap_n = 4   # 팔이 새 길이로 다시 잴 때까지 몇 프레임 바로 맞춤
+	_last_len = spring.spring_length
+	_snap_n -= 1
+	if free < _arm or not cam_smooth or _snap_n >= 0:
+		_arm = free
+	else:
+		_arm = lerpf(_arm, free, 1.0 - exp(-CAM_RETURN * minf(rd, 0.05)))
+	cam.position = Vector3(0, 0, _arm)
+	# 카메라가 머리에 2.2m보다 가까우면 캐릭터를 반투명하게, 0.7m보다 가까우면(머리 속) 감춤 — 머리가 화면을 가리지 않게
 	var head_d := cam.global_position.distance_to(player.global_position + Vector3(0, 1.1, 0))
-	player.set_cam_fade(clampf((CAM_FADE_D - head_d) / 1.4, 0.0, 0.75) if cam_fade_on and (state == "play" or state == "cleared") else 0.0)
+	var fade := 0.0
+	if cam_fade_on and (state == "play" or state == "cleared"):
+		fade = 1.0 if head_d < 0.7 else clampf((CAM_FADE_D - head_d) / 1.4, 0.0, 1.0) * 0.85
+	player.set_cam_fade(fade)
 	_fov_kick = maxf(_fov_kick - rd * 3.0, 0.0)
 	cam.fov = 62.0 - _fov_kick * 9.0
 	for i in torches.size():
@@ -738,6 +731,7 @@ func _enter_floor() -> void:
 	_token_gap = 0.8
 	build_room()
 	_spawn_enemies()
+	hud.minimap.build(dungeon)   # 오른쪽 위 미니맵: 이 층 모양
 	player.set_gems(equipped)
 	hud.set_relics(equipped, slots_open)
 	state = "play"
@@ -857,6 +851,67 @@ func on_parry(pos: Vector3, charged: bool = false, heavy: bool = false) -> void:
 		if watch_count >= Relics.WATCH_NEED:
 			Sfx.play("goal", 1.4, -4.0)
 			Fx3D.pop_text(player.chest() + Vector3(0, 1.4, 0), "회중시계 준비!  E", Relics.color_of("pocket_watch"), 1.0)
+
+
+## 최종 단검비의 파란 단검을 막을 때마다(차징 패링 유지): 패링 불꽃·섬광·화면 번쩍임 + 묵직한 '챙' + 적당한 흔들림.
+## 아주 짧은 간격으로 계속 날아오므로 멈칫·슬로우는 넣지 않음(박자 유지). 막을수록 소리가 조금씩 높아짐.
+func on_rain_block(pos: Vector3, n: int, total: int) -> void:
+	var k := clampf(float(n) / maxf(float(total), 1.0), 0.0, 1.0)
+	Sfx.play("block", 0.95 + 0.4 * k + randf_range(-0.03, 0.03), -2.0)
+	if n % 2 == 0:
+		Sfx.play("clash", randf_range(1.15, 1.3) + 0.3 * k, -10.0)
+	Fx3D.flare(pos, Color(1.0, 0.9, 0.6).lerp(Player.SPIN_COL, 0.35), 1.8)   # 캐릭터가 계속 가려지지 않게 작게
+	Fx3D.burst(pos, Color("ffe9a0"), 18, 8.0, 0.05, 0.35)
+	Fx3D.burst(pos, Player.SPIN_COL, 10, 6.0, 0.05, 0.3)
+	Fx3D.ring(pos, Color("ffd27a"), 1.3)
+	if n % 5 == 0:
+		Fx3D.pop_text(pos + Vector3(0, 0.5, 0), "%d" % n, Player.SPIN_COL, 0.75)
+	hud.flash_parry(0.13)
+	shake = maxf(shake, 0.4 + 0.15 * k)   # 계속 은은하게 흔들림(어지럽지 않게 상한)
+	fov_kick(0.15)
+
+
+## 피날레(반구 단검)를 막아 냄: 한꺼번에 튕겨 나가는 가장 화려한 패링
+func on_finale_parry(pos: Vector3) -> void:
+	Sfx.play("parry_heavy", 0.8, 3.0)
+	Sfx.play("perfect", 0.9, 0.0)
+	Sfx.play("bell", 1.25, -2.0)
+	Sfx.play("clash", 0.75, 0.0)
+	Fx3D.flare(pos, Color.WHITE, 11.0)
+	Fx3D.flare(pos + Vector3(0, 0.3, 0), Player.SPIN_COL, 8.0)
+	Fx3D.ring(pos, Color("ffd27a"), 7.5)
+	Fx3D.ring(pos, Player.SPIN_COL, 5.5)
+	Fx3D.ring(pos, Color.WHITE, 3.4)
+	var g := player.global_position + Vector3(0, 0.12, 0)
+	Fx3D.ring(g, Color("ffe9a0"), 10.0, true)
+	Fx3D.ring(g + Vector3(0, 0.02, 0), Player.SPIN_COL, 6.5, true)
+	Fx3D.burst(pos, Color("ffe9a0"), 160, 16.0, 0.08, 1.0)
+	Fx3D.burst(pos, Player.SPIN_COL, 110, 12.0, 0.07, 0.9)
+	Fx3D.burst(pos, Color.WHITE, 60, 20.0, 0.05, 0.6, 0.0)
+	Fx3D.confetti(pos + Vector3(0, 1.2, 0), 120)
+	Fx3D.pop_text(pos + Vector3(0, 2.3, 0), "피날레 패링!!", Color("ffd84a"), 2.2)
+	hud.flash_parry(0.9)
+	add_shake(0.9)
+	fov_kick(1.2)
+	hitstop(0.16)
+	slowmo(1.8)
+	# 여운: 빛의 고리가 몇 번 더 퍼져 나감
+	var tw := create_tween()
+	for i in 3:
+		tw.tween_interval(0.16)
+		var col: Color = [Color("ffd27a"), Player.SPIN_COL, Color.WHITE][i]
+		tw.tween_callback(func():
+			Fx3D.ring(player.global_position + Vector3(0, 0.15, 0), col, 7.0 + i * 3.0, true)
+			Fx3D.burst(player.chest() + Vector3(0, 1.0, 0), col, 40, 10.0, 0.06, 0.7)
+			Sfx.play("glint", 1.2 + i * 0.25, -6.0))
+
+
+## 피날레에 맞음
+func on_finale_hit(pos: Vector3) -> void:
+	Sfx.play("smash", 0.6, 2.0)
+	Fx3D.burst(pos, Color("ff5a7a"), 60, 9.0, 0.07, 0.6)
+	Fx3D.ring(pos, Enemy.RED, 3.0)
+	add_shake(0.7)
 
 
 ## 회중시계 발동(E): 넓은 범위의 적들을 3초 동안 어질어질하게(아머 상태인 적은 버팀)
@@ -1153,11 +1208,13 @@ func reward_spot() -> Vector3:
 
 ## 방 개수: 1~3층 4개, 4~6층 5개, 7층부터 6개(준비방 빼고)
 func rooms_for_floor(f: int) -> int:
-	if f <= 3:
-		return 4
-	if f <= 6:
-		return 5
-	return 6
+	# 초반엔 방을 적게(1~2층 2개), 2층마다 하나씩 늘어 9층부터 6개
+	return clampi(2 + (f - 1) / 2, 2, 6)
+
+
+## 층마다 몬스터 수: 방마다 3~4마리가 되게(1층 6 → 5층 12 → 9층 18, 최대 22)
+func enemies_for_floor(f: int) -> int:
+	return mini(5 + int(f * 1.5), 22)
 
 
 ## c 둘레 r칸 안에 복도·준비방 문이 있는지(복도 입구를 막지 않게)
@@ -1759,10 +1816,10 @@ func _spawn_enemies() -> void:
 	if is_boss_floor():
 		_spawn_boss()
 		return
-	var n := mini(3 + floor_n, 11)   # 예전(2 + 층, 최대 9)보다 한 마리씩 더
-	var n_arch := clampi(int(round(n * 0.25)), 1, 3)   # 원거리 적(해골 궁수)은 예전(35%, 최대 4)보다 조금 적게
-	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
-	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 3)
+	var n := enemies_for_floor(floor_n)
+	var n_arch := clampi(int(round(n * 0.25)), 1, 5)   # 원거리 적(해골 궁수)은 약 25%, 최대 5마리
+	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9~10층 3마리, 11층부터 4마리)
+	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 4)
 	# 방마다 나눠 배치: 넓은 방일수록 많이. 시작 방은 조금 적게(첫 싸움은 바로 시작되지만 문 앞이 붐비지 않게).
 	# 궁수는 넓은 방부터 한 마리씩(좁은 방에서는 물러날 자리가 없음).
 	var D := dungeon

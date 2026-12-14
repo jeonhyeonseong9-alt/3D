@@ -97,10 +97,11 @@ var _bob := 0.0
 var marks: Array[Telegraph] = []
 var lasers: Array[Telegraph] = []
 var throw_dirs: Array[Vector3] = []
-var rain_plan: Array[String] = []   # "single"(노랑 한 번) / "double"(빨강 두 번)
+var rain_plan: Array[String] = []   # "single"(노랑 한 번) / "double"(빨강 두 번) / "finale"(5번째: 최종 단검비)
 var rain_i := 0
-var rain_live: Array[DaggerRain] = []
+var rain_live: Array = []   # DaggerRain 또는 DaggerFinale
 var rain_log: Array[String] = []
+var heavy_parried := 0   # 회심의 방패 차징 패링으로 받아낸 강공격 수(점검용)
 var _rain_wait := 0.0
 # 난타
 var plan: Array = []
@@ -278,7 +279,7 @@ func time_to_hit() -> float:
 	if state == "rain":
 		var best := INF
 		for r in rain_live:
-			if is_instance_valid(r) and r.kind == "red":
+			if is_instance_valid(r) and r.kind != "yellow":
 				best = minf(best, r.time_to_hit())
 		return best
 	return INF
@@ -795,6 +796,15 @@ func _strike_step() -> void:
 		Sfx.play("smash", 0.7)
 		G.add_shake(0.6)
 		if d < SPIN_R + 0.3:
+			# 회심의 방패 + 차징 패링이면 강공격(회전 베기)도 받아냄 → 크게 휘청(반격 기회)
+			if p.try_parry(aim_point(), true):
+				parried = true
+				heavy_parried += 1
+				step_i = seq.size()
+				knock = -to.normalized() * 4.0
+				interrupt(1.5)
+				stun_lbl.visible = true
+				return
 			if p.parry_on:
 				G.dodge_only_warn(p.chest())
 			p.hurt(global_position, 2)
@@ -893,14 +903,15 @@ func _start_rain() -> void:
 	global_position = far
 	knock = Vector3.ZERO
 	G.set_boss_mood(true)
-	# 5번 중 일반(노랑)·연속(빨강 두 번)을 랜덤으로(둘 다 한 번 이상은 나오게)
+	# 앞 4번은 일반(노랑)·연속(빨강 두 번)을 랜덤으로(둘 다 한 번 이상은 나오게), 5번째는 최종 단검비
 	rain_plan.clear()
-	for i in RAIN_SETS:
+	for i in RAIN_SETS - 1:
 		rain_plan.append("single" if randf() < 0.5 else "double")
 	if not rain_plan.has("single"):
-		rain_plan[randi() % RAIN_SETS] = "single"
+		rain_plan[randi() % (RAIN_SETS - 1)] = "single"
 	if not rain_plan.has("double"):
-		rain_plan[randi() % RAIN_SETS] = "double"
+		rain_plan[randi() % (RAIN_SETS - 1)] = "double"   # (전부 노랑이었으니 노랑은 남음)
+	rain_plan.append("finale")
 	rain_i = 0
 	rain_live.clear()
 	_rain_wait = 0.6
@@ -929,7 +940,12 @@ func _rain(delta: float) -> void:
 	rain_i += 1
 	rain_log.append(kind_s)
 	var first := 1.15 if rain_i == 1 else 0.95
-	if kind_s == "single":
+	if kind_s == "finale":
+		var f := DaggerFinale.new()
+		f.boss = self
+		G.world.add_child(f)
+		rain_live.append(f)
+	elif kind_s == "single":
 		_spawn_rain("yellow", first, 0)
 	else:
 		_spawn_rain("red", first, 0)

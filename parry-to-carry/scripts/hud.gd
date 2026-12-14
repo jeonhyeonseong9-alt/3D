@@ -46,6 +46,7 @@ var help_panel: Control
 var _help_tw: Tween
 var _relic_badges := {}   # 칸 번호 → 배지 Label(회중시계 3/5 · E)
 ## 최종 공격 연타 게이지(아래 가운데)
+var minimap: Minimap
 var fin_box: VBoxContainer
 var fin_fill: Panel
 var fin_time: Panel
@@ -348,6 +349,7 @@ func _ready() -> void:
 	hv.add_child(legend)
 	legend.add_child(lbl("● 빨간 빛 = 패링 가능", F_BOLD, 15, Enemy.RED.lightened(0.25)))
 	legend.add_child(lbl("● 노란 빛 = 회피만 가능", F_BOLD, 15, Enemy.YELLOW))
+	legend.add_child(lbl("● 파란 빛 = 차징 패링 유지", F_BOLD, 15, Enemy.BLUE.lightened(0.25)))
 
 	# 가운데 안내 문구
 	banner_box = VBoxContainer.new()
@@ -365,6 +367,10 @@ func _ready() -> void:
 	banner_sub = lbl("", F_BOLD, 23, Color.WHITE, 9)
 	banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_box.add_child(banner_sub)
+
+	# 우상단: 미니맵(층 모양 + 적 빨간 점)
+	minimap = Minimap.new()
+	hud_root.add_child(minimap)
 
 	fade_rect = ColorRect.new()
 	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)

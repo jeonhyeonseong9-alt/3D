@@ -328,6 +328,18 @@ func charged_active() -> bool:
 	return cwin_t > 0.0
 
 
+## 기를 다 모은 채 우클릭을 계속 누르고 있음(최종 단검비의 파란 단검을 계속 막아 냄)
+func charge_held() -> bool:
+	return charge_t >= 0.0 and charged and stagger_t <= 0.0
+
+
+## 최종 단검비의 파란 단검 하나를 막아 냄: 그쪽으로 칼을 휘둘러 튕김(기는 그대로 유지)
+func block_blue(from: Vector3) -> void:
+	_face(from)
+	squash = 0.08
+	blade_mat.emission_energy_multiplier = 6.0
+
+
 ## 범위 안에서 랜덤 대미지 한 번 굴리기
 static func roll(r: Vector2i) -> int:
 	return randi_range(r.x, r.y)
@@ -762,8 +774,9 @@ func try_parry(from: Vector3, heavy: bool = false) -> bool:
 	return true
 
 
-func hurt(from: Vector3, dmg: int = 1) -> bool:
-	if iframes() or hp <= 0:
+## ignore_dodge = 구르기 무적으로 못 피하는 공격(최종 단검비 피날레: 모든 방향에서 날아옴)
+func hurt(from: Vector3, dmg: int = 1, ignore_dodge: bool = false) -> bool:
+	if (dodge_t > 0.0 and not ignore_dodge) or invuln > 0.0 or hp <= 0:
 		return false
 	if _shield_block():
 		return true

@@ -15,7 +15,7 @@ const C := 2.0   # 한 칸 크기(m)
 const ROOM_MIN := 6    # 방 한 변 최소 칸(12m): 카메라가 뒤로 약 5.5m + 포위 원 반지름 3.2m
 const ROOM_MAX := 14   # 방 한 변 최대 칸(28m): 시야 17.5m라 방 가운데쯤 오면 끝의 적도 알아챔
 const LEAF_MIN := ROOM_MIN + 2
-const CORR_W := 2      # 복도 폭(칸) = 4m
+const CORR_W := 3      # 복도 폭(칸) = 6m (4m는 좁다는 의견으로 넓힘)
 const STEER_R := 0.75   # 적이 곧장 걸어가도 되는지 볼 때 벽에서 띄우는 폭(몸 0.5m + 0.25m)
 const LEAF_AREA := 132.0   # 조각 하나 평균 넓이(칸): 약 12x11칸 → 방 약 10x9칸(20x18m)
 const ROOM_SHAPES := ["hall", "hall", "octagon", "octagon", "cross", "ell", "tee", "ring"]
@@ -453,7 +453,7 @@ func _subtree_rooms(nodes: Array[Dictionary], ni: int) -> Array:
 	return _subtree_rooms(nodes, nodes[ni]["a"]) + _subtree_rooms(nodes, nodes[ni]["b"])
 
 
-## 두 방 무리 사이 가장 짧은 곧은 복도(폭 2칸). 다른 방을 지나거나 스치면 안 됨. 없으면 빈 사전.
+## 두 방 무리 사이 가장 짧은 곧은 복도(폭 CORR_W칸). 다른 방을 지나거나 스치면 안 됨. 없으면 빈 사전.
 func _best_link(A: Array, B: Array, max_len: int) -> Dictionary:
 	var best := {}
 	for ra in A:
@@ -523,7 +523,7 @@ func _straight(ra: int, rb: int, s: int, horiz: bool) -> Dictionary:
 	return {"ra": ra, "rb": rb, "cells": cs, "len": e2 - e1 - 1}
 
 
-## 곧은 복도가 안 될 때: 가장 가까운 두 방의 가운데를 ㄱ자 복도(폭 2칸)로
+## 곧은 복도가 안 될 때: 가장 가까운 두 방의 가운데를 ㄱ자 복도(폭 CORR_W칸)로
 func _l_link(A: Array, B: Array) -> Dictionary:
 	var best := {}
 	var bd := INF
@@ -542,12 +542,12 @@ func _l_link(A: Array, B: Array) -> Dictionary:
 	var y := p.y
 	while x != q.x:
 		x += signi(q.x - x)
-		cs.append(Vector2i(x, y))
-		cs.append(Vector2i(x, y + 1))
+		for k in CORR_W:
+			cs.append(Vector2i(x, y + k))
 	while y != q.y:
 		y += signi(q.y - y)
-		cs.append(Vector2i(x, y))
-		cs.append(Vector2i(x + 1, y))
+		for k in CORR_W:
+			cs.append(Vector2i(x + k, y))
 	best["cells"] = cs
 	best["len"] = cs.size() / CORR_W
 	return best

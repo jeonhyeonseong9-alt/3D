@@ -105,9 +105,12 @@ func _wait_extra(delta: float, d: float) -> void:
 		_far_cd = randf_range(6.0, 9.0)
 		_start_wave()
 
-## 강공격(뒤로 빠지기 · X자 검기) 중에는 슈퍼아머
+## 강공격(뒤로 빠지기 · X자 검기) 중, 그리고 두 번째 베기를 준비하는 동안은 슈퍼아머
+## (첫 베기를 패링하고 강화 평타·회전베기로 때려도 두 번째 베기가 끊기지 않음 — 두 번째도 패링해야 함)
 func armor_now() -> String:
 	if state == "backdash" or state == "wave":
+		return "super"
+	if state == "wind" and kind == "red" and combo == 1:
 		return "super"
 	return super.armor_now()
 

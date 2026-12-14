@@ -5,6 +5,7 @@ extends CharacterBody3D
 
 const RED := Color(1.0, 0.18, 0.22)
 const YELLOW := Color(1.0, 0.82, 0.15)
+const BLUE := Color(0.3, 0.62, 1.0)   # 최종 단검비: 차징 패링을 누르고 버티기
 const HPBAR := preload("res://shaders/hpbar.gdshader")
 ## 공격이 닿기 몇 초 전에 섬광을 터뜨릴지(빨강이면 이때 패링, 노랑이면 이때 회피).
 const FLARE_LEAD := 0.42
@@ -188,6 +189,12 @@ func give_back_token() -> void:
 
 ## 공격 타이밍 섬광: 화면에서 놓칠 수 없도록 큰 십자 빛 + 전용 효과음 + 화면 가장자리 경고.
 func flash_cue(pos: Vector3, kind: String) -> void:
+	if kind == "blue":
+		Fx3D.flare(pos, BLUE.lightened(0.15), 5.0)
+		Sfx.play("glint", 0.62)
+		Sfx.play("glint_y", 0.8, -4.0)
+		GameMain.I.hud.threat_cue(pos, BLUE)
+		return
 	var c := RED if kind == "red" else YELLOW
 	Fx3D.flare(pos, c.lightened(0.1), 3.6 if kind == "red" else 4.2)
 	Sfx.play("glint" if kind == "red" else "glint_y")

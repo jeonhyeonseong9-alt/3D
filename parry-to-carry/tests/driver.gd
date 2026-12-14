@@ -107,6 +107,11 @@ func _run() -> void:
 		print("TEST DONE")
 		get_tree().quit()
 		return
+	if args.has("--rain"):
+		await _test_rain_only()
+		print("TEST DONE")
+		get_tree().quit()
+		return
 	if args.has("--maps"):
 		_test_maps()
 		print("TEST DONE")
@@ -317,14 +322,14 @@ func _check_stuck(p: Player, n: Vector3, target: Vector3) -> void:
 ## 봇의 목표: 걸어서 가장 가까운 적(벽 너머 직선거리로 고르면 방 사이를 오락가락함)
 func _bot_target(p: Player) -> Enemy:
 	var now := Time.get_ticks_msec()
-	if now < _tgt_next and is_instance_valid(_tgt) and not _tgt.dead:
+	if now < _tgt_next and is_instance_valid(_tgt) and not _tgt.dead and _tgt.vis.visible:
 		return _tgt
 	_tgt_next = now + 250
 	_tgt = null
 	var bd := INF
 	for e in G.enemies:
-		if not is_instance_valid(e) or e.dead:
-			continue
+		if not is_instance_valid(e) or e.dead or not e.vis.visible:
+			continue   # 사라진 적(단검비 중 숨은 보스)은 쫓거나 베지 않음
 		var d := G.dungeon.path_dist(e.global_position, p.global_position)
 		if d == INF:
 			d = 500.0 + e.global_position.distance_to(p.global_position)
@@ -341,7 +346,7 @@ func _fs_roll() -> void:
 	_fs_print()
 	_fs_floor = G.floor_n
 	_fs_gd.clear()
-	_fs = {"t0": Time.get_ticks_msec(), "prep": -1, "alert": -1, "clear": -1, "frames": 0, "idle": 0, "cam_n": 0, "cam_sq": 0, "cam_lift": 0, "cam_sum": 0.0,
+	_fs = {"t0": Time.get_ticks_msec(), "prep": -1, "alert": -1, "clear": -1, "frames": 0, "idle": 0, "cam_n": 0, "cam_sq": 0, "cam_fade": 0, "cam_pop": 0, "cam_sum": 0.0,
 		"g_n": 0, "g_wall": 0, "g_far": 0, "g_stall": 0, "g_wall_route": 0, "g_wall_eng": 0, "a_n": 0, "a_wall": 0, "a_corner": 0, "stuck": 0, "bot_frames": 0}
 
 
@@ -350,10 +355,10 @@ func _fs_print() -> void:
 		return   # 봇이 실제로 층을 정리한 경우만(빠른 점검의 특수 배치는 빼고)
 	var t0: int = _fs["t0"]
 	var pct := func(a, b): return 100.0 * a / maxf(b, 1)
-	print("FLOORSTAT floor=%d rooms=%d prep_exit=%.1fs first_alert=+%.1fs clear=+%.1fs idle_walk=%.0f%% cam_squeezed=%.1f%% cam_avg=%.2f cam_lifted=%.1f%% goblin_at_wall=%.1f%%(on_the_way=%d%% engaged=%d%%) goblin_far=%.1f%% goblin_far_not_coming=%.1f%% archer_at_wall=%.1f%% archer_cornered=%.1f%% bot_stuck=%d" % [
+	print("FLOORSTAT floor=%d rooms=%d prep_exit=%.1fs first_alert=+%.1fs clear=+%.1fs idle_walk=%.0f%% cam_squeezed=%.1f%% cam_avg=%.2f cam_faded=%.1f%% cam_pop_out=%d goblin_at_wall=%.1f%%(on_the_way=%d%% engaged=%d%%) goblin_far=%.1f%% goblin_far_not_coming=%.1f%% archer_at_wall=%.1f%% archer_cornered=%.1f%% bot_stuck=%d" % [
 		_fs_floor, G.dungeon.rooms.size() if _fs_floor == G.floor_n else -1,
 		(_fs["prep"] - t0) / 1000.0, (_fs["alert"] - _fs["prep"]) / 1000.0 if _fs["alert"] > 0 else -1.0, (_fs["clear"] - _fs["prep"]) / 1000.0 if _fs["clear"] > 0 else -1.0,
-		pct.call(_fs["idle"], _fs["frames"]), pct.call(_fs["cam_sq"], _fs["cam_n"]), _fs["cam_sum"] / maxf(_fs["cam_n"], 1), pct.call(_fs["cam_lift"], _fs["cam_n"]),
+		pct.call(_fs["idle"], _fs["frames"]), pct.call(_fs["cam_sq"], _fs["cam_n"]), _fs["cam_sum"] / maxf(_fs["cam_n"], 1), pct.call(_fs["cam_fade"], _fs["cam_n"]), _fs["cam_pop"],
 		pct.call(_fs["g_wall"], _fs["g_n"]), int(pct.call(_fs["g_wall_route"], _fs["g_wall"])), int(pct.call(_fs["g_wall_eng"], _fs["g_wall"])), pct.call(_fs["g_far"], _fs["g_n"]), pct.call(_fs["g_stall"], _fs["g_n"]), pct.call(_fs["a_wall"], _fs["a_n"]), pct.call(_fs["a_corner"], _fs["a_n"]), _fs["stuck"]])
 
 
@@ -431,8 +436,12 @@ func _floor_stats() -> void:
 				shot("fs_cam_squeeze_f%d" % G.floor_n)
 		else:
 			_fs["sq_run"] = 0
-		if G._wall_pitch < -0.12:
-			_fs["cam_lift"] += 1
+		if G.player._fade > 0.3:
+			_fs["cam_fade"] += 1
+		# 카메라가 한 프레임에 1m 넘게 뒤로 튀어 나감(벽에서 벗어날 때 툭 튀는 것) 횟수
+		if G._arm - _fs.get("arm_prev", G._arm) > 1.0:
+			_fs["cam_pop"] += 1
+		_fs["arm_prev"] = G._arm
 
 
 func _measure() -> void:
@@ -577,7 +586,7 @@ func _on_parried() -> void:
 
 ## 지도만 많이 만들어 봄(그리지 않음): 층 구간마다 200장씩 방 수·크기·복도·출구까지 걷는 거리·연결을 셈
 func _test_maps() -> void:
-	for f in [1, 4, 7]:
+	for f in [1, 3, 5, 7, 9]:   # 방 수 구간마다(2·3·4·5·6개)
 		var S := {"maps": 0, "fail": 0, "rooms": 0.0, "room_w": [], "room_h": [], "small": 0, "big": 0, "nroom": 0, "corr": [], "corr_len_max": 0,
 			"walk": [], "dead": 0.0, "loops": 0.0, "area": [], "size_w": [], "size_h": [], "shapes": {}, "reward_dead": 0, "prep_ok": 0, "lfallback": 0}
 		for i in 200:
@@ -705,10 +714,14 @@ func _map_shot() -> void:
 	G.spring.spring_length = maxf(40.0, maxf(G.room_w, G.room_d) * 0.95)
 	G.ceiling_root.visible = false   # 위에서 내려다볼 때만 천장을 걷어 냄
 	G.cam_pitch = -1.5
+	G.cam_smooth = false   # 카메라 팔이 천천히 늘어나지 않고 바로 40m로
+	await get_tree().physics_frame
+	await get_tree().physics_frame   # 스프링 암 길이(충돌 검사)가 갱신될 때까지
 	await get_tree().process_frame
 	G.cam_rig.position = Vector3(0, 1.1, 2.0)
 	await get_tree().process_frame
 	await shot("map_floor%d_%s" % [G.floor_n, G.dungeon.shape])
+	G.cam_smooth = true
 	var D := G.dungeon
 	var rs := []
 	for rm in D.rooms:
@@ -803,6 +816,67 @@ func _test_twin() -> void:
 	bot = false
 
 
+## 쌍칼 고블린: 첫 베기를 패링한 뒤 강화 평타 / 회전베기로 때려도 두 번째 베기가 끊기지 않는지(슈퍼아머)
+func _test_twin_armor() -> void:
+	var p := G.player
+	var rows := []
+	for mode in ["empowered", "spin"]:
+		await _clear_and_center()
+		var tg := _spawn_test(TwinGoblin.new(), 2.6) as TwinGoblin
+		await wait(0.3)
+		tg.atk_cd = 0.3
+		tg.backdash_chance = 0.0
+		tg.wave_chance = 0.0
+		_twin = tg
+		_twin_hits.clear()
+		p.hp = 99
+		parry_only = true
+		bot = true
+		# 첫 베기 패링(봇)
+		await until(func(): return _twin_hits.size() >= 1 or not is_instance_valid(tg), 8.0)
+		bot = false
+		parry_only = false
+		if not is_instance_valid(tg) or _twin_hits.is_empty() or _twin_hits[0] != 0:
+			rows.append("%s: first_parry_failed hits=%s" % [mode, _twin_hits])
+			continue
+		# 패링 자세가 풀리면 바로 강화 평타(또는 회전베기)
+		p.parry_buffer = 0.0
+		var tp0 := Time.get_ticks_msec()
+		var tw_t0 := tg.t
+		await until(func(): return not p.parry_on, 1.0)
+		print("TWIN_ARMOR_DBG %s parry_on_ms=%d twin(state=%s combo=%d t %.2f->%.2f gap=%.2f) parry_t=%.2f buffer=%.2f" % [mode, Time.get_ticks_msec() - tp0, tg.state, tg.combo, tw_t0, tg.t, tg.gap, p.parry_t, p.parry_buffer])
+		if mode == "spin":
+			p.spin_ready = true
+		var to := tg.global_position - p.global_position
+		G.cam_yaw = atan2(-to.x, -to.z)
+		if to.length() > 1.6:
+			p.global_position = tg.global_position - Vector3(to.x, 0, to.z).normalized() * 1.4
+		var hp0 := tg.hp
+		var combo0 := tg.combo
+		var st0 := tg.state
+		p.press_attack()
+		await until(func(): return not is_instance_valid(tg) or tg.hp < hp0, 0.6)
+		if not is_instance_valid(tg):
+			rows.append("%s: twin_died" % mode)
+			continue
+		var hit := tg.hp < hp0
+		var armor := tg.armor_now()
+		var st1 := tg.state
+		var combo1 := tg.combo
+		if mode == "empowered":
+			await shot("13b_twin_armor_after_hit")
+		# 두 번째 베기가 나오는지: 봇이 다시 패링
+		parry_only = true
+		bot = true
+		var came: bool = await until(func(): return not is_instance_valid(tg) or tg.state == "recover" or tg.combo == 0, 3.0)
+		# 두 번째 베기가 나왔다 = 휘두르고 물러남(recover) · 봇이 패링함(둘 다 패링하면 휘청이라 recover가 아님) · 플레이어가 맞음
+		var second := (is_instance_valid(tg) and tg.state == "recover") or (_twin_hits.size() >= 2 and _twin_hits[1] == 1) or p.hp < 99
+		rows.append("%s: before_hit(state=%s combo=%d) hit=%s dmg=%d armor_at_hit=%s after_hit(state=%s combo=%d) second_slash_came=%s second_parried=%s" % [mode, st0, combo0, hit, hp0 - tg.hp, armor, st1, combo1, second, _twin_hits.size() >= 2 and _twin_hits[1] == 1])
+		parry_only = false
+		bot = false
+	print("TWIN_ARMOR ", " | ".join(PackedStringArray(rows)))
+
+
 ## 파티클 위치: 맵 원점에서 먼 곳(플레이어 옆)에 불꽃을 터뜨려, 그 자리에 보이는지 사진으로 확인.
 func _test_burst_pos() -> void:
 	var p := G.player
@@ -825,24 +899,18 @@ func _bot_boss(p: Player, b: Boss) -> void:
 			if b.cur["kind"] == "red":
 				if b.time_to_hit() < lead and d < Boss.PARRY_REACH:
 					p.press_parry()
+			elif G.has_relic("crit_shield") and (p.bot_hold or p.cwin_t > 0.0 or w - b.t > 0.75):
+				# 회심의 방패: 노란 회전베기도 차징 패링으로(미리 기를 모았다가 닿기 직전에 뗌)
+				if not p.bot_hold and p.cwin_t <= 0.0 and p.charge_t < 0.0:
+					p.hold_parry()
+					p.bot_hold = true
+				elif w - b.t < 0.2 and p.bot_hold:
+					p.bot_hold = false
 			elif b.t > w - 0.2:
 				var away := (p.global_position - b.global_position).normalized()
 				p.press_dodge(away)
 		"rain":
-			# 단검비: 빨강(연속)은 첫 단검에 맞춰 패링, 노랑(일반)은 원 밖으로 구르기
-			for r in b.rain_live:
-				if not is_instance_valid(r) or not r.locked or r.resolved:
-					continue
-				var rel := Vector3(p.global_position.x - r.target.x, 0, p.global_position.z - r.target.z)
-				if rel.length() > DaggerRain.HIT_R + 0.3:
-					continue
-				var th: float = r.hit_at - r.t
-				if r.kind == "red":
-					if th < lead and not _rain_pressed.has(r.get_instance_id()):
-						_rain_pressed[r.get_instance_id()] = true
-						p.press_parry()
-				elif th < 0.3:
-					p.press_dodge(rel.normalized() if rel.length() > 0.1 else Vector3.RIGHT)
+			_bot_rain(p, b, lead)
 		"charge":
 			var th := b.time_to_hit()
 			if th > lead + 0.1 and th < INF:
@@ -859,8 +927,57 @@ func _bot_boss(p: Player, b: Boss) -> void:
 				p.press_parry()
 
 
+## 봇의 단검비 대응(rain_mode):
+##  "play": 빨강은 첫 단검에 맞춰 패링, 노랑은 구르기(회심의 방패가 있으면 차징 패링), 파랑은 차징을 모은 채 누르고 있다가 피날레 섬광에 손을 뗌
+##  "none": 아무것도 안 함(맞는 피해 확인) / "hold_only": 파랑에서 누르고만 있고 피날레에서 안 뗌
+var rain_mode := "play"
+var _rain_held := false
+
+
+func _bot_rain(p: Player, b: Boss, lead: float) -> void:
+	if rain_mode == "none":
+		return
+	for r in b.rain_live:
+		if not is_instance_valid(r):
+			continue
+		if r is DaggerFinale:
+			var f := r as DaggerFinale
+			if f.phase == "charge" or f.phase == "fire" or f.phase == "dome" or f.phase == "finale":
+				var th := f.hit_at - f.t
+				if f.phase == "finale" and th < 0.2 and rain_mode == "play":
+					if p.bot_hold:
+						p.bot_hold = false   # 섬광 뒤 손을 뗌 → 차징 패링 판정(0.3초) 안에 피날레가 닿음
+				elif not p.bot_hold and p.charge_t < 0.0 and p.cwin_t <= 0.0 and not f.finale_parried and th > 0.3:
+					p.hold_parry()
+					p.bot_hold = true
+			continue
+		var rr := r as DaggerRain
+		if not rr.locked or rr.resolved:
+			continue
+		var th2: float = rr.hit_at - rr.t
+		if rr.kind == "red":
+			if th2 < lead and not _rain_pressed.has(rr.get_instance_id()):
+				_rain_pressed[rr.get_instance_id()] = true
+				p.press_parry()
+		elif G.has_relic("crit_shield"):
+			# 회심의 방패: 미리 기를 모아 두었다가 닿기 직전에 손을 뗌
+			if th2 < 0.2 and p.bot_hold:
+				p.bot_hold = false
+		elif th2 < 0.2:
+			var side := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1))
+			p.press_dodge(side.normalized() if side.length() > 0.1 else Vector3.RIGHT)
+	# 회심의 방패: 노란 고리가 보이면(섬광 전) 기를 모으기 시작
+	if G.has_relic("crit_shield") and not p.bot_hold and p.charge_t < 0.0 and p.cwin_t <= 0.0:
+		for r in b.rain_live:
+			if is_instance_valid(r) and r is DaggerRain and r.kind == "yellow" and not r.resolved and r.hit_at - r.t > 0.75:
+				p.hold_parry()
+				p.bot_hold = true
+				break
+
+
 func _quick_suite() -> void:
 	await _test_twin()
+	await _test_twin_armor()
 	await _test_twin_wave()
 	await _test_archer_laser()
 	await _test_slow_chain()
@@ -878,8 +995,9 @@ func _quick_suite() -> void:
 	await _test_prep()
 
 
-## 벽에 등을 붙였을 때 카메라: 예전(벽에 밀려 뒤통수에 붙음)과 지금(위로 올라가 내려다봄) 비교.
-## 벽에서 0.3 / 0.6 / 1.5 / 3m 떨어져 섰을 때 카메라와 머리 사이 거리, 기울기를 잼.
+## 벽에 등을 붙였을 때 카메라: 예전(팔만 줄어 뒤통수가 화면을 가림)과 지금(팔만 줄고, 가까우면 캐릭터 반투명) 비교.
+## 벽에서 0.3 / 0.6 / 1.5 / 3m 떨어져 섰을 때 카메라와 머리 사이 거리, 기울기(바뀌면 안 됨), 반투명 정도를 잼.
+## 그다음 벽에서 걸어 나올 때 팔이 부드럽게 늘어나는지(한 프레임에 튀는 거리)를 잼.
 func _test_cam_wall() -> void:
 	# 보통 층(여러 방)에서: 보스 투기장이 아니라
 	_map_floor = 3   # 이 테스트 중엔 지도 사진을 찍지 않음
@@ -925,7 +1043,7 @@ func _test_cam_wall() -> void:
 	for gap: float in [0.3, 0.6, 1.5, 3.0]:
 		var row := []
 		for lift in [false, true]:
-			G.cam_wall_lift = lift
+			G.cam_smooth = lift
 			G.cam_fade_on = lift
 			p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - 0.35 - gap)
 			p.vis.rotation.y = 0.0
@@ -939,11 +1057,27 @@ func _test_cam_wall() -> void:
 				await shot("40%s_cam_wall_gap%s_%s" % ["b" if lift else "a", str(gap).replace(".", ""), "new" if lift else "old"])
 		rows.append("gap%.1fm[%s]" % [gap, " ".join(PackedStringArray(row))])
 	print("CAM_WALL ", " | ".join(PackedStringArray(rows)))
-	# 벽에서 떨어지면 원래 각도로 돌아오는지
-	p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - maxf(best * Dungeon.C - 1.0, 3.0))
-	await wait(2.0)
-	print("CAM_WALL back_to_normal pitch=%.0fdeg (normal %.0f)" % [rad_to_deg(G.cam_rig.rotation.x), rad_to_deg(G.cam_pitch)])
-	G.cam_wall_lift = true
+	# 벽에서 갑자기 벗어날 때(모서리·기둥을 지나칠 때와 같음): 팔이 한 프레임에 얼마나 튀는지, 다 늘어나는 데 걸리는 시간
+	var outs := []
+	for smooth in [false, true]:
+		G.cam_smooth = smooth
+		p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - 0.35 - 0.3)
+		await wait(1.0)
+		var a0: float = G._arm
+		p.global_position = Vector3(D.center(spot).x, 0.05, wall_z - minf(maxf(best * Dungeon.C - 1.0, 3.0), 6.0))
+		var t0 := Time.get_ticks_msec()
+		var prev: float = G._arm
+		var max_step := 0.0
+		var t90 := -1
+		while Time.get_ticks_msec() - t0 < 1500:
+			await get_tree().process_frame
+			max_step = maxf(max_step, G._arm - prev)
+			prev = G._arm
+			if t90 < 0 and G._arm >= a0 + (G.spring.get_hit_length() - a0) * 0.9 and G.spring.get_hit_length() > a0 + 1.0:
+				t90 = Time.get_ticks_msec() - t0
+		outs.append("%s: arm %.1f->%.1fm max_jump_per_frame=%.2fm reach90%%=%dms" % ["new" if smooth else "old", a0, G._arm, max_step, t90])
+	print("CAM_WALL leave_wall ", " | ".join(PackedStringArray(outs)), " pitch_after=%.0fdeg (normal %.0f)" % [rad_to_deg(G.cam_rig.rotation.x), rad_to_deg(G.cam_pitch)])
+	G.cam_smooth = true
 	G.cam_fade_on = true
 	bot = true
 
@@ -1665,29 +1799,58 @@ func _test_boss() -> void:
 	var hp_r := p.hp
 	var par_r: int = G.stats["parry"]
 	b._start_rain()
-	var amb_dark := 1.0
-	var shots_r := 0
-	var seen_hidden := true
-	var max_live := 0
-	var t_rain := Time.get_ticks_msec()
-	while b.state == "rain" and Time.get_ticks_msec() - t_rain < 30000:
-		amb_dark = minf(amb_dark, G.env.ambient_light_energy)
-		if b.vis.visible:
-			seen_hidden = false
-		max_live = maxi(max_live, b.rain_live.size())
-		for r in b.rain_live:
-			if is_instance_valid(r) and r.locked and shots_r == 0 and r.t > r.hit_at - 0.3:
-				shots_r += 1
-				shot("23_boss_rain_warn")
-			if is_instance_valid(r) and shots_r == 1 and r.landed >= 6:
-				shots_r += 1
-				shot("23b_boss_rain_land")
-			if is_instance_valid(r) and r.kind == "red" and shots_r == 2 and r.layer == 1 and r.t > r.hit_at - 0.6:
-				shots_r += 1
-				shot("23c_boss_rain_double")
-		await get_tree().process_frame
-	print("BOSS_RAIN sets=", b.rain_log, " boss_hidden_whole_time=", seen_hidden, " ambient_min=%.2f" % amb_dark, " max_rings_at_once=", max_live, " parried=", G.stats["parry"] - par_r, " hp_lost_in_rain=", hp_r - p.hp, " state_after=", b.state, " ambient_after=%.2f" % G.env.ambient_light_energy)
+	var res := await _watch_rain(b, true)
+	print("BOSS_RAIN sets=", b.rain_log, " boss_hidden_whole_time=", res["hidden"], " ambient_min=%.2f" % res["amb"], " max_rings_at_once=", res["max_live"], " parried=", G.stats["parry"] - par_r, " hp_lost_in_rain=", hp_r - p.hp, " state_after=", b.state, " ambient_after=%.2f" % G.env.ambient_light_energy)
+	print("BOSS_RAIN_SETS ", res["sets"])
+	print("BOSS_FINALE ", res["finale"])
 	await until(func(): return b.state != "step", 2.0)
+	# 피하기만 하는 봇(아무것도 안 누르고 계속 원을 그리며 달림): 노랑·빨강 모두 맞아야 함(달리기로 못 피함). 최종 단검비 피해도 확인.
+	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
+	rain_mode = "none"
+	var hp_n := p.hp
+	b._start_rain()
+	b.rain_plan.assign(["single", "double", "finale"])
+	res = await _watch_rain(b, false, true)
+	p.bot_move = Vector2.ZERO
+	print("BOSS_RAIN_RUNNING (no input, circling) sets=", b.rain_log, " per_set=", res["sets"], " finale=", res["finale"], " hp_lost=", hp_n - p.hp)
+	await until(func(): return b.state != "step", 2.0)
+	# 최종 단검비를 누르고만 있고 피날레에서 안 떼면: 파란 단검은 전부 막지만 피날레는 맞음
+	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
+	rain_mode = "hold_only"
+	var hp_h := p.hp
+	b._start_rain()
+	b.rain_plan.assign(["finale"])
+	res = await _watch_rain(b, false)
+	p.bot_hold = false
+	print("BOSS_FINALE_HOLD_ONLY ", res["finale"], " hp_lost=", hp_h - p.hp)
+	await until(func(): return b.state != "step", 2.0)
+	# 회심의 방패: 노란(일반) 단검비를 차징 패링으로
+	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
+	rain_mode = "play"
+	_equip_test(["crit_shield"])
+	var hp_y := p.hp
+	b._start_rain()
+	b.rain_plan.assign(["single", "single"])
+	res = await _watch_rain(b, false)
+	print("BOSS_RAIN_CRIT_SHIELD sets=", b.rain_log, " per_set=", res["sets"], " hp_lost=", hp_y - p.hp)
+	await until(func(): return b.state != "step", 2.0)
+	# 회심의 방패: 노란 회전베기(강공격)도 차징 패링
+	await until(func(): return (b.state == "chase" or b.state == "recover") and b.stun <= 0.0, 8.0)
+	var hp_s := p.hp
+	var hv0: int = b.heavy_parried
+	var fwd_b := Vector3(-sin(b.rotation.y), 0, -cos(b.rotation.y))
+	p.global_position = b.global_position + fwd_b * 2.0 + Vector3(0, 0.05, 0)
+	b.action_cd = 9.0
+	b._combo([{"w": 1.5, "move": "spin", "kind": "yellow"}])
+	await until(func(): return b.state == "wind" and b.t > 1.45, 3.0)
+	await shot("25a_boss_spin_charging")
+	await until(func(): return b.state != "wind", 2.0)
+	await wait(0.06)
+	await shot("25b_boss_spin_charged_parry")
+	print("BOSS_SPIN_CRIT_SHIELD heavy_parried=", b.heavy_parried - hv0, " hp_lost=", hp_s - p.hp, " boss_state=", b.state, " stun=%.1f" % b.stun)
+	_equip_test([])
+	b.action_cd = 0.5
+	p.bot_hold = false
 	# 거리 두기: 붙어 있다가 뒤로 크게 빠진 뒤 원거리 공격
 	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
 	bot = false
@@ -1744,6 +1907,9 @@ func _test_boss() -> void:
 	var was_offbeat := false
 	var was_dash := false
 	while Time.get_ticks_msec() < t_end and b.state != "barrage":
+		# 단검비(최종 단검비 포함)는 앞에서 따로 끝까지 확인함 → 패턴 분포를 보는 여기서는 1번만(시간 절약)
+		if b.state == "rain" and b.rain_i == 0 and b.rain_plan.size() == Boss.RAIN_SETS:
+			b.rain_plan.assign([b.rain_plan[0]])
 		if b._dash_t > 0.0 and not was_dash:
 			flits += 1
 		was_dash = b._dash_t > 0.0
@@ -2028,3 +2194,114 @@ func _test_prep() -> void:
 	else:
 		seen_16 = true   # 자리가 없으면 건너뜀
 	print("PREP floor=", G.floor_n, " start_in_prep=", start_in_prep, " enemies=", G.enemies.size(), " nearest_enemy_to_entry=%.1f" % nearest, " alerted_while_in_prep=", alerted, " door_open_before=", open_before, " closed_after_exit=", closed, " bars_down=", bars_down, " cant_go_back=", blocked, " sight_on_after(16m)=", seen_16, " wall_h=", G.wall_h, " map=", G.dungeon.shape)
+
+
+## 단검비 한 번(5세트 또는 정해 둔 세트)을 끝까지 지켜보며 결과를 모음.
+## shots = 장면마다 스크린샷, circle = 봇을 끄고 아레나 가운데를 중심으로 계속 원을 그리며 달림(달리기로 피해지는지 확인)
+func _watch_rain(b: Boss, shots: bool, circle: bool = false) -> Dictionary:
+	var p := G.player
+	var out := {"hidden": true, "amb": 1.0, "max_live": 0, "sets": [], "finale": {}}
+	var seen := {}
+	var taken := {}
+	var t0 := Time.get_ticks_msec()
+	var mid := G.arena_center()
+	var was_bot := bot
+	if circle:
+		bot = false
+	while b.state == "rain" and Time.get_ticks_msec() - t0 < 60000:
+		out["amb"] = minf(out["amb"], G.env.ambient_light_energy)
+		if b.vis.visible:
+			out["hidden"] = false
+		out["max_live"] = maxi(out["max_live"], b.rain_live.size())
+		if circle:
+			var rel := p.global_position - mid
+			rel.y = 0.0
+			if rel.length() < 0.5:
+				rel = Vector3.RIGHT
+			var tang := Vector3(-rel.z, 0, rel.x).normalized()
+			var mv := (tang - rel.normalized() * clampf((rel.length() - 4.0) * 0.5, -1.0, 1.0)).normalized()
+			p.bot_move = Vector2(mv.x, mv.z)
+		for r in b.rain_live:
+			if not is_instance_valid(r):
+				continue
+			if r is DaggerRain:
+				var dr := r as DaggerRain
+				if dr.resolved and not seen.has(dr.get_instance_id()):
+					seen[dr.get_instance_id()] = true
+					out["sets"].append("%s%s:%s" % [dr.kind, "" if dr.layer == 0 else "2", "parried" if dr.parried else ("hurt(" + dr.dbg + ")" if dr.hurt_player else "avoided")])
+				if shots:
+					if dr.locked and dr.t > dr.hit_at - 0.25:
+						_shot_once("23_boss_rain_ring", taken)
+					if dr.landed >= 4:
+						_shot_once("23b_boss_rain_hit", taken)
+					if dr.kind == "red" and dr.layer == 1 and dr.t > dr.hit_at - 0.3:
+						_shot_once("23c_boss_rain_double", taken)
+			else:
+				var f := r as DaggerFinale
+				out["finale"] = {"blocked": "%d/%d" % [f.blocked, f._seq.size()], "seq_hits": f.seq_hits, "finale_parried": f.finale_parried, "finale_hurt": f.finale_hurt, "len_s": snappedf(f.hit_at, 0.1)}
+				if shots:
+					if f.phase == "gather" and f.t >= DaggerFinale.N_BODY * DaggerFinale.GATHER_GAP:
+						_shot_once("24a_finale_body_ring", taken)
+					if f.phase == "charge" and f.t >= f.warn_at + 0.05:
+						_shot_once("24b_finale_blue_warn", taken)
+					if f.phase == "charge" and f.t >= f.warn_at + 1.8:
+						_shot_once("24c_finale_charging", taken)
+					if f.phase == "fire" and f.blocked >= 8:
+						_shot_once("24d_finale_block", taken)
+					if f.phase == "fire" and f.blocked >= 36:
+						_shot_once("24e_finale_block_head", taken)
+					if f.phase == "dome" and f.t >= f.dome_at + DaggerFinale.DOME_APPEAR + 0.4:
+						_shot_once("24f_finale_dome", taken)
+					if f.t >= f.cue_at + 0.15 and f.t < f.hit_at:
+						_shot_once("24g_finale_cue", taken)
+					if f.finale_parried and f.t >= f.hit_at + 0.06:
+						_shot_once("24h_finale_parry", taken)
+					if f.finale_parried and f.t >= f.hit_at + 0.4:
+						_shot_once("24i_finale_parry_after", taken)
+		await get_tree().process_frame
+	bot = was_bot
+	return out
+
+
+func _shot_once(name: String, taken: Dictionary) -> void:
+	if taken.has(name) or _busy:
+		return
+	taken[name] = true
+	shot(name)
+
+
+## 단검비만 빠르게: 보스 층에서 일반 단검비(노랑) 4번을 두 번 → 봇이 구르기로 다 피하는지(판정 순간 상태를 함께 출력)
+func _test_rain_only() -> void:
+	var p := G.player
+	no_map = true
+	G.start_run()
+	await wait(0.5)
+	G.debug_goto_floor(10)
+	await wait(0.6)
+	var b := G.boss
+	await until(func(): return b.state == "chase", 10.0)
+	p.hp = 99
+	bot = true
+	for k in 2:
+		await until(func(): return b.state == "chase" or b.state == "recover", 10.0)
+		b._start_rain()
+		b.rain_plan.assign(["single", "single", "single", "single"])
+		_dodge_mon(b)
+		var res := await _watch_rain(b, false)
+		print("RAIN_ONLY run=%d sets=%s" % [k, res["sets"]])
+		await until(func(): return b.state != "step", 2.0)
+
+
+func _dodge_mon(b: Boss) -> void:
+	var p := G.player
+	var prev := 0.0
+	var t0 := Time.get_ticks_msec()
+	while b.state == "rain":
+		if p.dodge_t > 0.0 and prev <= 0.0:
+			var th := INF
+			for r in b.rain_live:
+				if is_instance_valid(r) and r is DaggerRain:
+					th = minf(th, r.hit_at - r.t)
+			print("DODGE at=%dms stam_after=%.2f rain_th=%.2f" % [Time.get_ticks_msec() - t0, p.stamina, th])
+		prev = p.dodge_t
+		await get_tree().physics_frame

@@ -47,6 +47,9 @@ func _ready() -> void:
 	lib["roar"] = _make(1.5, _s_roar)
 	lib["vanish"] = _make(0.28, _s_vanish)
 	lib["stick"] = _make(0.24, _s_stick)
+	lib["shing"] = _make(0.22, _s_shing)
+	lib["block"] = _make(0.42, _s_block)
+	lib["volley"] = _make(1.6, _s_volley)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -380,3 +383,39 @@ func _s_stick(t: float) -> float:
 	var ring := sin(TAU * 2350.0 * t) * exp(-t * 26.0) * 0.13 + sin(TAU * 3520.0 * t) * exp(-t * 34.0) * 0.07
 	var wob := sin(TAU * 620.0 * t) * sin(TAU * 38.0 * t) * exp(-t * 18.0) * 0.12
 	return crack + thump + ring + wob
+
+
+## 최종 단검비: 단검이 하나 모일 때 '스링' (음높이를 올려 가며 재생)
+func _s_shing(t: float) -> float:
+	var v := sin(TAU * 3300.0 * t) * 0.22 * exp(-t * 16.0)
+	v += sin(TAU * 4950.0 * t + sin(TAU * 31.0 * t) * 2.0) * 0.16 * exp(-t * 20.0)
+	var n := _noise()
+	v += (n - _lowpass(n, 0.35)) * 0.35 * exp(-t * 45.0) * minf(t / 0.004, 1.0)
+	return v
+
+
+## 최종 단검비를 막을 때마다: 묵직한 '쿵' + 날카로운 '챙' + 짧게 울리는 금속음(손맛)
+func _s_block(t: float) -> float:
+	var thump := sin(TAU * (150.0 - 160.0 * t) * t) * exp(-t * 22.0) * 0.55
+	var n := _noise()
+	var crack := (n - _lowpass(n, 0.3)) * exp(-t * 60.0) * 0.8
+	var ring := sin(TAU * 2700.0 * t) * 0.2 * exp(-t * 10.0)
+	ring += sin(TAU * 4130.0 * t) * 0.14 * exp(-t * 14.0)
+	ring += sin(TAU * 1830.0 * t) * 0.12 * exp(-t * 8.0)
+	return clampf(thump + crack + ring, -1.0, 1.0)
+
+
+## 피날레 발사: 수많은 칼날이 한꺼번에 공기를 찢는 '쉬이익' + 땅이 울리는 낮은 '쿠웅'
+func _s_volley(t: float) -> float:
+	var k := t / _dur
+	var boom := sin(TAU * (68.0 - 34.0 * minf(t, 0.6)) * t) * exp(-t * 3.2) * 0.75
+	boom += sin(TAU * 41.0 * t) * exp(-t * 2.2) * 0.35
+	var n := _noise()
+	var rush := _lowpass(n, 0.05 + 0.25 * exp(-t * 4.0)) * exp(-t * 3.0) * 1.3
+	var blades := 0.0
+	for i in 5:
+		var f := 2200.0 + 730.0 * i
+		blades += sin(TAU * f * t + sin(TAU * (17.0 + i * 5.0) * t) * 3.0) * 0.045
+	blades *= exp(-t * 5.0)
+	var crack := _noise() * exp(-t * 40.0) * 0.45   # (_lowpass는 상태를 하나만 쓰므로 한 번만 부름)
+	return clampf((boom + rush + blades + crack) * (1.0 - k * 0.3), -1.0, 1.0)
