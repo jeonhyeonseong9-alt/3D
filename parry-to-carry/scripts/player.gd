@@ -28,7 +28,7 @@ const SPIN_R := 3.0
 ## 대미지 범위(최소, 최대) — 칠 때마다 이 안에서 랜덤(README 대미지 표와 같게 유지)
 const DMG_NORMAL := Vector2i(8, 12)
 const DMG_BIG := Vector2i(17, 23)
-const DMG_SPIN := Vector2i(21, 29)
+const DMG_SPIN := Vector2i(28, 36)   # 강화 평타와 차이가 나게 +7
 const BH_BONUS := 10   # 검은 심장: 강화 평타·회전베기 +10
 const SPIN_COL := Color("7af0ff")
 const PARRY_RECOVER := 0.35

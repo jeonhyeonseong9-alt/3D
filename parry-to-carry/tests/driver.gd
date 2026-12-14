@@ -23,6 +23,7 @@ var parry_only := false
 ## 켜면 층이 바뀔 때 지도 사진을 찍지 않음(보스 테스트처럼 층을 바로 건너뛸 때)
 var no_map := false
 var _parry_times: Array[int] = []
+var _rain_pressed := {}
 ## 쌍칼 테스트 중 패링한 베기 번호(0 = 첫 베기, 1 = 두 번째 베기)
 var _twin: TwinGoblin
 var _twin_hits: Array[int] = []
@@ -422,12 +423,14 @@ func _map_shot() -> void:
 	await wait(0.5)
 	G.spring.collision_mask = 0
 	G.spring.spring_length = 40.0
+	G.ceiling_root.visible = false   # 위에서 내려다볼 때만 천장을 걷어 냄
 	G.cam_pitch = -1.5
 	await get_tree().process_frame
 	G.cam_rig.position = Vector3(0, 1.1, 2.0)
 	await get_tree().process_frame
 	await shot("map_floor%d_%s" % [G.floor_n, G.dungeon.shape])
 	print("MAP floor=", G.floor_n, " shape=", G.dungeon.shape, " size=", G.dungeon.gw * 2, "x", G.dungeon.gh * 2, "m floor_cells=", G.dungeon.floor_cells().size())
+	G.ceiling_root.visible = true
 	G.spring.spring_length = sl
 	G.spring.collision_mask = 1
 	G.cam_pitch = pitch
@@ -527,12 +530,20 @@ func _bot_boss(p: Player, b: Boss) -> void:
 				var away := (p.global_position - b.global_position).normalized()
 				p.press_dodge(away)
 		"rain":
-			if b.t > Boss.RAIN_T - 0.25:
-				for s in b.rain_spots:
-					var rel := Vector3(p.global_position.x - s.x, 0, p.global_position.z - s.z)
-					if rel.length() < Boss.RAIN_R + 0.4:
-						p.press_dodge(rel.normalized() if rel.length() > 0.1 else Vector3.RIGHT)
-						break
+			# 단검비: 빨강(연속)은 첫 단검에 맞춰 패링, 노랑(일반)은 원 밖으로 구르기
+			for r in b.rain_live:
+				if not is_instance_valid(r) or not r.locked or r.resolved:
+					continue
+				var rel := Vector3(p.global_position.x - r.target.x, 0, p.global_position.z - r.target.z)
+				if rel.length() > DaggerRain.HIT_R + 0.3:
+					continue
+				var th: float = r.hit_at - r.t
+				if r.kind == "red":
+					if th < lead and not _rain_pressed.has(r.get_instance_id()):
+						_rain_pressed[r.get_instance_id()] = true
+						p.press_parry()
+				elif th < 0.3:
+					p.press_dodge(rel.normalized() if rel.length() > 0.1 else Vector3.RIGHT)
 		"charge":
 			var th := b.time_to_hit()
 			if th > lead + 0.1 and th < INF:
@@ -564,7 +575,7 @@ func _quick_suite() -> void:
 	await _test_relics()
 	await _test_archer_aim()
 	await _test_start_setup()
-	await _test_safe_start()
+	await _test_prep()
 
 
 ## 떼로 몰려오지 않는지: 근접 적 7마리를 한꺼번에 풀어 두고 10초 동안 지켜봄(플레이어는 가만히, 무적)
@@ -1282,11 +1293,31 @@ func _test_boss() -> void:
 	await until(func(): return b.state != "throw" and b.state != "step", 3.0)
 	await until(func(): return b.state == "chase" or b.state == "recover", 5.0)
 	var hp_r := p.hp
+	var par_r: int = G.stats["parry"]
 	b._start_rain()
-	await wait(0.9)
-	await shot("23_boss_rain")
-	await until(func(): return b.state != "rain", 3.0)
-	print("BOSS ranged done: rain_spots=", b.rain_spots.size(), " hp_lost_in_rain=", hp_r - p.hp)
+	var amb_dark := 1.0
+	var shots_r := 0
+	var seen_hidden := true
+	var max_live := 0
+	var t_rain := Time.get_ticks_msec()
+	while b.state == "rain" and Time.get_ticks_msec() - t_rain < 30000:
+		amb_dark = minf(amb_dark, G.env.ambient_light_energy)
+		if b.vis.visible:
+			seen_hidden = false
+		max_live = maxi(max_live, b.rain_live.size())
+		for r in b.rain_live:
+			if is_instance_valid(r) and r.locked and shots_r == 0 and r.t > r.hit_at - 0.3:
+				shots_r += 1
+				shot("23_boss_rain_warn")
+			if is_instance_valid(r) and shots_r == 1 and r.landed >= 6:
+				shots_r += 1
+				shot("23b_boss_rain_land")
+			if is_instance_valid(r) and r.kind == "red" and shots_r == 2 and r.layer == 1 and r.t > r.hit_at - 0.6:
+				shots_r += 1
+				shot("23c_boss_rain_double")
+		await get_tree().process_frame
+	print("BOSS_RAIN sets=", b.rain_log, " boss_hidden_whole_time=", seen_hidden, " ambient_min=%.2f" % amb_dark, " max_rings_at_once=", max_live, " parried=", G.stats["parry"] - par_r, " hp_lost_in_rain=", hp_r - p.hp, " state_after=", b.state, " ambient_after=%.2f" % G.env.ambient_light_energy)
+	await until(func(): return b.state != "step", 2.0)
 	# 거리 두기: 붙어 있다가 뒤로 크게 빠진 뒤 원거리 공격
 	await until(func(): return b.state == "chase" or b.state == "recover", 8.0)
 	bot = false
@@ -1335,7 +1366,7 @@ func _test_boss() -> void:
 	p.hp = 99
 	# 근접 싸움(봇이 패링·회피·반격). 너무 오래 걸리면 체력을 줄여 난타로 넘김
 	var seen := {}
-	var t_end := Time.get_ticks_msec() + 130000
+	var t_end := Time.get_ticks_msec() + 185000
 	var parry0: int = G.stats["parry"]
 	var hp0 := p.hp
 	var flits := 0
@@ -1523,33 +1554,57 @@ func _test_boss() -> void:
 	bot = false
 
 
-## 시작 지점 둘레 4m 안에서는 들키지 않는지 + 시야 17.5m
-func _test_safe_start() -> void:
+## 준비방: 시작은 준비방, 안에서는 들키지 않음 → 문을 지나면 창살이 닫히고(되돌아갈 수 없음) 적의 시야가 켜짐
+func _test_prep() -> void:
 	bot = false
+	_map_floor = 7   # 이 테스트 중엔 지도 사진을 찍지 않음
 	G.hud.title_floor = 7
 	G.hud.title_relics.clear()
 	G.state = "dead"
 	G.start_run()
 	await wait(0.6)
 	var p := G.player
-	var hidden := 0
+	var D := G.dungeon
+	var start_in_prep := D.in_prep(p.global_position)
+	var dc := D.center(D.door_cell)
 	var nearest := 999.0
 	for e in G.enemies:
-		if _hidden_now(e):
-			hidden += 1
-		nearest = minf(nearest, e.global_position.distance_to(G.start_pos))
-	# 시작 지점 둘레 3.8m 안을 4초 동안 이리저리 돌아다님
+		nearest = minf(nearest, e.global_position.distance_to(D.center(D.spawn_cell)))
+	await shot("37_prep_room")
+	# 준비방 안(문 앞까지)을 3초 동안 돌아다님
 	var t := 0.0
-	while t < 4.0:
-		var a := t * 2.2
-		p.global_position = G.start_pos + Vector3(sin(a), 0, cos(a)) * (1.0 + 2.8 * absf(sin(t * 1.3)))
+	while t < 3.0:
+		var a := t * 2.0
+		p.global_position = D.center(D.start_cell) + Vector3(sin(a) * 3.0, 0, cos(a) * 3.0 - 1.5)
 		t += get_process_delta_time()
 		await get_tree().process_frame
 	var alerted := 0
 	for e in G.enemies:
 		if e.alerted:
 			alerted += 1
-	# 시야 거리: 적 앞 16m(17.5 안)에 서면 알아챔
+	var open_before := D.is_floor_cell(D.door_cell.x, D.door_cell.y)
+	# 문을 지나 방으로
+	p.global_position = D.center(D.spawn_cell) + Vector3(0, 0, -1.8)
+	await wait(0.6)
+	var closed := G.prep_done and not D.is_floor_cell(D.door_cell.x, D.door_cell.y) and not G.prep_col.disabled
+	var bars_down := G.prep_bars.position.y < 0.05
+	# 되돌아가려 해도 창살에 막힘
+	p.bot_move = Vector2(0, 1)
+	await wait(1.2)
+	p.bot_move = Vector2.ZERO
+	var blocked := p.global_position.z < dc.z - 0.3
+	G.cam_yaw = PI
+	await wait(0.3)
+	await shot("38_prep_closed")
+	G.cam_yaw = 0.0
+	var far := D.center(D.spawn_cell) + Vector3(0, 0, -7.0)
+	if D.is_floor(far):
+		p.global_position = far
+	G.cam_pitch = -0.2
+	await wait(0.4)
+	await shot("39_ceiling_view")
+	G.cam_pitch = -0.62
+	# 시야가 켜졌는지: 적 앞 16m(17.5 안)에 서면 알아챔
 	var e0: Enemy = G.enemies[0]
 	e0.alerted = false
 	var fwd := -e0.global_transform.basis.z
@@ -1557,15 +1612,9 @@ func _test_safe_start() -> void:
 	var spot := e0.global_position + fwd.normalized() * 16.0
 	var seen_16 := false
 	if G.dungeon.is_floor(spot) and G.dungeon.has_los(e0.global_position + Vector3(0, 0.5, 0), spot):
-		e0.rotation.y = atan2(-fwd.x, -fwd.z)
 		p.global_position = spot
 		await wait(0.1)
 		seen_16 = e0.can_see_player()
 	else:
 		seen_16 = true   # 자리가 없으면 건너뜀
-	print("SAFE_START floor=", G.floor_n, " enemies=", G.enemies.size(), " placed_hidden=", hidden, "/", G.enemies.size(), " nearest=%.1f" % nearest, " alerted_while_in_4m=", alerted, " sight_r=", Enemy.SIGHT_R, " seen_at_16m=", seen_16, " map=", G.dungeon.shape)
-	await shot("37_safe_start")
-
-
-func _hidden_now(e: Enemy) -> bool:
-	return G._hidden_from_start(e.global_position)
+	print("PREP floor=", G.floor_n, " start_in_prep=", start_in_prep, " enemies=", G.enemies.size(), " nearest_enemy_to_entry=%.1f" % nearest, " alerted_while_in_prep=", alerted, " door_open_before=", open_before, " closed_after_exit=", closed, " bars_down=", bars_down, " cant_go_back=", blocked, " sight_on_after(16m)=", seen_16, " wall_h=", G.wall_h, " map=", G.dungeon.shape)

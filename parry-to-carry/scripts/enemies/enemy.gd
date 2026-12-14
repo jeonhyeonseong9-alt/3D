@@ -82,6 +82,8 @@ func _setup_base(bar_y: float, body_r: float) -> void:
 	# 체력 숫자(막대 위)
 	hp_lbl = Fx3D.label("", Color.WHITE, 40)
 	hp_lbl.position = Vector3(0, bar_y + 0.2, 0)
+	hp_lbl.no_depth_test = false   # 벽 너머 적의 체력은 비쳐 보이지 않게
+	hp_lbl.render_priority = 2
 	add_child(hp_lbl)
 	glow = OmniLight3D.new()
 	glow.omni_range = 4.5
@@ -338,8 +340,8 @@ func sentry(delta: float) -> bool:
 
 func can_see_player() -> bool:
 	var G := GameMain.I
-	if G.in_safe_zone(G.player.global_position):
-		return false   # 시작 지점 둘레 4m는 들키지 않음
+	if not G.prep_done:
+		return false   # 플레이어가 준비방에 있는 동안은 적의 시야가 꺼져 있음
 	var to := G.player.global_position - global_position
 	to.y = 0.0
 	var d := to.length()

@@ -11,7 +11,9 @@ extends Enemy
 ##   찌르기(빨강 1타) · 엇박 4연타(빠른 베기 셋 → 한참 멈칫한 뒤 찌르기) · 짧은 2연타 · 돌진 찌르기 · 회전 베기(노랑, 드물게)
 ##   중거리에서도 휙 파고들며 연속 베기를 시작합니다.
 ## 원거리(플레이어가 RANGED_D 이상 멀어지면)
-##   단검 부채꼴 투척(빨강 3발, 레이저로 궤도 표시, 패링하면 녹타에게 되돌아감) · 그림자 단검비(노랑 바닥 원) → 잠깐 지켜본 뒤(투척 1.1초, 단검비 0.5초) 그림자 걸음으로 다시 붙음
+##   단검 부채꼴 투척(빨강 3발, 레이저로 궤도 표시, 패링하면 녹타에게 되돌아감) → 잠깐 지켜본 뒤(1.1초) 그림자 걸음으로 다시 붙음
+## 그림자 단검비: 녹타가 사라지고 방이 어두워짐. 플레이어 머리 위에 단검 고리가 생겨 섬광과 함께 물러났다가
+##   아주 짧은 간격으로 차례차례 날아와 꽂힘. 5번(일반 = 노랑 강공격 한 번 / 연속 = 빨강 두 번, 랜덤) 뒤 곁에 나타나 찌름
 ## 거리 두기: 붙어 있다가 뒤로 크게 뛰어 빠진 뒤(잔상) 투척·단검비·돌진
 ## 장거리 돌진(빨강): 멀리서 몸을 낮추고 바닥에 빨간 띠로 돌진 길을 보여 준 뒤 순식간에 파고듦(2페이즈는 2번 연속, 두 번째는 옆에서)
 ## 2페이즈(60% 이하, 분노) — 더 자주 휙휙 움직이고, 연속 베기가 빨라지고, 멈칫했다 치는 페이크, 플레이어 뒤쪽으로 그림자 걸음 기습
@@ -35,12 +37,12 @@ const PARRY_REACH := 4.6    # 패링 판정 거리(넉넉하게, 방향 무관)
 const RANGED_D := 7.0
 const PHASE2_K := 0.6
 const SPIN_R := 3.6
-const RAIN_R := 1.3
-const RAIN_T := 1.3
+const RAIN_SETS := 5          # 단검비 한 패턴 = 5번
+const RAIN_GAP := 0.55        # 한 번이 끝나고 다음 단검비까지
+const RAIN_DOUBLE_GAP := 0.8  # 연속 단검비: 두 고리의 첫 단검 사이 간격
 const THROW_T := 0.85
 const THROW_LOCK := 0.15
 const AFTER_THROW := 1.1   # 세 갈래 투척 뒤 다음 공격까지 쉬는 시간
-const AFTER_RAIN := 0.5
 const DAGGER_SPEED := 15.0
 ## 난타
 const BARRAGE_N := 17                      # 마지막 일격 전까지의 공격 횟수(쌍타는 2번으로 셈)
@@ -94,8 +96,11 @@ var _bob := 0.0
 var marks: Array[Telegraph] = []
 var lasers: Array[Telegraph] = []
 var throw_dirs: Array[Vector3] = []
-var rain_spots: Array[Vector3] = []
-var _rain_dropped := false
+var rain_plan: Array[String] = []   # "single"(노랑 한 번) / "double"(빨강 두 번)
+var rain_i := 0
+var rain_live: Array[DaggerRain] = []
+var rain_log: Array[String] = []
+var _rain_wait := 0.0
 # 난타
 var plan: Array = []
 var bi := 0
@@ -269,12 +274,18 @@ func time_to_hit() -> float:
 		return plan[bi]["hit"] - bt
 	if state == "charge" and _blink_t <= 0.0 and not _charge_hit:
 		return _charge_w + CHARGE_RUSH - t
+	if state == "rain":
+		var best := INF
+		for r in rain_live:
+			if is_instance_valid(r) and r.kind == "red":
+				best = minf(best, r.time_to_hit())
+		return best
 	return INF
 
 
 ## 하이퍼아머: 피해도 이상효과도 없음 / 슈퍼아머: 피해는 받지만 밀림·경직·기절 없음
 func armor_now() -> String:
-	if state in ["intro", "roar", "barrage", "groggy", "dying"]:
+	if state in ["intro", "roar", "barrage", "groggy", "dying", "rain"]:
 		return "hyper"
 	if state in ["retreat", "charge", "step"] or _dash_t > 0.0:
 		return "super"
@@ -394,6 +405,9 @@ func _physics_process(delta: float) -> void:
 		return
 	if not active or G.state != "play":
 		_move(Vector3.ZERO)
+		return
+	if not G.prep_done:
+		_move(Vector3.ZERO)   # 플레이어가 준비방에서 나올 때까지 기다림(나오면 등장 포효)
 		return
 	var p := G.player
 	var to := p.global_position - global_position
@@ -622,14 +636,13 @@ func _run_pattern(pat: String, d: float) -> void:
 				_start_charge()
 			else:
 				_start_retreat("charge")
-		"throw", "rain":
+		"throw":
 			if d > RANGED_D:
-				if pat == "throw":
-					_start_throw()
-				else:
-					_start_rain()
+				_start_throw()
 			else:
 				_start_retreat(pat)
+		"rain":
+			_start_rain()   # 사라져서 쓰므로 거리와 상관없음
 		"step":
 			_start_step(true)
 
@@ -860,83 +873,77 @@ func _throw(delta: float) -> void:
 
 func _start_rain() -> void:
 	var G := GameMain.I
+	_clear_marks()
+	_reset_motion()
+	seq.clear()
 	state = "rain"
 	t = 0.0
-	_flared = false
-	_rain_dropped = false
-	pose_rate = 6.0
-	pose_r = Vector3(2.8, 0, -0.2)
-	pose_l = Vector3(2.8, 0, 0.2)
-	_clear_marks()
-	rain_spots.clear()
+	rain_log.clear()
+	_vanish()
+	# 보이지 않는 동안은 플레이어와 가장 먼 곳에 숨어 있음(부딪히지 않게)
 	var pp := G.player.global_position
-	rain_spots.append(Vector3(pp.x, 0, pp.z))
-	var tries := 0
-	while rain_spots.size() < 5 and tries < 40:
-		tries += 1
-		var a := randf() * TAU
-		var r := randf_range(2.2, 5.0)
-		var c := Vector3(pp.x + cos(a) * r, 0, pp.z + sin(a) * r)
-		if not G.inside_room(c):
-			continue
-		var ok := true
-		for s in rain_spots:
-			if s.distance_to(c) < RAIN_R * 1.6:
-				ok = false
-				break
-		if ok:
-			rain_spots.append(c)
-	for s in rain_spots:
-		var m := Telegraph.make("circle", YELLOW)
-		G.world.add_child(m)
-		marks.append(m)
-	Sfx.play("warn_spike", 0.85, -4.0)
+	var far := global_position
+	var best := -1.0
+	for c in G.dungeon.floor_cells():
+		var q := G.dungeon.center(c)
+		if q.distance_to(pp) > best:
+			best = q.distance_to(pp)
+			far = q
+	global_position = far
+	knock = Vector3.ZERO
+	G.set_boss_mood(true)
+	# 5번 중 일반(노랑)·연속(빨강 두 번)을 랜덤으로(둘 다 한 번 이상은 나오게)
+	rain_plan.clear()
+	for i in RAIN_SETS:
+		rain_plan.append("single" if randf() < 0.5 else "double")
+	if not rain_plan.has("single"):
+		rain_plan[randi() % RAIN_SETS] = "single"
+	if not rain_plan.has("double"):
+		rain_plan[randi() % RAIN_SETS] = "double"
+	rain_i = 0
+	rain_live.clear()
+	_rain_wait = 0.6
 
 
 func _rain(delta: float) -> void:
 	var G := GameMain.I
-	var p := G.player
 	t += delta
-	var k := minf(t / RAIN_T, 1.0)
-	_face(p.global_position, delta, 5.0)
 	_move(Vector3.ZERO)
-	for i in marks.size():
-		marks[i].circle(rain_spots[i], RAIN_R, k, 0.4 + 0.5 * k)
-	if not _flared and t >= RAIN_T - FLARE_LEAD:
-		_flared = true
-		flash_cue(rain_spots[0] + Vector3(0, 1.2, 0), "yellow")
-	set_glow("yellow", k)
-	if not _rain_dropped and t >= RAIN_T - 0.14:
-		_rain_dropped = true
-		for s in rain_spots:
-			_drop_dagger(s)
-	if t >= RAIN_T:
-		set_glow("", 0.0)
-		_clear_marks()
-		Sfx.play("smash", 1.2)
-		G.add_shake(0.35)
-		for s in rain_spots:
-			Fx3D.burst(s + Vector3(0, 0.2, 0), YELLOW, 16, 5.0, 0.07)
-			if Vector2(p.global_position.x - s.x, p.global_position.z - s.z).length() < RAIN_R + 0.3:
-				if p.parry_on:
-					G.dodge_only_warn(p.chest())
-				p.hurt(s, 1)
-		pose_r = Vector3.ZERO
-		pose_l = Vector3.ZERO
-		_aftercast(AFTER_RAIN)
+	for i in range(rain_live.size() - 1, -1, -1):
+		if not is_instance_valid(rain_live[i]) or rain_live[i].done:
+			rain_live.remove_at(i)
+	if not rain_live.is_empty():
+		return
+	_rain_wait -= delta
+	if _rain_wait > 0.0:
+		return
+	if rain_i >= rain_plan.size():
+		# 5번 끝: 방이 다시 밝아지고 곁에 나타나 찌름
+		G.set_boss_mood(false)
+		state = "step"
+		t = 0.0
+		_step_behind = phase2 and randf() < 0.5
+		return
+	var kind_s: String = rain_plan[rain_i]
+	rain_i += 1
+	rain_log.append(kind_s)
+	var first := 1.15 if rain_i == 1 else 0.95
+	if kind_s == "single":
+		_spawn_rain("yellow", first, 0)
+	else:
+		_spawn_rain("red", first, 0)
+		_spawn_rain("red", first + RAIN_DOUBLE_GAP, 1)   # 두 번째 고리는 조금 더 높고 넓게
+	_rain_wait = RAIN_GAP
 
 
-func _drop_dagger(at: Vector3) -> void:
-	var n := Node3D.new()
-	GameMain.I.world.add_child(n)
-	n.global_position = at + Vector3(0, 7.0, 0)
-	var b := Toon.add(n, Toon.box(Vector3(0.12, 0.7, 0.04)), Color("e8e0ff"), Vector3(0, 0.35, 0), true, 1.5)
-	b.rotation.x = PI
-	var tw := n.create_tween()
-	tw.tween_property(n, "global_position", at + Vector3(0, 0.3, 0), 0.14).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_interval(0.4)
-	tw.tween_property(n, "scale", Vector3.ZERO, 0.15)
-	tw.tween_callback(n.queue_free)
+func _spawn_rain(k: String, hit_t: float, layer: int) -> void:
+	var r := DaggerRain.new()
+	r.kind = k
+	r.hit_at = hit_t
+	r.boss = self
+	r.layer = layer
+	GameMain.I.world.add_child(r)
+	rain_live.append(r)
 
 
 ## 원거리 공격 직후: 던진 자세를 풀며 잠깐 지켜봄(이 동안은 공격하지 않음)
@@ -980,7 +987,7 @@ func _start_retreat(next: String = "") -> void:
 	t = 0.0
 	_ghost_t = 0.0
 	var r := randf()
-	_retreat_next = next if next != "" else ("throw" if r < 0.45 else ("rain" if r < 0.7 else "charge"))
+	_retreat_next = next if next != "" else ("throw" if r < 0.55 else "charge")   # 단검비는 사라져서 쓰므로 거리 두기 뒤엔 안 씀
 	pose_rate = 12.0
 	pose_r = Vector3(2.0, 0, -1.0)   # 양팔을 벌리고 뒤로 공중제비
 	pose_l = Vector3(2.0, 0, 1.0)

@@ -12,7 +12,9 @@ static var I: GameMain
 signal parried
 
 const SLOT_FLOORS := [1, 5, 9, 15]   # 장착 칸이 열리는 층
-const WALL_H := 3.6
+const WALL_H := 3.6   # 벽 아랫부분(그림자를 드리우는 높이)
+const ROOM_H := 8.0   # 천장 높이(카메라가 하늘을 보지 않게)
+const ARENA_H := 11.0 # 보스 투기장 천장(공중에 뜨는 녹타가 닿지 않게)
 ## 쌍칼 고블린이 나오기 시작하는 층
 const TWIN_FLOOR := 5
 ## 보스 층 간격(10층, 20층, 30층 …). 보스를 쓰러뜨려도 런은 계속 이어집니다.
@@ -31,7 +33,6 @@ const INNER_R := 1.6
 const OUTER_R := 3.2
 const MELEE_TOKENS := 1      # 근접 공격은 한 번에 한 마리만(나머지 토큰은 궁수·검기 같은 원거리용)
 const MELEE_REST := 0.6       # 근접 공격이 끝난 뒤 다음 근접 공격까지 최소 간격
-const SAFE_R := 4.0           # 시작 위치에서 이 거리 안에서는 적에게 들키지 않음
 const ENGAGE_MAX := 3         # 플레이어 가까이(공격하는 적 포함) 붙는 근접 적 최대 수
 const LOITER_R := 6.5         # 나머지 근접 적이 서성이는 바깥 원
 const BENCH_T := 2.5          # 공격을 마친 적이 바깥으로 빠져 쉬는 시간(차례 돌리기)
@@ -67,7 +68,13 @@ var cam_pitch := -0.62
 var shake := 0.0
 var hud: Hud
 var enemies: Array[Enemy] = []
-var start_pos := Vector3.ZERO   # 이 층에서 플레이어가 시작한 자리(둘레 SAFE_R m는 들키지 않음)
+var start_pos := Vector3.ZERO   # 이 층에서 플레이어가 시작한 자리(준비방)
+var wall_h := ROOM_H
+## 준비방: 플레이어가 문을 지나 방으로 나가면 true → 문이 닫히고 적의 시야가 켜짐
+var prep_done := false
+var prep_bars: Node3D
+var prep_col: CollisionShape3D
+var ceiling_root: Node3D
 var torches: Array[OmniLight3D] = []
 var pillars: Array[Vector3] = []   # x, z, 반지름
 var room_w := 18.0
@@ -264,6 +271,11 @@ func _physics_process(delta: float) -> void:
 			_slot_timer = 0.25
 			_assign_slots()
 		_separate_enemies()
+		if not prep_done and dungeon.door_cell.x >= 0:
+			var pc := dungeon.cell_of(player.global_position)
+			var dz := player.global_position.z - dungeon.center(dungeon.door_cell).z
+			if pc.y < dungeon.door_cell.y and dz < -1.6 and not dungeon.is_prep_cell(pc):
+				close_prep()
 	elif state == "cleared":
 		var pp := player.global_position
 		if chest and not chest_opened and Vector2(pp.x - chest.global_position.x, pp.z - chest.global_position.z).length() < 1.7:
@@ -962,7 +974,7 @@ func nearest_enemy(from: Vector3, maxd: float, exclude: Enemy) -> Enemy:
 
 
 func inside_room(p: Vector3) -> bool:
-	return dungeon != null and dungeon.is_floor(p) and p.y < WALL_H
+	return dungeon != null and dungeon.is_floor(p) and p.y < wall_h
 
 
 func hits_pillar(p: Vector3) -> bool:
@@ -1133,6 +1145,8 @@ func build_room() -> void:
 	rng.seed = floor_n * 7919 + randi() % 100000
 	dungeon = Dungeon.new()
 	dungeon.generate(rng, "arena" if is_boss_floor() else "")
+	wall_h = ARENA_H if is_boss_floor() else ROOM_H
+	prep_done = false
 	var D := dungeon
 	room_w = D.gw * Dungeon.C
 	room_d = D.gh * Dungeon.C
@@ -1174,17 +1188,24 @@ func build_room() -> void:
 				mi.material_override = wall_mat
 				mi.position = Vector3(cx, WALL_H * 0.5, cz)
 				world.add_child(mi)
-				_static_box(size, mi.position)
+				# 윗부분은 천장까지(달빛 그림자가 방을 덮지 않게 그림자 없음)
+				var up := MeshInstance3D.new()
+				up.mesh = Toon.box(Vector3(len_m, wall_h - WALL_H, Dungeon.C))
+				up.material_override = wall_mat
+				up.position = Vector3(cx, (WALL_H + wall_h) * 0.5, cz)
+				up.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				world.add_child(up)
+				_static_box(Vector3(len_m, wall_h, Dungeon.C), Vector3(cx, wall_h * 0.5, cz))
 
 	# 출구(북쪽 벽면)와 시작 위치(남쪽)
 	var gc := D.center(D.gate_cell)
 	var face_z := gc.z - Dungeon.C * 0.5
 	_build_gate(Vector3(gc.x, 0, face_z))
 	gate_pos = Vector3(gc.x, 0, face_z + 0.9)
-	var sc := D.center(D.spawn_cell)
-	if not D.is_floor_cell(D.spawn_cell.x, D.spawn_cell.y + 1):
-		var sdoor := Toon.add(world, Toon.box(Vector3(2.2, 2.6, 0.2)), Color("6b4a35"), Vector3(sc.x, 1.3, sc.z + Dungeon.C * 0.5 - 0.1))
-		sdoor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var sc := D.center(D.start_cell)        # 플레이어 시작(준비방)
+	var entry := D.center(D.spawn_cell)     # 방 쪽 입구(준비방 문 바로 앞)
+	_build_prep(D, floor_mat)
+	_build_ceiling(D, wall_tex, rng)
 
 	# 횃불: 벽에 붙은 바닥 칸의 벽면에, 서로 7m 이상 떨어지게
 	var wall_spots := []   # [바닥 칸, 벽 방향]
@@ -1194,6 +1215,13 @@ func build_room() -> void:
 				wall_spots.append([c, d])
 	_shuffle(wall_spots, rng)
 	var placed: Array[Vector3] = []
+	# 준비방 양옆 벽에 횃불 한 쌍
+	for sx in [-1, 1]:
+		var wc := Vector2i(D.start_cell.x, D.start_cell.y)
+		wc.x = D.prep_rect.position.x if sx < 0 else D.prep_rect.end.x - 1
+		var tp := D.center(wc) + Vector3(sx, 0, 0) * (Dungeon.C * 0.5 - 0.15)
+		placed.append(tp)
+		_torch(Vector3(tp.x, 2.3, tp.z), Vector3(-sx, 0, 0))
 	for ws in wall_spots:
 		if placed.size() >= 18:
 			break
@@ -1201,7 +1229,7 @@ func build_room() -> void:
 		var d: Vector2i = ws[1]
 		var out := Vector3(d.x, 0, d.y)
 		var p := D.center(c) + out * (Dungeon.C * 0.5 - 0.15)
-		if p.distance_to(gate_pos) < 3.0 or (c == D.spawn_cell and d.y == 1):
+		if p.distance_to(gate_pos) < 3.0 or p.distance_to(entry) < 2.0:
 			continue
 		var ok := true
 		for q in placed:
@@ -1215,7 +1243,7 @@ func build_room() -> void:
 	# 기둥: 넓게 트인 칸에, 시작·출구에서 떨어져서
 	var open_cells: Array[Vector2i] = []
 	for c in D.floor_cells():
-		if D.openness(c, 1) == 9 and D.center(c).distance_to(sc) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
+		if D.openness(c, 1) == 9 and D.center(c).distance_to(entry) > 6.0 and D.center(c).distance_to(gate_pos) > 5.0:
 			open_cells.append(c)
 	_shuffle(open_cells, rng)
 	# 넓이에 비례하되 예전(16x18칸에 2~5개)보다 조금 성기게. 보스 투기장은 탁 트이게.
@@ -1232,6 +1260,7 @@ func build_room() -> void:
 				break
 		if ok:
 			_pillar(Vector2(p.x, p.z))
+			D.block_cell(c)   # 기둥 칸은 길찾기·시야에서 벽(적·봇이 기둥에 걸려 멈추지 않게, 기둥 너머는 안 보임)
 
 	# 통, 상자 장식(벽 쪽에 붙여서)
 	var deco := 0
@@ -1241,7 +1270,7 @@ func build_room() -> void:
 		var c: Vector2i = ws[0]
 		var d: Vector2i = ws[1]
 		var p := D.center(c) + Vector3(d.x, 0, d.y) * (Dungeon.C * 0.5 - 0.6)
-		if p.distance_to(gate_pos) < 3.5 or p.distance_to(sc) < 3.0 or hits_pillar(p) or rng.randf() < 0.5:
+		if p.distance_to(gate_pos) < 3.5 or p.distance_to(entry) < 3.0 or hits_pillar(p) or rng.randf() < 0.5:
 			continue
 		deco += 1
 		if rng.randf() < 0.5:
@@ -1362,19 +1391,178 @@ func _torch(p: Vector3, inward: Vector3) -> void:
 
 func _pillar(c: Vector2) -> void:
 	var pos := Vector3(c.x, 0, c.y)
-	Toon.add(world, Toon.cyl(0.5, 0.55, WALL_H, 16), Color("6a5f82"), pos + Vector3(0, WALL_H * 0.5, 0))
-	Toon.add(world, Toon.box(Vector3(1.4, 0.3, 1.4)), Color("564c6e"), pos + Vector3(0, 0.15, 0))
-	Toon.add(world, Toon.box(Vector3(1.4, 0.3, 1.4)), Color("564c6e"), pos + Vector3(0, WALL_H - 0.15, 0))
+	var h := wall_h
+	# 기둥 몸통의 위·아래 끝은 받침 상자 속에 묻혀 있어서 면이 겹쳐 깜빡이지 않음
+	var shaft := Toon.add(world, Toon.cyl(0.5, 0.55, h - 0.5, 16), Color("6a5f82"), pos + Vector3(0, h * 0.5, 0))
+	shaft.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	Toon.add(world, Toon.box(Vector3(1.4, 0.4, 1.4)), Color("564c6e"), pos + Vector3(0, 0.2, 0))
+	Toon.add(world, Toon.box(Vector3(1.2, 0.18, 1.2)), Color("5e5478"), pos + Vector3(0, 0.49, 0))
+	var cap := Toon.add(world, Toon.box(Vector3(1.5, 0.5, 1.5)), Color("564c6e"), pos + Vector3(0, h - 0.25, 0))
+	cap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var band := Toon.add(world, Toon.torus(0.5, 0.64), Color("4a4060"), pos + Vector3(0, WALL_H, 0), false)
+	band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var sb := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var cy := CylinderShape3D.new()
 	cy.radius = 0.6
-	cy.height = WALL_H
+	cy.height = h
 	cs.shape = cy
 	sb.add_child(cs)
-	sb.position = pos + Vector3(0, WALL_H * 0.5, 0)
+	sb.position = pos + Vector3(0, h * 0.5, 0)
 	world.add_child(sb)
 	pillars.append(Vector3(c.x, c.y, 0.65))
+
+
+## 준비방: 문 위 상인방(문 높이 3m), 올려 둔 창살(나가면 내려와 닫힘), 남쪽 벽의 나무문, 바닥 깔개
+func _build_prep(D: Dungeon, floor_mat: Material) -> void:
+	if D.door_cell.x < 0:
+		return
+	var dc := D.center(D.door_cell)
+	var lintel := Toon.add(world, Toon.box(Vector3(Dungeon.C, wall_h - 3.0, Dungeon.C)), Color("3e3650"), Vector3(dc.x, 3.0 + (wall_h - 3.0) * 0.5, dc.z), false)
+	lintel.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for sx in [-1.0, 1.0]:
+		Toon.add(world, Toon.box(Vector3(0.3, 3.0, 0.5)), Color("4a4060"), Vector3(dc.x + sx * 0.85, 1.5, dc.z))
+	prep_bars = Node3D.new()
+	prep_bars.position = Vector3(dc.x, 3.0, dc.z)   # 상인방 안에 숨겨 둠
+	world.add_child(prep_bars)
+	for i in 5:
+		Toon.add(prep_bars, Toon.cyl(0.07, 0.07, 2.9, 8), Color("6e6a80"), Vector3(-0.64 + i * 0.32, 1.45, 0))
+	Toon.add(prep_bars, Toon.box(Vector3(1.7, 0.14, 0.14)), Color("6e6a80"), Vector3(0, 2.3, 0))
+	Toon.add(prep_bars, Toon.box(Vector3(1.7, 0.14, 0.14)), Color("6e6a80"), Vector3(0, 0.6, 0))
+	prep_col = _static_box(Vector3(Dungeon.C, 3.0, 0.4), Vector3(dc.x, 1.5, dc.z))
+	prep_col.disabled = true
+	# 창살은 플레이어만 막고(레이어 2) 카메라 팔은 통과 → 문 앞에서 카메라가 창살에 눌려 확 당겨지지 않음
+	(prep_col.get_parent() as StaticBody3D).collision_layer = 2
+	player.collision_mask = 1 | 2
+	# 남쪽 벽의 나무문(내려온 길)
+	var r := D.prep_rect
+	var south_z := D.origin.y + r.end.y * Dungeon.C
+	var sdoor := Toon.add(world, Toon.box(Vector3(2.2, 2.8, 0.2)), Color("6b4a35"), Vector3(dc.x, 1.4, south_z - 0.1))
+	sdoor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	Toon.add(world, Toon.box(Vector3(2.5, 0.25, 0.3)), Color("3e3650"), Vector3(dc.x, 2.9, south_z - 0.12))
+	# 깔개
+	var rug := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(3.2, 5.0)
+	rug.mesh = pm
+	rug.material_override = Toon.mat(Color("7a2f3f"), false)
+	rug.position = D.center(D.start_cell) + Vector3(0, 0.02, 0)
+	world.add_child(rug)
+	var trim := MeshInstance3D.new()
+	var pm2 := PlaneMesh.new()
+	pm2.size = Vector2(3.5, 5.3)
+	trim.mesh = pm2
+	trim.material_override = Toon.mat(Color("c99a3a"), false)
+	trim.position = rug.position - Vector3(0, 0.01, 0)
+	world.add_child(trim)
+
+
+## 준비방에서 방으로 나감: 뒤의 창살이 쾅 내려와 닫히고, 이때부터 적이 플레이어를 볼 수 있음
+func close_prep() -> void:
+	if prep_done:
+		return
+	prep_done = true
+	dungeon.close_door()
+	if prep_col:
+		prep_col.disabled = false
+	if prep_bars:
+		var tw := prep_bars.create_tween()
+		tw.tween_property(prep_bars, "position:y", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(func():
+			Sfx.play("smash", 0.8)
+			add_shake(0.25)
+			Fx3D.burst(prep_bars.global_position + Vector3(0, 0.1, 0), Color("8a7fa0"), 18, 3.5, 0.08, 0.5))
+	Sfx.play("door", 1.3, -2.0)
+
+
+## 천장: 판(그림자 없음) + 나무 들보 + 샹들리에(촛불 조명) + 벽 쪽에 늘어진 쇠사슬.
+## 모두 카메라 높이(약 5.5m)보다 위라 시야를 가리지 않음.
+func _build_ceiling(D: Dungeon, wall_tex: Texture2D, rng: RandomNumberGenerator) -> void:
+	ceiling_root = Node3D.new()
+	world.add_child(ceiling_root)
+	var ch := wall_h
+	var slab := MeshInstance3D.new()
+	slab.mesh = Toon.box(Vector3(room_w + 4.0, 0.6, room_d + 4.0))
+	var cm := _tex_mat(wall_tex, Vector2(1, 1))
+	cm.uv1_triplanar = true
+	cm.uv1_world_triplanar = true
+	cm.uv1_scale = Vector3(0.25, 0.25, 0.25)
+	cm.albedo_color = Color("8a80a0")
+	slab.material_override = cm
+	slab.position = Vector3(0, ch + 0.3, 0)
+	slab.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ceiling_root.add_child(slab)
+	# 들보: 6m마다 가로로
+	var z := D.origin.y + 3.0
+	while z < D.origin.y + room_d - 1.0:
+		var bm := Toon.add(ceiling_root, Toon.box(Vector3(room_w, 0.5, 0.45)), Color("3d2c24"), Vector3(0, ch - 0.25, z), false)
+		bm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		z += 6.0
+	# 샹들리에: 넓게 트인 곳 위에 서로 11m 이상 떨어지게(넓이에 비례 2~5개) + 준비방에 하나
+	var spots: Array[Vector3] = []
+	var cands := D.floor_cells()
+	_shuffle(cands, rng)
+	var n := clampi(int(round(cands.size() / 90.0)), 2, 5)
+	for c in cands:
+		if spots.size() >= n:
+			break
+		if D.openness(c, 1) < 9:
+			continue
+		var p := D.center(c)
+		var ok := p.distance_to(gate_pos) > 4.0
+		for q in spots:
+			if q.distance_to(p) < 11.0:
+				ok = false
+				break
+		if ok:
+			spots.append(p)
+			_chandelier(p, ch, 1.9)
+	if D.door_cell.x >= 0:
+		_chandelier(D.center(D.start_cell), ch, 1.5)
+	# 벽 쪽 쇠사슬
+	var walls := []
+	for c in D.floor_cells():
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not D.is_floor_cell(c.x + d.x, c.y + d.y):
+				walls.append(D.center(c) + Vector3(d.x, 0, d.y) * 0.6)
+	_shuffle(walls, rng)
+	for i in mini(8, walls.size()):
+		var p: Vector3 = walls[i]
+		var l := rng.randf_range(0.8, 1.8)
+		var chn := Toon.add(ceiling_root, Toon.cyl(0.035, 0.035, l, 6), Color("4a4656"), Vector3(p.x, ch - l * 0.5, p.z), false)
+		chn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var hook := Toon.add(ceiling_root, Toon.torus(0.08, 0.13), Color("4a4656"), Vector3(p.x, ch - l - 0.08, p.z), false)
+		hook.rotation.x = PI / 2
+		hook.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _chandelier(p: Vector3, ch: float, drop: float) -> void:
+	var n := Node3D.new()
+	n.position = Vector3(p.x, ch - drop, p.z)
+	ceiling_root.add_child(n)
+	var parts: Array[MeshInstance3D] = []
+	parts.append(Toon.add(n, Toon.cyl(0.03, 0.03, drop, 6), Color("3a3644"), Vector3(0, drop * 0.5, 0), false))
+	parts.append(Toon.add(n, Toon.torus(0.72, 0.84), Color("4a4050"), Vector3.ZERO, false))
+	parts.append(Toon.add(n, Toon.sphere(0.14, 10), Color("4a4050"), Vector3(0, -0.12, 0), false))
+	for i in 4:
+		var sp := Toon.add(n, Toon.box(Vector3(1.56, 0.04, 0.04)), Color("3a3644"), Vector3.ZERO, false)
+		sp.rotation.y = i * PI / 4.0
+		parts.append(sp)
+	for i in 6:
+		var a := TAU * i / 6.0
+		var cp := Vector3(cos(a), 0, sin(a)) * 0.78
+		parts.append(Toon.add(n, Toon.cyl(0.05, 0.05, 0.22, 8), Color("f2e6c8"), cp + Vector3(0, 0.13, 0), false))
+		var fl := Toon.add(n, Toon.sphere(0.06, 8), Color("ffcf6a"), cp + Vector3(0, 0.3, 0), false, 4.0)
+		fl.scale = Vector3(1, 1.6, 1)
+		parts.append(fl)
+	for m in parts:
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var l := OmniLight3D.new()
+	l.light_color = Color("ffb35a")
+	l.light_energy = 1.3
+	l.omni_range = 9.0
+	l.position = Vector3(0, -0.3, 0)
+	n.add_child(l)
 
 
 func _spawn_enemies() -> void:
@@ -1398,20 +1586,17 @@ func _spawn_enemies() -> void:
 		else:
 			var g := Goblin.new()
 			e = g
-		# 1순위: 시작 지점 둘레 4m 어디에서도 보이지 않는 자리(시야 + 어슬렁 거리 밖, 또는 벽에 가려짐)
-		# 자리가 모자라면 조건을 조금씩 풀어 줌
+		# 준비방에서 시작하므로 플레이어 근처 제한 없음. 자리가 모자라면 서로 간격만 조금 줄임
 		var pos := dungeon.center(cands[0])
 		var found := false
-		for pass_i in 3:
+		for pass_i in 2:
 			for c in cands:
 				var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
-				if p.distance_to(start_pos) < 13.0 or hits_pillar(p) or dungeon.openness(c) < 6:
-					continue
-				if pass_i == 0 and not _hidden_from_start(p):
+				if c == dungeon.spawn_cell or hits_pillar(p) or dungeon.openness(c) < 6:
 					continue
 				var ok := true
 				for o in used:
-					if o.distance_to(p) < (4.0 if pass_i < 2 else 2.6):
+					if o.distance_to(p) < (4.0 if pass_i == 0 else 2.6):
 						ok = false
 						break
 				if ok:
@@ -1429,27 +1614,6 @@ func _spawn_enemies() -> void:
 		e.vis.create_tween().tween_property(e.vis, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
-## 시작 지점 둘레 SAFE_R m 안 어디에 서 있어도 이 자리의 적이 볼 수 없는지
-## (시야 거리 + 어슬렁거리는 반경보다 멀거나, 벽에 가려짐)
-func _hidden_from_start(p: Vector3) -> bool:
-	var d := p.distance_to(start_pos)
-	if d > Enemy.SIGHT_R + SAFE_R + 3.0:
-		return true
-	for k in 9:
-		var q := start_pos
-		if k > 0:
-			var a := TAU * k / 8.0
-			q += Vector3(sin(a), 0, cos(a)) * SAFE_R
-		if dungeon.has_los(p + Vector3(0, 0.5, 0), q):
-			return false
-	return true
-
-
-## 아직 플레이어를 모르는 적은 시작 지점 둘레 SAFE_R m 안의 플레이어를 알아채지 못함
-func in_safe_zone(pos: Vector3) -> bool:
-	return not is_boss_floor() and Vector2(pos.x - start_pos.x, pos.z - start_pos.z).length() < SAFE_R
-
-
 # ───────────────────────── 보스
 
 func is_boss_floor() -> bool:
@@ -1459,19 +1623,14 @@ func is_boss_floor() -> bool:
 ## 보스는 투기장 가운데, 플레이어(남쪽 입구)와 먼 쪽에 혼자 섭니다(1대1 결투).
 func _spawn_boss() -> void:
 	var b := Boss.new()
-	# 입구 벽에 카메라가 눌리지 않게 플레이어를 몇 걸음 안쪽에서 시작
-	for k in [6.0, 4.0, 2.0]:
-		var inner := player.global_position + Vector3(0, 0, -k)
-		if dungeon.is_floor(inner) and dungeon.openness(dungeon.cell_of(inner), 1) == 9:
-			player.global_position = inner
-			break
+	var entry := dungeon.center(dungeon.spawn_cell)
 	var pos := Vector3.ZERO
 	var best := -1.0
 	for c in dungeon.floor_cells():
 		var p := dungeon.center(c)
 		if dungeon.openness(c, 2) < 25:
 			continue
-		var d := p.distance_to(player.global_position)
+		var d := p.distance_to(entry)
 		var score := d - absf(p.x) * 0.8   # 가운데 줄에 가깝게
 		if d < 15.0 and score > best:
 			best = score

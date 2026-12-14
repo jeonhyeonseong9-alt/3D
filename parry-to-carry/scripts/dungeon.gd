@@ -18,6 +18,13 @@ var origin := Vector2.ZERO   # 칸 (0,0)의 월드 x, z 모서리
 var shape := ""
 var spawn_cell := Vector2i.ZERO
 var gate_cell := Vector2i.ZERO
+## 준비방: 방 남쪽에 붙은 작은 방. 플레이어는 여기서 시작하고, 문(door_cell)을 지나 방으로 나가면 문이 닫힘.
+const PREP_W := 5
+const PREP_H := 5
+var prep_rect := Rect2i()
+var door_cell := Vector2i(-1, -1)
+var start_cell := Vector2i.ZERO   # 플레이어 시작 칸(준비방 가운데)
+var door_closed := false
 var _fields := {}
 
 
@@ -38,13 +45,37 @@ func is_floor(p: Vector3) -> bool:
 	return is_floor_cell(c.x, c.y)
 
 
-func floor_cells() -> Array[Vector2i]:
+## 방의 바닥 칸(준비방·준비방 문은 빼고). include_prep이면 모두.
+func floor_cells(include_prep: bool = false) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
 	for y in gh:
 		for x in gw:
-			if cells[y * gw + x] == 1:
+			if cells[y * gw + x] == 1 and (include_prep or not is_prep_cell(Vector2i(x, y))):
 				out.append(Vector2i(x, y))
 	return out
+
+
+func is_prep_cell(c: Vector2i) -> bool:
+	return prep_rect.has_point(c) or c == door_cell
+
+
+func in_prep(p: Vector3) -> bool:
+	return is_prep_cell(cell_of(p))
+
+
+## 칸을 막음(기둥 자리): 길찾기·시야에서 벽으로 침
+func block_cell(c: Vector2i) -> void:
+	cells[c.y * gw + c.x] = 0
+	_fields.clear()
+
+
+## 준비방 문을 닫음(그 칸이 벽이 됨)
+func close_door() -> void:
+	if door_cell.x < 0 or door_closed:
+		return
+	door_closed = true
+	cells[door_cell.y * gw + door_cell.x] = 0
+	_fields.clear()
 
 
 ## 둘레 8칸이 모두 바닥인 칸 수(넓게 트인 곳일수록 큼)
@@ -121,6 +152,7 @@ func generate(rng: RandomNumberGenerator, force_shape: String = "") -> void:
 					if mini(x, W - 1 - x) + mini(y, H - 1 - y) < cut:
 						cells[(y + 1) * gw + (x + 1)] = 0
 	_pick_spawn_and_gate()
+	_add_prep_room()
 	# 넓은 방에는 돌덩이 장애물을 몇 개 둠(길이 끊기면 취소)
 	if shape in ["hall", "octagon", "cross"]:
 		# 넓이에 비례하되 예전(2~4개 / 약 270칸)보다 조금 성기게
@@ -175,6 +207,30 @@ func _pick_spawn_and_gate() -> void:
 		if best_run.y >= 3:
 			gate_cell = Vector2i(best_run.x + best_run.y / 2, y)
 			return
+
+
+## 시작 칸(방 남쪽 끝) 바로 아래에 문 한 칸 + 준비방(PREP_W x PREP_H)을 붙임. 격자가 모자라면 아래로 늘림.
+func _add_prep_room() -> void:
+	door_closed = false
+	var sy := spawn_cell.y
+	var need := sy + 2 + PREP_H + 1
+	if need > gh:
+		var nc := PackedByteArray()
+		nc.resize(gw * need)
+		nc.fill(0)
+		for i in cells.size():
+			nc[i] = cells[i]
+		cells = nc
+		gh = need
+	door_cell = Vector2i(spawn_cell.x, sy + 1)
+	cells[door_cell.y * gw + door_cell.x] = 1
+	var x0 := clampi(spawn_cell.x - PREP_W / 2, 1, gw - 1 - PREP_W)
+	prep_rect = Rect2i(x0, sy + 2, PREP_W, PREP_H)
+	for y in range(prep_rect.position.y, prep_rect.end.y):
+		for x in range(prep_rect.position.x, prep_rect.end.x):
+			cells[y * gw + x] = 1
+	start_cell = Vector2i(spawn_cell.x, sy + 2 + PREP_H / 2)
+	origin = Vector2(-gw * C * 0.5, -gh * C * 0.5)
 
 
 func _connected() -> bool:

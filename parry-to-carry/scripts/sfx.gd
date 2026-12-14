@@ -12,7 +12,7 @@ var _dur := 1.0
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_setup_buses()
-	for i in 14:
+	for i in 26:   # 단검비처럼 짧은 소리가 촘촘히 겹쳐도 끊기지 않게
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		pool.append(p)
@@ -46,6 +46,7 @@ func _ready() -> void:
 	lib["clash"] = _make(0.8, _s_clash)
 	lib["roar"] = _make(1.5, _s_roar)
 	lib["vanish"] = _make(0.28, _s_vanish)
+	lib["stick"] = _make(0.24, _s_stick)
 
 
 func play(sound: String, pitch: float = 1.0, vol_db: float = 0.0) -> void:
@@ -370,3 +371,12 @@ func _s_vanish(t: float) -> float:
 	var n := _noise()
 	var hp := n - _lowpass(n, 0.05 + 0.4 * k)
 	return hp * k * k * 0.8 * (1.0 if k < 0.92 else (1.0 - k) / 0.08)
+
+
+# 단검이 돌바닥에 "탁" 박히는 소리: 날카로운 타격 + 짧고 낮은 울림 + 금속 떨림
+func _s_stick(t: float) -> float:
+	var crack := _noise() * exp(-t * 110.0) * 0.6
+	var thump := sin(TAU * (190.0 - 120.0 * t) * t) * exp(-t * 28.0) * 0.55
+	var ring := sin(TAU * 2350.0 * t) * exp(-t * 26.0) * 0.13 + sin(TAU * 3520.0 * t) * exp(-t * 34.0) * 0.07
+	var wob := sin(TAU * 620.0 * t) * sin(TAU * 38.0 * t) * exp(-t * 18.0) * 0.12
+	return crack + thump + ring + wob
