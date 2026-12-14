@@ -298,10 +298,10 @@ func _on_slot(i: int) -> void:
 ## 공격 대미지 표(지금 장착한 유물 반영). README의 대미지 표와 같은 수치.
 func _refresh_dmg() -> void:
 	var p := G.player
-	var lines := ["공격 대미지", "평타 %d   ·   강화 평타(패링 후) %d" % [p.dmg_normal(), p.dmg_big()],
-		"회전베기(차징 패링 후) %d   ·   튕긴 화살 %d" % [p.dmg_spin(), Arrow.DEFLECT_DMG]]
+	var lines := ["공격 대미지 (칠 때마다 범위 안에서 랜덤)", "평타 %s   ·   강화 평타(패링 후) %s" % [Player.range_txt(p.dmg_normal_range()), Player.range_txt(p.dmg_big_range())],
+		"회전베기(차징 패링 후) %s   ·   튕긴 화살 %s" % [Player.range_txt(p.dmg_spin_range()), Player.range_txt(Arrow.DEFLECT_DMG)]]
 	if G.has_relic("bell"):
-		lines.append("고대의 종 충격파 %d" % Relics.BELL_DMG)
+		lines.append("고대의 종 충격파 %s" % Player.range_txt(Relics.BELL_DMG))
 	if G.has_relic("crit_shield"):
-		lines.append("되받아친 마법 화살 %d   ·   튕겨낸 검기 %d" % [Arrow.HEAVY_DEFLECT_DMG, SwordWave.REFLECT_DMG])
+		lines.append("되받아친 마법 화살 %s   ·   튕겨낸 검기 %s" % [Player.range_txt(Arrow.HEAVY_DEFLECT_DMG), Player.range_txt(SwordWave.REFLECT_DMG)])
 	dmg_lbl.text = "\n".join(lines)

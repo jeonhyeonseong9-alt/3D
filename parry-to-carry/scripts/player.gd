@@ -18,15 +18,17 @@ const WIND_SWORD := Vector3(-0.3, 0.0, -1.05)
 const SWEEP_SWORD := Vector3(-PI / 2 + 0.12, 0.0, -PI / 2)
 const PARRY_STARTUP := 0.12
 const PARRY_ACTIVE := 0.3    # 패링 판정 시간(검은 심장을 끼우면 절반)
-## 차징 패링: 우클릭을 CHARGE_T초 이상 누르고 있으면 자세를 유지한 채 기를 모으고,
+## 패링 입력: 우클릭을 CHARGE_T초 미만으로 눌렀다 떼면 → 떼는 순간 일반 패링.
+## CHARGE_T초 이상 누르고 있으면 자세를 유지한 채 기를 모으고(차징),
 ## 손을 떼는 순간부터 CHARGE_WIN초 동안 들어오는 공격을 차징 패링으로 받아냄 → 다음 평타가 회전베기.
-const CHARGE_T := 0.8
+const CHARGE_T := 0.6
+const HOLD_POSE_T := 0.15   # 이만큼 누르고 있으면 기 모으는 자세·효과가 보이기 시작
 const CHARGE_WIN := 0.3
 const SPIN_R := 3.0
-## 대미지(README 대미지 표와 같게 유지)
-const DMG_NORMAL := 10
-const DMG_BIG := 20
-const DMG_SPIN := 25
+## 대미지 범위(최소, 최대) — 칠 때마다 이 안에서 랜덤(README 대미지 표와 같게 유지)
+const DMG_NORMAL := Vector2i(8, 12)
+const DMG_BIG := Vector2i(17, 23)
+const DMG_SPIN := Vector2i(21, 29)
 const BH_BONUS := 10   # 검은 심장: 강화 평타·회전베기 +10
 const SPIN_COL := Color("7af0ff")
 const PARRY_RECOVER := 0.35
@@ -318,16 +320,42 @@ func charged_active() -> bool:
 	return cwin_t > 0.0
 
 
-func dmg_normal() -> int:
+## 범위 안에서 랜덤 대미지 한 번 굴리기
+static func roll(r: Vector2i) -> int:
+	return randi_range(r.x, r.y)
+
+
+static func range_txt(r: Vector2i) -> String:
+	return "%d~%d" % [r.x, r.y]
+
+
+func _bh() -> Vector2i:
+	var b := BH_BONUS if GameMain.I.has_relic("black_heart") else 0
+	return Vector2i(b, b)
+
+
+func dmg_normal_range() -> Vector2i:
 	return DMG_NORMAL
 
 
+func dmg_big_range() -> Vector2i:
+	return DMG_BIG + _bh()
+
+
+func dmg_spin_range() -> Vector2i:
+	return DMG_SPIN + _bh()
+
+
+func dmg_normal() -> int:
+	return roll(dmg_normal_range())
+
+
 func dmg_big() -> int:
-	return DMG_BIG + (BH_BONUS if GameMain.I.has_relic("black_heart") else 0)
+	return roll(dmg_big_range())
 
 
 func dmg_spin() -> int:
-	return DMG_SPIN + (BH_BONUS if GameMain.I.has_relic("black_heart") else 0)
+	return roll(dmg_spin_range())
 
 
 func iframes() -> bool:
@@ -446,7 +474,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("attack"):
 			press_attack()
 		if Input.is_action_just_pressed("parry"):
-			press_parry()
+			hold_parry()   # 떼는 순간 일반 패링 / 오래 누르면 차징
 		if Input.is_action_just_pressed("dodge"):
 			press_dodge(dir)
 
@@ -461,7 +489,7 @@ func _physics_process(delta: float) -> void:
 		var mult := 1.0
 		if parry_on:
 			mult = 0.25
-		elif charge_t >= 0.0 or cwin_t > 0.0:
+		elif charge_t >= HOLD_POSE_T or cwin_t > 0.0:
 			mult = 0.35   # 차징 자세: 천천히만 움직임
 		elif atk_t >= 0.0:
 			mult = 0.5   # 휘두르는 동안에도 관성으로 흘러가듯 이동
@@ -607,7 +635,6 @@ func _do_hit(big: bool) -> void:
 	var fwd := forward()
 	var reach := 3.1 if big else 2.5
 	push += fwd * (3.2 if big else 2.2)   # 몸을 실어 한 발 내디딤
-	var dmg := dmg_big() if big else dmg_normal()
 	var hit := false
 	for e in G.enemies:
 		if not is_instance_valid(e) or e.dead:
@@ -619,7 +646,7 @@ func _do_hit(big: bool) -> void:
 			continue
 		if d > 0.6 and fwd.dot(to / d) < (-0.1 if big else 0.2):
 			continue
-		e.take_damage(dmg, fwd, big)
+		e.take_damage(dmg_big() if big else dmg_normal(), fwd, big)   # 적마다 따로 굴림
 		hit = true
 	var col := EMP_COL if big else Color("cfe3ff")
 	Fx3D.slash_arc(global_position + Vector3(0, 0.75, 0), vis.rotation.y, col, reach, big, atk_dir)
@@ -627,7 +654,9 @@ func _do_hit(big: bool) -> void:
 		G.on_player_hit_enemy(big)
 
 
-func press_parry() -> void:
+## pre = 이미 버튼을 누르고 있던 시간: 시전(칼을 드는 동작)은 누른 순간부터 시작된 것으로 침
+## → 짧게 눌렀다 떼도 예전처럼 '누른 순간 + 0.12초'에 판정이 열림
+func press_parry(pre: float = 0.0) -> void:
 	if finisher:
 		return
 	# 선입력: 지금 패링할 수 없으면(판정·후딜레이·구르기·비틀거림 중) 잠깐 기억했다가 가능해지는 순간 자동으로 나감
@@ -639,14 +668,25 @@ func press_parry() -> void:
 	parry_buffer = 0.0
 	parry_on = true
 	parry_hit = false
-	parry_t = 0.0
+	parry_t = minf(pre, parry_startup())
 	cwin_t = 0.0
-	charge_t = 0.0   # 누르고 있으면 차징 패링으로 이어짐
-	charged = false
 	_cancel_attack()
 	_face(GameMain.I.nearest_threat(chest(), 8.0))
 	_pose(PARRY_SWING, PARRY_SWORD, maxf(parry_startup(), 0.04))
 	Sfx.play("swoosh", randf_range(0.9, 1.15), -4.0)
+
+
+## 우클릭을 누름: 바로 패링하지 않고 얼마나 누르는지 봄.
+## CHARGE_T초 전에 떼면 그 순간 일반 패링, 그 이상 누르고 있으면 차징(→ 떼면 차징 패링).
+## 일반 패링과 차징 패링이 겹치지 않음.
+func hold_parry() -> void:
+	if finisher:
+		return
+	if parry_only:
+		press_parry()   # 난타 중엔 차징이 없으니 누르는 순간 바로
+		return
+	charge_t = 0.0
+	charged = false
 
 
 ## 패링 준비 정도(0~1, 화면 표시용). 1 = 바로 패링 가능.
@@ -802,18 +842,31 @@ func _update_charge(delta: float) -> void:
 			charge_ring.scale = Vector3.ONE * (1.25 + 0.15 * sin(_time * 40.0))
 		return
 	var holding := bot_hold or (input_enabled and not GameMain.I.test_mode and Input.is_action_pressed("parry"))
-	if holding and stagger_t <= 0.0 and not parry_only and not finisher and dodge_t <= 0.0:
+	if holding and (parry_only or finisher):
+		_end_charge()   # 난타·최종 공격이 시작됨: 아무 패링도 나가지 않음
+		return
+	if holding and (stagger_t > 0.0 or dodge_t > 0.0):
+		# 구르는 동안은 잠깐 멈춤, 맞아서 비틀거리면 모으던 기가 흩어지고 처음부터 다시 모음
+		if stagger_t > 0.0 and charge_t > 0.0:
+			charge_t = 0.0
+			if charged:
+				charged = false
+				set_empowered(empowered)
+		charge_ring.visible = false
+		return
+	if holding:
 		charge_t += delta
-		var k := clampf(charge_t / CHARGE_T, 0.0, 1.0)
-		charge_ring.visible = charge_t > 0.2
+		var k := clampf((charge_t - HOLD_POSE_T) / (CHARGE_T - HOLD_POSE_T), 0.0, 1.0)
+		var show := charge_t >= HOLD_POSE_T
+		charge_ring.visible = show
 		cr.albedo_color.a = 0.25 + 0.5 * k
 		charge_ring.scale = Vector3.ONE * lerpf(1.6, 1.0, k)
 		_charge_fx -= delta
-		if _charge_fx <= 0.0 and charge_t > 0.2:
+		if _charge_fx <= 0.0 and show:
 			_charge_fx = 0.09 if not charged else 0.16
 			Fx3D.converge(global_position + Vector3(0, 0.8, 0), SPIN_COL, 1.8)
-		if not parry_on:
-			_pose(PARRY_SWING, PARRY_SWORD, 0.1)   # 판정이 끝나도 자세는 유지
+		if show and not parry_on:
+			_pose(PARRY_SWING, PARRY_SWORD, 0.1)   # 기 모으는 자세
 		if not charged and charge_t >= CHARGE_T:
 			charged = true
 			blade_mat.emission = SPIN_COL
@@ -825,15 +878,15 @@ func _update_charge(delta: float) -> void:
 		return
 	# 손을 뗌
 	var was := charged
+	var held := charge_t
 	_end_charge()
 	if was:
 		cwin_t = charge_window()
 		parry_on = false
 		_pose(Vector3(0, 0.5, 0), Vector3(-0.9, 0.0, 0.5), 0.05)
 		Sfx.play("swoosh", 1.35, -2.0)
-	elif not parry_on:
-		parry_cd = PARRY_RECOVER * 0.5
-		_pose(REST_SWING, REST_SWORD, 0.16)
+	else:
+		press_parry(held)   # CHARGE_T초 미만 → 떼는 순간 일반 패링(못 하는 중이면 선입력)
 
 
 func _end_charge() -> void:
@@ -848,7 +901,6 @@ func _end_charge() -> void:
 ## 회전베기: 둘레 SPIN_R 안의 모든 적에게 피해(차징 패링 보상)
 func _do_spin() -> void:
 	var G := GameMain.I
-	var dmg := dmg_spin()
 	var hit := false
 	for e in G.enemies.duplicate():
 		if not is_instance_valid(e) or e.dead:
@@ -857,7 +909,7 @@ func _do_spin() -> void:
 		to.y = 0.0
 		if to.length() > SPIN_R + e.radius:
 			continue
-		e.take_damage(dmg, to if to.length() > 0.01 else forward(), true)
+		e.take_damage(dmg_spin(), to if to.length() > 0.01 else forward(), true)
 		hit = true
 	var c := global_position + Vector3(0, 0.75, 0)
 	Fx3D.slash_arc(c, vis.rotation.y, SPIN_COL, SPIN_R, true, 1.0)

@@ -767,7 +767,7 @@ func on_parry(pos: Vector3, charged: bool = false, heavy: bool = false) -> void:
 				var d := e.global_position - player.global_position
 				d.y = 0.0
 				if d.length() < r + e.radius:
-					e.take_damage(Relics.BELL_DMG, d, false)
+					e.take_damage(Player.roll(Relics.BELL_DMG), d, false)
 					if not e.dead and e.armor_now() == "":
 						e.knock = d.normalized() * 6.0
 	if charged and has_relic("pocket_watch") and watch_count < Relics.WATCH_NEED:

@@ -869,7 +869,7 @@ func set_slow(k: float) -> void:
 func _update_parry(p: Player) -> void:
 	var k := p.parry_ready_k()
 	var st := parry_fill.get_theme_stylebox("panel") as StyleBoxFlat
-	if p.charge_t >= 0.0 or p.cwin_t > 0.0:
+	if p.charge_t >= Player.HOLD_POSE_T or p.cwin_t > 0.0:
 		# 차징: 막대가 하늘색으로 차오름(다 차면 반짝)
 		var ck := 1.0 if p.cwin_t > 0.0 else clampf(p.charge_t / Player.CHARGE_T, 0.0, 1.0)
 		parry_fill.size.x = 106.0 * ck

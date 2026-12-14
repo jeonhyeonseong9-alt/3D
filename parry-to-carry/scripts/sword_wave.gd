@@ -9,7 +9,7 @@ const SPEED := 15.0
 const LANE_W := 1.8
 const DMG := 2
 ## 회심의 방패 + 차징 패링으로 튕겨낸 검기: 되돌아가는 길의 적 모두에게(쏜 쌍칼 고블린 포함)
-const REFLECT_DMG := 30
+const REFLECT_DMG := Vector2i(26, 34)
 const REFLECT_SPEED := 20.0
 
 var dir := Vector3.FORWARD
@@ -131,4 +131,4 @@ func _hit_enemies(prev: Vector3, step: float) -> void:
 		var along := clampf((ep - a).dot(dir), 0.0, step)
 		if ep.distance_to(a + dir * along) < LANE_W * 0.5 + e.radius:
 			_hit_ids[e.get_instance_id()] = true
-			e.take_damage(REFLECT_DMG, dir, true)
+			e.take_damage(Player.roll(REFLECT_DMG), dir, true)

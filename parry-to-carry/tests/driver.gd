@@ -710,13 +710,19 @@ func _test_damage() -> void:
 		g.stun = 0.0
 		g.global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 1.6
 		p.set_empowered(mode != "normal")
-		var h0 := g.hp
-		p.atk_t = -1.0
-		p.press_attack()
-		await wait(0.45)
-		res.append("%s=%d" % [mode, h0 - g.hp])
+		var got: Array[int] = []
+		for k in 6:
+			g.stun = 0.0
+			g.global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 1.6
+			p.set_empowered(mode != "normal")
+			var h0 := g.hp
+			p.atk_t = -1.0
+			p.press_attack()
+			await wait(0.45)
+			got.append(h0 - g.hp)
+		res.append("%s=%s(%d~%d)" % [mode, str(got), got.min(), got.max()])
 	await shot("27_damage_numbers")
-	print("DAMAGE ", " ".join(res), " (expect normal=10 big=20 big_bh=30) hp_label='", g.hp_lbl.text, "'")
+	print("DAMAGE ", " ".join(res), " (ranges normal 8~12, big 17~23, big_bh 27~33) hp_label='", g.hp_lbl.text, "'")
 	_equip_test([])
 	G.enemies.erase(g)
 	g.queue_free()
@@ -743,7 +749,7 @@ func _test_charge_parry() -> void:
 	back.active = true
 	back.alerted = true
 	back.atk_cd = 99.0
-	p.press_parry()
+	p.hold_parry()
 	p.bot_hold = true
 	await wait(0.5)
 	var not_yet := not p.charged
@@ -768,14 +774,24 @@ func _test_charge_parry() -> void:
 	await wait(0.5)
 	await shot("30_spin_slash")
 	print("CHARGE_PARRY charged_at=%.2f not_charged_at_0.5=%s success=%s hp_lost=%d spin_ready=%s spin_dmg front=%d back=%d watch=%d/5" % [t_charge, not_yet, ok, hp0 - p.hp, spin, h_front - g.hp, h_back - back.hp, G.watch_count])
-	# 일찍 떼면(0.8초 전) 차징 안 됨
+	# 0.6초 전에 떼면 차징 없이, 떼는 순간 일반 패링이 나감(겹치지 않음)
 	await wait(0.6)
-	p.press_parry()
+	g.yellow_chance = 0.0
+	g.atk_cd = 0.0
+	await until(func(): return g.state == "wind" and g.kind == "red" and g.t >= g.wind_dur() - 0.45, 8.0)
+	p.hold_parry()
 	p.bot_hold = true
-	await wait(0.4)
+	await until(func(): return g.t >= g.wind_dur() - 0.1 or g.state != "wind", 1.0)
+	var held := p.charge_t
+	var was_charged := p.charged
+	var win_before_release := p.parry_on
+	var par1: int = G.stats["parry"]
 	p.bot_hold = false
+	await wait(0.02)
+	var fired := p.parry_on
+	await until(func(): return g.state != "wind", 1.0)
 	await wait(0.05)
-	print("CHARGE_EARLY_RELEASE charged=", p.charged, " cwin=", p.cwin_t > 0.0)
+	print("TAP_PARRY held=%.2f charged=%s window_before_release=%s normal_fired_on_release=%s parried=%s charged_parry=%s" % [held, was_charged, win_before_release, fired, G.stats["parry"] > par1, p.last_parry_charged])
 	for e in [g, back]:
 		G.enemies.erase(e)
 		e.queue_free()
@@ -793,7 +809,7 @@ func _test_heavy_charge() -> void:
 	g.hp = 400
 	g.max_hp = 400
 	g.yellow_chance = 1.0
-	p.press_parry()
+	p.hold_parry()
 	p.bot_hold = true
 	await until(func(): return g.state == "wind" and g.kind == "yellow", 8.0)
 	await until(func(): return g.t >= g.wind_dur() - 0.12, 3.0)
@@ -820,7 +836,7 @@ func _test_heavy_charge() -> void:
 	mid.alerted = true
 	mid.atk_cd = 99.0
 	tg.wave_chance = 1.0
-	p.press_parry()
+	p.hold_parry()
 	p.bot_hold = true
 	await wait(0.9)
 	tg._start_wave()
@@ -856,7 +872,7 @@ func _test_heavy_charge() -> void:
 	a.yellow_chance = 1.0
 	a.kind = "red"
 	a.shoot_cd = 0.0
-	p.press_parry()
+	p.hold_parry()
 	p.bot_hold = true
 	await until(func(): return _find_arrow(true) != null, 8.0)
 	var ar: Arrow = _find_arrow(true)
@@ -876,7 +892,7 @@ func _test_heavy_charge() -> void:
 	await _clear_and_center()
 	var g2 := _spawn_test(Goblin.new(), 2.2) as Goblin
 	g2.yellow_chance = 1.0
-	p.press_parry()
+	p.hold_parry()
 	p.bot_hold = true
 	await until(func(): return g2.state == "wind" and g2.kind == "yellow", 8.0)
 	await until(func(): return g2.t >= g2.wind_dur() - 0.12, 3.0)
