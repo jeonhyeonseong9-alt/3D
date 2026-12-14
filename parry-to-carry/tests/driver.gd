@@ -564,6 +564,7 @@ func _quick_suite() -> void:
 	await _test_relics()
 	await _test_archer_aim()
 	await _test_start_setup()
+	await _test_safe_start()
 
 
 ## 떼로 몰려오지 않는지: 근접 적 7마리를 한꺼번에 풀어 두고 10초 동안 지켜봄(플레이어는 가만히, 무적)
@@ -698,8 +699,8 @@ func _test_damage() -> void:
 	var p := G.player
 	p.invuln = 99.0
 	var g := _spawn_test(Goblin.new(), 1.6) as Goblin
-	g.hp = 50
-	g.max_hp = 50
+	g.hp = 500
+	g.max_hp = 500
 	g.atk_cd = 99.0
 	await wait(0.2)
 	var res := []
@@ -715,7 +716,7 @@ func _test_damage() -> void:
 		await wait(0.45)
 		res.append("%s=%d" % [mode, h0 - g.hp])
 	await shot("27_damage_numbers")
-	print("DAMAGE ", " ".join(res), " (expect normal=2 big=4 big_bh=6) hp_label='", g.hp_lbl.text, "'")
+	print("DAMAGE ", " ".join(res), " (expect normal=10 big=20 big_bh=30) hp_label='", g.hp_lbl.text, "'")
 	_equip_test([])
 	G.enemies.erase(g)
 	g.queue_free()
@@ -729,15 +730,15 @@ func _test_charge_parry() -> void:
 	var p := G.player
 	p.hp = 99
 	var g := _spawn_test(Goblin.new(), 2.2) as Goblin
-	g.hp = 40
-	g.max_hp = 40
+	g.hp = 400
+	g.max_hp = 400
 	g.yellow_chance = 0.0
 	var back := Goblin.new()   # 플레이어 뒤쪽에 하나 더(회전베기가 뒤까지 닿는지)
 	G.world.add_child(back)
 	back.global_position = p.global_position - (g.global_position - p.global_position).normalized() * 1.8
 	back.call("setup_floor", 5)
-	back.hp = 40
-	back.max_hp = 40
+	back.hp = 400
+	back.max_hp = 400
 	G.enemies.append(back)
 	back.active = true
 	back.alerted = true
@@ -789,8 +790,8 @@ func _test_heavy_charge() -> void:
 	p.hp = 99
 	# ① 고블린 회전베기
 	var g := _spawn_test(Goblin.new(), 2.2) as Goblin
-	g.hp = 40
-	g.max_hp = 40
+	g.hp = 400
+	g.max_hp = 400
 	g.yellow_chance = 1.0
 	p.press_parry()
 	p.bot_hold = true
@@ -806,14 +807,14 @@ func _test_heavy_charge() -> void:
 	# ② 쌍칼 검기 → 튕겨서 되돌아가며 쌍칼 고블린(과 길 위의 고블린)을 벰
 	await _clear_and_center()
 	var tg := _spawn_test(TwinGoblin.new(), 7.0) as TwinGoblin
-	tg.hp = 40
-	tg.max_hp = 40
+	tg.hp = 400
+	tg.max_hp = 400
 	var mid := Goblin.new()   # 검기가 되돌아가는 길 위에 서 있는 고블린
 	G.world.add_child(mid)
 	mid.global_position = p.global_position + (tg.global_position - p.global_position) * 0.6 + Vector3(0.3, 0, 0)
 	mid.call("setup_floor", 5)
-	mid.hp = 40
-	mid.max_hp = 40
+	mid.hp = 400
+	mid.max_hp = 400
 	G.enemies.append(mid)
 	mid.active = true
 	mid.alerted = true
@@ -833,21 +834,21 @@ func _test_heavy_charge() -> void:
 	await wait(0.12)
 	await shot("31_wave_reflect")
 	await until(func(): return not is_instance_valid(wv), 3.0)
-	print("HEAVY_CHARGE twin_wave: reflected=%s hp_lost=%d twin_dmg=%d goblin_on_path_dmg=%d" % [refl, hp0 - p.hp, 40 - tg.hp, 40 - mid.hp])
+	print("HEAVY_CHARGE twin_wave: reflected=%s hp_lost=%d twin_dmg=%d goblin_on_path_dmg=%d" % [refl, hp0 - p.hp, 400 - tg.hp, 400 - mid.hp])
 	for e in [tg, mid]:
 		G.enemies.erase(e)
 		e.queue_free()
 	# ③ 궁수 노란 화살 → 훨씬 빠르게 쏜 궁수에게만
 	await _clear_and_center()
 	var a := _spawn_test(Archer.new(), 7.5) as Archer
-	a.hp = 40
-	a.max_hp = 40
+	a.hp = 400
+	a.max_hp = 400
 	var other := Goblin.new()   # 근처 다른 적은 맞지 않아야 함
 	G.world.add_child(other)
 	other.global_position = a.global_position + Vector3(1.6, 0, 0)
 	other.call("setup_floor", 5)
-	other.hp = 40
-	other.max_hp = 40
+	other.hp = 400
+	other.max_hp = 400
 	G.enemies.append(other)
 	other.active = true
 	other.alerted = true
@@ -866,7 +867,7 @@ func _test_heavy_charge() -> void:
 	await until(func(): return not is_instance_valid(ar) or ar.deflected, 1.0)
 	var back_spd := ar.spd if is_instance_valid(ar) else 0.0
 	await wait(0.6)
-	print("HEAVY_CHARGE archer_yellow: aim_time=%.2f deflected_speed=%.0f hp_lost=%d archer_dmg=%d other_dmg=%d" % [aim_dur, back_spd, hp0 - p.hp, 40 - a.hp, 40 - other.hp])
+	print("HEAVY_CHARGE archer_yellow: aim_time=%.2f deflected_speed=%.0f hp_lost=%d archer_dmg=%d other_dmg=%d" % [aim_dur, back_spd, hp0 - p.hp, 400 - a.hp, 400 - other.hp])
 	# 방패가 없으면 노란 공격은 차징 패링으로도 못 받음
 	for e in [a, other]:
 		G.enemies.erase(e)
@@ -935,8 +936,8 @@ func _test_relics() -> void:
 		var a := i * TAU / 3.0
 		g.global_position = p.global_position + Vector3(sin(a), 0, cos(a)) * 2.5
 		g.call("setup_floor", 5)
-		g.hp = 30
-		g.max_hp = 30
+		g.hp = 300
+		g.max_hp = 300
 		g.atk_cd = 99.0
 		G.enemies.append(g)
 		g.active = true
@@ -947,7 +948,7 @@ func _test_relics() -> void:
 	await wait(0.1)
 	var bell := []
 	for g in gs:
-		bell.append(30 - g.hp)
+		bell.append(300 - g.hp)
 	# 회중시계: 차징 패링 5번 → E
 	G.watch_count = Relics.WATCH_NEED
 	await wait(0.1)
@@ -1353,10 +1354,10 @@ func _test_boss() -> void:
 			seen["phase2"] = true
 			shot("25_boss_phase2")
 		# 패턴 분포를 보려고 24개를 쓸 때까지는 체력을 60 아래로 안 내림 → 그다음 난타로
-		if b.pattern_log.size() < 24 and b.hp < 60:
-			b.hp = 60
-		if b.pattern_log.size() >= 24 and b.hp > 6:
-			b.hp = 6
+		if b.pattern_log.size() < 24 and b.hp < int(b.max_hp * 0.55):
+			b.hp = int(b.max_hp * 0.55)
+		if b.pattern_log.size() >= 24 and b.hp > 30:
+			b.hp = 30
 		await get_tree().process_frame
 	print("BOSS melee: moves_seen=", seen.keys(), " phase2=", b.phase2, " parries=", G.stats["parry"] - parry0, " hp_lost=", hp0 - p.hp, " flit_dashes=", flits, " offbeat_combos=", offbeats, " max_hp=", b.max_hp)
 	var run := 1
@@ -1504,3 +1505,51 @@ func _test_boss() -> void:
 			twins += 1
 	print("FLOOR11 state=", G.state, " floor=", G.floor_n, " enemies=", G.enemies.size(), " twins=", twins, " boss=", is_instance_valid(G.boss), " shape=", G.dungeon.shape)
 	bot = false
+
+
+## 시작 지점 둘레 4m 안에서는 들키지 않는지 + 시야 17.5m
+func _test_safe_start() -> void:
+	bot = false
+	G.hud.title_floor = 7
+	G.hud.title_relics.clear()
+	G.state = "dead"
+	G.start_run()
+	await wait(0.6)
+	var p := G.player
+	var hidden := 0
+	var nearest := 999.0
+	for e in G.enemies:
+		if _hidden_now(e):
+			hidden += 1
+		nearest = minf(nearest, e.global_position.distance_to(G.start_pos))
+	# 시작 지점 둘레 3.8m 안을 4초 동안 이리저리 돌아다님
+	var t := 0.0
+	while t < 4.0:
+		var a := t * 2.2
+		p.global_position = G.start_pos + Vector3(sin(a), 0, cos(a)) * (1.0 + 2.8 * absf(sin(t * 1.3)))
+		t += get_process_delta_time()
+		await get_tree().process_frame
+	var alerted := 0
+	for e in G.enemies:
+		if e.alerted:
+			alerted += 1
+	# 시야 거리: 적 앞 16m(17.5 안)에 서면 알아챔
+	var e0: Enemy = G.enemies[0]
+	e0.alerted = false
+	var fwd := -e0.global_transform.basis.z
+	fwd.y = 0.0
+	var spot := e0.global_position + fwd.normalized() * 16.0
+	var seen_16 := false
+	if G.dungeon.is_floor(spot) and G.dungeon.has_los(e0.global_position + Vector3(0, 0.5, 0), spot):
+		e0.rotation.y = atan2(-fwd.x, -fwd.z)
+		p.global_position = spot
+		await wait(0.1)
+		seen_16 = e0.can_see_player()
+	else:
+		seen_16 = true   # 자리가 없으면 건너뜀
+	print("SAFE_START floor=", G.floor_n, " enemies=", G.enemies.size(), " placed_hidden=", hidden, "/", G.enemies.size(), " nearest=%.1f" % nearest, " alerted_while_in_4m=", alerted, " sight_r=", Enemy.SIGHT_R, " seen_at_16m=", seen_16, " map=", G.dungeon.shape)
+	await shot("37_safe_start")
+
+
+func _hidden_now(e: Enemy) -> bool:
+	return G._hidden_from_start(e.global_position)

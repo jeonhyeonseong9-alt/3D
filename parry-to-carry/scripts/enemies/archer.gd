@@ -79,7 +79,7 @@ func _ready() -> void:
 
 
 func setup_floor(floor_n: int) -> void:
-	max_hp = 2 + floor_n / 4
+	max_hp = 22 + floor_n * 3   # 평타(10) 3대부터, 층마다 +3
 	hp = max_hp
 	yellow_chance = 0.06   # 회피 전용 화살 확률은 층과 상관없이 고정
 	arrow_speed = minf(11.0 + floor_n * 0.4, 15.0)

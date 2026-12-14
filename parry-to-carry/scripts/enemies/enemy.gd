@@ -9,7 +9,7 @@ const HPBAR := preload("res://shaders/hpbar.gdshader")
 ## 공격이 닿기 몇 초 전에 섬광을 터뜨릴지(빨강이면 이때 패링, 노랑이면 이때 회피).
 const FLARE_LEAD := 0.42
 ## 시야: 플레이어가 이 안에 들어와야 알아차리고(머리 위 빨간 "!") 공격을 시작합니다.
-const SIGHT_R := 10.0      # 앞쪽 시야 거리(벽 너머는 안 보임)
+const SIGHT_R := 17.5      # 앞쪽 시야 거리(예전 10m의 1.75배, 벽 너머는 안 보임)
 const SIGHT_COS := 0.34    # 앞쪽 약 140° 부채꼴
 const HEAR_R := 3.5        # 이보다 가까우면 뒤쪽이어도 알아챔
 const REACT_T := 0.55      # "!"를 띄우고 공격을 시작하기까지
@@ -338,6 +338,8 @@ func sentry(delta: float) -> bool:
 
 func can_see_player() -> bool:
 	var G := GameMain.I
+	if G.in_safe_zone(G.player.global_position):
+		return false   # 시작 지점 둘레 4m는 들키지 않음
 	var to := G.player.global_position - global_position
 	to.y = 0.0
 	var d := to.length()

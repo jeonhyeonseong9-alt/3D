@@ -9,7 +9,7 @@ const SPEED := 15.0
 const LANE_W := 1.8
 const DMG := 2
 ## 회심의 방패 + 차징 패링으로 튕겨낸 검기: 되돌아가는 길의 적 모두에게(쏜 쌍칼 고블린 포함)
-const REFLECT_DMG := 6
+const REFLECT_DMG := 30
 const REFLECT_SPEED := 20.0
 
 var dir := Vector3.FORWARD

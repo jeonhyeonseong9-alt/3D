@@ -101,7 +101,7 @@ func _ready() -> void:
 
 
 func setup_floor(floor_n: int) -> void:
-	max_hp = 3 + floor_n / 3
+	max_hp = 35 + floor_n * 4   # 평타(10) 4~5대부터, 층마다 +4
 	hp = max_hp
 	yellow_chance = HEAVY_CHANCE   # 강공격 확률은 층과 상관없이 고정
 	speed = minf(2.8 + floor_n * 0.12, 4.0)

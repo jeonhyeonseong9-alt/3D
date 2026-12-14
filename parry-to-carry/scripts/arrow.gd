@@ -6,8 +6,8 @@ extends Node3D
 const HIT_R := 0.55
 const PARRY_R := 2.6   # 화살 패링 판정 거리(넉넉하게)
 ## 되받아친 화살 대미지(README 대미지 표와 같게)
-const DEFLECT_DMG := 3        # 빨간 화살 패링 → 쏜 궁수에게
-const HEAVY_DEFLECT_DMG := 6  # 노란 화살 차징 패링(회심의 방패) → 쏜 궁수에게만, 훨씬 빠르게
+const DEFLECT_DMG := 15        # 빨간 화살 패링 → 쏜 궁수에게
+const HEAVY_DEFLECT_DMG := 30  # 노란 화살 차징 패링(회심의 방패) → 쏜 궁수에게만, 훨씬 빠르게
 
 var vel := Vector3.ZERO
 var spd := 12.0

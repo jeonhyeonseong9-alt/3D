@@ -62,8 +62,8 @@ func openness(c: Vector2i, r: int = 1) -> int:
 func generate(rng: RandomNumberGenerator, force_shape: String = "") -> void:
 	_fields.clear()
 	# 예전(14~17 x 16~19칸 = 약 30x35m)보다 넓게: 19~23 x 22~26칸(약 42x48m)
-	var W := rng.randi_range(19, 23)
-	var H := rng.randi_range(22, 26)
+	var W := rng.randi_range(17, 21)
+	var H := rng.randi_range(20, 24)
 	if force_shape == "arena":
 		W = 13
 		H = 15

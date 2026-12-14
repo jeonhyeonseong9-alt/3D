@@ -238,7 +238,7 @@ func _hand(sx: float) -> Node3D:
 
 func setup_floor(floor_n: int) -> void:
 	var tier := maxi(floor_n / GameMain.BOSS_EVERY, 1)
-	max_hp = 100 + (tier - 1) * 40
+	max_hp = 1000 + (tier - 1) * 400
 	hp = max_hp
 	speed = 3.3 + (tier - 1) * 0.3
 

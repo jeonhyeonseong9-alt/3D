@@ -31,6 +31,7 @@ const INNER_R := 1.6
 const OUTER_R := 3.2
 const MELEE_TOKENS := 1      # 근접 공격은 한 번에 한 마리만(나머지 토큰은 궁수·검기 같은 원거리용)
 const MELEE_REST := 0.6       # 근접 공격이 끝난 뒤 다음 근접 공격까지 최소 간격
+const SAFE_R := 4.0           # 시작 위치에서 이 거리 안에서는 적에게 들키지 않음
 const ENGAGE_MAX := 3         # 플레이어 가까이(공격하는 적 포함) 붙는 근접 적 최대 수
 const LOITER_R := 6.5         # 나머지 근접 적이 서성이는 바깥 원
 const BENCH_T := 2.5          # 공격을 마친 적이 바깥으로 빠져 쉬는 시간(차례 돌리기)
@@ -66,6 +67,7 @@ var cam_pitch := -0.62
 var shake := 0.0
 var hud: Hud
 var enemies: Array[Enemy] = []
+var start_pos := Vector3.ZERO   # 이 층에서 플레이어가 시작한 자리(둘레 SAFE_R m는 들키지 않음)
 var torches: Array[OmniLight3D] = []
 var pillars: Array[Vector3] = []   # x, z, 반지름
 var room_w := 18.0
@@ -1259,6 +1261,7 @@ func build_room() -> void:
 		bone.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
 
 	player.global_position = sc + Vector3(0, 0.05, 0)
+	start_pos = player.global_position
 	player.velocity = Vector3.ZERO
 	cam_yaw = 0.0
 	cam_pitch = -0.62
@@ -1378,7 +1381,7 @@ func _spawn_enemies() -> void:
 	if is_boss_floor():
 		_spawn_boss()
 		return
-	var n := mini(2 + floor_n, 9)
+	var n := mini(3 + floor_n, 11)   # 예전(2 + 층, 최대 9)보다 한 마리씩 더
 	var n_arch := clampi(int(round(n * 0.25)), 1, 3)   # 원거리 적(해골 궁수)은 예전(35%, 최대 4)보다 조금 적게
 	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9층 이상 3마리)
 	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 3)
@@ -1395,18 +1398,27 @@ func _spawn_enemies() -> void:
 		else:
 			var g := Goblin.new()
 			e = g
+		# 1순위: 시작 지점 둘레 4m 어디에서도 보이지 않는 자리(시야 + 어슬렁 거리 밖, 또는 벽에 가려짐)
+		# 자리가 모자라면 조건을 조금씩 풀어 줌
 		var pos := dungeon.center(cands[0])
-		for c in cands:
-			var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
-			if p.distance_to(player.global_position) < 13.0 or hits_pillar(p) or dungeon.openness(c) < 6:
-				continue
-			var ok := true
-			for o in used:
-				if o.distance_to(p) < 4.0:
-					ok = false
+		var found := false
+		for pass_i in 3:
+			for c in cands:
+				var p := dungeon.center(c) + Vector3(randf_range(-0.4, 0.4), 0, randf_range(-0.4, 0.4))
+				if p.distance_to(start_pos) < 13.0 or hits_pillar(p) or dungeon.openness(c) < 6:
+					continue
+				if pass_i == 0 and not _hidden_from_start(p):
+					continue
+				var ok := true
+				for o in used:
+					if o.distance_to(p) < (4.0 if pass_i < 2 else 2.6):
+						ok = false
+						break
+				if ok:
+					pos = p
+					found = true
 					break
-			if ok:
-				pos = p
+			if found:
 				break
 		used.append(pos)
 		world.add_child(e)
@@ -1415,6 +1427,27 @@ func _spawn_enemies() -> void:
 		enemies.append(e)
 		e.vis.scale = Vector3.ONE * 0.1
 		e.vis.create_tween().tween_property(e.vis, "scale", Vector3.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## 시작 지점 둘레 SAFE_R m 안 어디에 서 있어도 이 자리의 적이 볼 수 없는지
+## (시야 거리 + 어슬렁거리는 반경보다 멀거나, 벽에 가려짐)
+func _hidden_from_start(p: Vector3) -> bool:
+	var d := p.distance_to(start_pos)
+	if d > Enemy.SIGHT_R + SAFE_R + 3.0:
+		return true
+	for k in 9:
+		var q := start_pos
+		if k > 0:
+			var a := TAU * k / 8.0
+			q += Vector3(sin(a), 0, cos(a)) * SAFE_R
+		if dungeon.has_los(p + Vector3(0, 0.5, 0), q):
+			return false
+	return true
+
+
+## 아직 플레이어를 모르는 적은 시작 지점 둘레 SAFE_R m 안의 플레이어를 알아채지 못함
+func in_safe_zone(pos: Vector3) -> bool:
+	return not is_boss_floor() and Vector2(pos.x - start_pos.x, pos.z - start_pos.z).length() < SAFE_R
 
 
 # ───────────────────────── 보스

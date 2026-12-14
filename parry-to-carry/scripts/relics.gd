@@ -11,7 +11,7 @@ const TYPE_NAME := {"active": "발동", "passive": "지속"}
 const TYPE_COL := {"active": Color("ff9a4a"), "passive": Color("6ad1ff")}
 
 ## 효과 수치(README의 대미지 표와 같게 유지)
-const BELL_DMG := 2
+const BELL_DMG := 10
 const BELL_R := 4.2
 const WATCH_NEED := 5      # 차징 패링 성공 횟수
 const WATCH_R := 10.0
@@ -22,7 +22,7 @@ static var LIST: Dictionary = {
 	"bell": {
 		"name": "고대의 종",
 		"type": "active",
-		"desc": "패링에 성공하면 주변에 충격파(대미지 2)를 일으켜 적을 밀쳐냅니다.",
+		"desc": "패링에 성공하면 주변에 충격파(대미지 10)를 일으켜 적을 밀쳐냅니다.",
 		"color": Color("ffc93c"),
 		"icon": "res://assets/ui/relic_bell.svg",
 	},
@@ -43,7 +43,7 @@ static var LIST: Dictionary = {
 	"black_heart": {
 		"name": "검은 심장",
 		"type": "passive",
-		"desc": "패링 판정 시간이 절반으로 줄어드는 대신, 강화 평타와 회전베기의 대미지가 2씩 늘어납니다.",
+		"desc": "패링 판정 시간이 절반으로 줄어드는 대신, 강화 평타와 회전베기의 대미지가 10씩 늘어납니다.",
 		"color": Color("b04dff"),
 		"icon": "res://assets/ui/relic_black_heart.svg",
 	},

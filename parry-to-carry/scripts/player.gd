@@ -24,10 +24,10 @@ const CHARGE_T := 0.8
 const CHARGE_WIN := 0.3
 const SPIN_R := 3.0
 ## 대미지(README 대미지 표와 같게 유지)
-const DMG_NORMAL := 2
-const DMG_BIG := 4
-const DMG_SPIN := 5
-const BH_BONUS := 2   # 검은 심장: 강화 평타·회전베기 +2
+const DMG_NORMAL := 10
+const DMG_BIG := 20
+const DMG_SPIN := 25
+const BH_BONUS := 10   # 검은 심장: 강화 평타·회전베기 +10
 const SPIN_COL := Color("7af0ff")
 const PARRY_RECOVER := 0.35
 const PARRY_BUFFER := 0.35   # 패링 선입력: 이 시간 안에 미리 누른 우클릭은 가능해지는 순간 나감
