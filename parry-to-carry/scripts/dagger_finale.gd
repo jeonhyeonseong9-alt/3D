@@ -56,7 +56,7 @@ var hit_at := 0.0
 var _seq: Array[Node3D] = []
 var _seq_ring: Array[int] = []       # 0 몸통, 1 머리 위
 var _seq_idx: Array[int] = []        # 고리 안 번호
-var _jit: Array[Vector3] = []        # 자리 흐트러짐(각도 비율, 거리, 높이)
+var _jit: Array[Vector3] = []        # 자리 흐트러짐(각도 비율, 플레이어와의 거리 ±약 30%, 높이)
 var _wound: Array[bool] = []         # 기 모으기 효과를 냈는지
 var _appear: Array[float] = []
 var _launch: Array[float] = []
@@ -67,7 +67,7 @@ var _dome: Array[Node3D] = []
 var _dome_dir: Array[Vector3] = []
 var _dome_from: Array[Vector3] = []
 var _dome_appear: Array[float] = []
-var _dome_rj: Array[float] = []      # 반구 단검마다 거리 흐트러짐
+var _dome_rj: Array[float] = []      # 반구 단검마다 플레이어와의 거리 흐트러짐(3.4m 기준 2.4~4.5m)
 var _blade: StandardMaterial3D
 var _mark: Telegraph
 var _spin0 := 0.0
@@ -97,9 +97,9 @@ func _ready() -> void:
 		_seq_ring.append(ring)
 		_seq_idx.append(i if ring == 0 else i - N_BODY)
 		if ring == 0:
-			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.3, 0.45), randf_range(-0.38, 0.5)))
+			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.7, 0.8), randf_range(-0.38, 0.5)))
 		else:
-			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.3, 0.5), randf_range(-0.3, 0.45)))
+			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.5, 0.6), randf_range(-0.3, 0.45)))
 		_wound.append(false)
 		_appear.append(GATHER_GAP * i)
 		_from.append(Vector3.ZERO)
@@ -306,7 +306,7 @@ func _spawn_dome() -> void:
 			if cnt > 1:
 				e = clampf(el + randf_range(-0.12, 0.12), 0.02, 1.45)
 			var dir := Vector3(cos(e) * cos(a), sin(e), cos(e) * sin(a))
-			_dome_rj.append(randf_range(-0.4, 0.5))
+			_dome_rj.append(randf_range(-1.0, 1.1))
 			var d := DaggerRain.make_dagger(self, Enemy.BLUE, _blade)
 			d.scale = Vector3.ZERO
 			_dome.append(d)

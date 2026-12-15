@@ -1781,16 +1781,11 @@ func _test_boss() -> void:
 	G.cam_pitch = -0.3
 	await wait(0.6)
 	await shot("21b_boss_front")
-	# 보스 막대의 흰 줄(방금 잃은 체력): 잠깐 멈춰 있다가 천천히 따라오는지
+	# 보스 막대의 흰 줄(방금 잃은 체력): 잠깐 멈춰 있다가 빠르게 따라오는지
 	var bh0 := b.hp
 	b.hp -= 150
-	await wait(0.3)
-	var bt_hold: float = G.hud._boss_trail.value
-	await shot("21c_boss_hp_trail")
-	await wait(0.6)
-	var bt_mid: float = G.hud._boss_trail.value
-	await wait(1.6)
-	print("HP_TRAIL boss lost=150/%d fill=%.3f trail@0.3s=%.3f trail@0.9s=%.3f trail@2.5s=%.3f" % [b.max_hp, float(b.hp) / b.max_hp, bt_hold, bt_mid, G.hud._boss_trail.value])
+	var rb: String = await _trail_watch(G.hud._boss_trail, func(): return float(b.hp) / b.max_hp, "21c_boss_hp_trail", 1500)
+	print("HP_TRAIL boss lost=150/%d fill=%.3f %s" % [b.max_hp, float(b.hp) / b.max_hp, rb])
 	b.hp = bh0
 	G.cam_pitch = -0.62
 	b.speed = 3.3
@@ -2336,20 +2331,34 @@ func _test_hp_trail() -> void:
 	p.atk_t = -1.0
 	p.press_attack()
 	var ok: bool = await until(func(): return g.hp < 100, 1.0)
-	var t0 := Time.get_ticks_msec()
-	var samples := []
-	var shot_done := false
-	while Time.get_ticks_msec() - t0 < 2600:
-		var ms := Time.get_ticks_msec() - t0
-		if not shot_done and ms > 250:
-			shot_done = true
-			await shot("29a_hp_trail_enemy")
-		if samples.size() < int(ms / 300.0) + 1:
-			samples.append("%d:%.2f" % [ms, g._trail.value])
-		await get_tree().process_frame
-	print("HP_TRAIL enemy hit=%s lost=%d fill=%.2f trail(ms:value)=%s" % [ok, 100 - g.hp, g._fill, " ".join(samples)])
+	var r: String = await _trail_watch(g._trail, func(): return g._fill, "29a_hp_trail_enemy", 1500)
+	print("HP_TRAIL enemy hit=%s lost=%d fill=%.2f %s" % [ok, 100 - g.hp, g._fill, r])
+	# 1층 고블린(39)을 평타로 쓰러뜨릴 때: 다음 대를 때리기 직전에 흰 줄이 남아 있는지
+	g.max_hp = 39
+	g.hp = 39
+	await wait(0.6)
+	var left := []
+	for k in 6:
+		if g.dead or g.hp <= 0:
+			break
+		g.stun = 0.0
+		g.global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 1.6
+		var tp := Time.get_ticks_msec()
+		var h0 := g.hp
+		var gap := maxf(g._trail.value - g._fill, 0.0)
+		p.atk_t = -1.0
+		p.press_attack()
+		# 칼이 닿기 직전 프레임에 흰 줄이 얼마나 남았는지
+		while g.hp == h0 and Time.get_ticks_msec() - tp < 450:
+			gap = maxf(g._trail.value - g._fill, 0.0)
+			await get_tree().process_frame
+		left.append("%.2f" % gap)
+		while Time.get_ticks_msec() - tp < 500:
+			await get_tree().process_frame
+	print("HP_TRAIL combo hp=39 press_every=0.5s trail_left_when_next_hit_lands=", left, " (0 = 이미 다 사라짐; 첫 값은 첫 대)")
 	G.enemies.erase(g)
-	g.queue_free()
+	if is_instance_valid(g):
+		g.queue_free()
 	p.set_empowered(false)
 	# 하트: 2개를 한꺼번에 잃으면 하얀 하트 2개가 남았다가 위에서부터 줄어듦
 	p.hp = Player.MAX_HP
@@ -2357,12 +2366,27 @@ func _test_hp_trail() -> void:
 	p.invuln = 0.0
 	p.dodge_t = 0.0
 	p.hurt(p.global_position + p.forward() * 2.0, 2, true)
-	await wait(0.3)
-	var h_hold: float = G.hud._heart_trail.value
-	await shot("29b_hp_trail_hearts")
-	await wait(0.5)
-	var h_mid: float = G.hud._heart_trail.value
-	await wait(1.2)
-	print("HP_TRAIL hearts hp=%d trail@0.3s=%.2f trail@0.8s=%.2f trail@2.0s=%.2f" % [p.hp, h_hold, h_mid, G.hud._heart_trail.value])
+	var rh: String = await _trail_watch(G.hud._heart_trail, func(): return float(p.hp), "29b_hp_trail_hearts", 1500)
+	print("HP_TRAIL hearts hp=%d %s" % [p.hp, rh])
 	p.hp = Player.MAX_HP
 	p.invuln = 0.0
+
+
+## 흰 줄을 0.1초마다 재서, 다 사라지는(현재 체력에 닿는) 데 걸린 시간을 돌려줌. 0.2초쯤에 사진.
+func _trail_watch(tr: HpTrail, cur: Callable, shot_name: String, max_ms: int) -> String:
+	var t0 := Time.get_ticks_msec()
+	var samples := []
+	var gone := -1
+	var shot_done := false
+	while Time.get_ticks_msec() - t0 < max_ms:
+		var ms := Time.get_ticks_msec() - t0
+		var c: float = cur.call()
+		if not shot_done and ms > 150:
+			shot_done = true
+			await shot(shot_name)
+		if samples.size() < int(ms / 100.0) + 1:
+			samples.append("%d:%.2f" % [ms, tr.value])
+		if gone < 0 and tr.value <= c + 0.002:
+			gone = ms
+		await get_tree().process_frame
+	return "gone_ms=%d samples(ms:value)=%s" % [gone, " ".join(samples)]
