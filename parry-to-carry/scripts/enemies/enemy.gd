@@ -214,7 +214,7 @@ func die() -> void:
 	dead = true
 	give_back_token()
 	set_glow("", 0.0)
-	hpbar.visible = false
+	_leave_hpbar()
 	hp_lbl.visible = false
 	stun_lbl.visible = false
 	_set_outline(false)
@@ -230,8 +230,32 @@ func die() -> void:
 
 ## 체력 막대의 흰 줄(방금 잃은 체력)이 잠깐 멈췄다가 천천히 따라옴
 func _process(delta: float) -> void:
-	if hpbar and hpbar.visible:
+	if not dead and hpbar and hpbar.visible:
 		hpbar.set_instance_shader_parameter("trail", _trail.step(_fill, delta))
+
+
+## 쓰러질 때: 막대를 그 자리에 잠깐 남겨, 마지막에 깎은 흰 줄이 0까지 줄어드는 모습을 보여 준 뒤 사라짐
+func _leave_hpbar() -> void:
+	if not hpbar.visible or not is_instance_valid(GameMain.I.world):
+		hpbar.visible = false
+		return
+	_trail.step(0.0, 0.0)   # 마지막 한 대도 새로 맞은 것으로(멈춤부터 다시)
+	var from := _trail.value
+	var dur := _trail.time_left(0.0)
+	var hold := maxf(_trail.hold, 0.0)
+	var bar := hpbar
+	bar.reparent(GameMain.I.world)
+	bar.set_instance_shader_parameter("fill", 0.0)
+	bar.set_instance_shader_parameter("trail", from)
+	if dur <= 0.0:
+		bar.queue_free()
+		return
+	var tw := bar.create_tween()
+	tw.set_ignore_time_scale(true)
+	tw.tween_interval(hold)
+	tw.tween_method(func(v: float): bar.set_instance_shader_parameter("trail", v), from, 0.0, maxf(dur - hold, 0.1)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_interval(0.12)
+	tw.tween_callback(bar.queue_free)
 
 
 ## 하위 클래스의 _physics_process 처음에 호출. 경직 중이면 true.

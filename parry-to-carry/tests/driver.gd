@@ -1131,10 +1131,10 @@ func _test_mob() -> void:
 			G.cam_pitch = -0.62
 		await get_tree().process_frame
 	print("MOB goblins=", made, " melee_attacking_max=", _max_melee, " engaged_max=", _max_near, " (limit ", GameMain.ENGAGE_MAX, ") within_4m_max=", close_max, " different_attackers=", attackers_seen.size(), " hp_lost_if_not_invuln=n/a")
-	for e in G.enemies.duplicate():
-		G.enemies.erase(e)
+	for e in G.enemies:
 		if is_instance_valid(e):
 			e.queue_free()
+	G.enemies.clear()   # 쓰러져 이미 사라진 적이 섞여 있어도 erase 오류가 나지 않게
 	G.token_holders.clear()
 	p.invuln = 0.0
 
@@ -1580,10 +1580,10 @@ func _test_heavy_armor() -> void:
 ## 다른 적을 모두 치우고, 플레이어를 가장 넓게 트인 칸 한가운데로(카메라가 벽에 눌리지 않게).
 func _clear_and_center() -> void:
 	await until(func(): return G._intro <= 0.0, 5.0)
-	for e in G.enemies.duplicate():
-		G.enemies.erase(e)
+	for e in G.enemies:
 		if is_instance_valid(e):
 			e.queue_free()
+	G.enemies.clear()   # 쓰러져 이미 사라진 적이 섞여 있어도 erase 오류가 나지 않게
 	G.token_holders.clear()
 	var best_c = null
 	var best_o := -1
@@ -2356,8 +2356,21 @@ func _test_hp_trail() -> void:
 		while Time.get_ticks_msec() - tp < 500:
 			await get_tree().process_frame
 	print("HP_TRAIL combo hp=39 press_every=0.5s trail_left_when_next_hit_lands=", left, " (0 = 이미 다 사라짐; 첫 값은 첫 대)")
-	G.enemies.erase(g)
+	# 쓰러진 뒤: 막대가 그 자리에 남아 마지막 흰 줄이 0까지 줄어드는지
+	var bar := g.hpbar
+	var kill_t := Time.get_ticks_msec()
+	var died := g.dead
+	var shot_k := false
+	var bar_left := 0.0
+	while died and is_instance_valid(bar) and Time.get_ticks_msec() - kill_t < 3000:
+		if not shot_k and Time.get_ticks_msec() - kill_t > 120:
+			shot_k = true
+			bar_left = float(bar.get_instance_shader_parameter("trail"))
+			await shot("29c_hp_trail_kill")
+		await get_tree().process_frame
+	print("HP_TRAIL kill died=%s bar_stays_after_death_ms=%d trail_at_0.12s=%.2f bar_freed_after=%s" % [died, Time.get_ticks_msec() - kill_t, bar_left, str(not is_instance_valid(bar))])
 	if is_instance_valid(g):
+		G.enemies.erase(g)
 		g.queue_free()
 	p.set_empowered(false)
 	# 하트: 2개를 한꺼번에 잃으면 하얀 하트 2개가 남았다가 위에서부터 줄어듦

@@ -15,9 +15,9 @@ extends Node3D
 const N_BODY := 28
 const N_HEAD := 22
 const GATHER_GAP := 0.045    # 단검이 하나씩 모이는 간격
-const BODY_R := 2.3
+const BODY_R := 2.7          # 몸통 고리 거리(무작위로 2.0~3.5m)
 const BODY_H := 0.95
-const HEAD_R := 1.6
+const HEAD_R := 2.0          # 머리 위 고리 거리(무작위로 1.5~2.6m)
 const HEAD_H := 2.75
 const PAUSE := 0.25          # 머리 위 고리가 다 모인 뒤 → 파란 경고
 const CHARGE := 2.6          # 파란 경고 → 첫 발사(아주 길게 기를 모음)
