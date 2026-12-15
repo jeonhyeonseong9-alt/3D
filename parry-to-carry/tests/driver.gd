@@ -986,6 +986,7 @@ func _quick_suite() -> void:
 	await _test_mob()
 	await _test_sight()
 	await _test_damage()
+	await _test_hp_trail()
 	await _test_charge_parry()
 	await _test_heavy_charge()
 	await _test_relics()
@@ -1780,6 +1781,17 @@ func _test_boss() -> void:
 	G.cam_pitch = -0.3
 	await wait(0.6)
 	await shot("21b_boss_front")
+	# 보스 막대의 흰 줄(방금 잃은 체력): 잠깐 멈춰 있다가 천천히 따라오는지
+	var bh0 := b.hp
+	b.hp -= 150
+	await wait(0.3)
+	var bt_hold: float = G.hud._boss_trail.value
+	await shot("21c_boss_hp_trail")
+	await wait(0.6)
+	var bt_mid: float = G.hud._boss_trail.value
+	await wait(1.6)
+	print("HP_TRAIL boss lost=150/%d fill=%.3f trail@0.3s=%.3f trail@0.9s=%.3f trail@2.5s=%.3f" % [b.max_hp, float(b.hp) / b.max_hp, bt_hold, bt_mid, G.hud._boss_trail.value])
+	b.hp = bh0
 	G.cam_pitch = -0.62
 	b.speed = 3.3
 	b.action_cd = 0.5
@@ -2305,3 +2317,52 @@ func _dodge_mon(b: Boss) -> void:
 			print("DODGE at=%dms stam_after=%.2f rain_th=%.2f" % [Time.get_ticks_msec() - t0, p.stamina, th])
 		prev = p.dodge_t
 		await get_tree().physics_frame
+
+
+## 다크소울식 흰 줄: 맞은 뒤 방금 잃은 체력이 흰 줄로 남아 잠깐 멈췄다가 천천히 현재 체력까지 따라오는지(적 막대·하트)
+func _test_hp_trail() -> void:
+	await _clear_and_center()
+	_equip_test([])
+	var p := G.player
+	p.invuln = 99.0
+	var g := _spawn_test(Goblin.new(), 1.6) as Goblin
+	g.hp = 100
+	g.max_hp = 100
+	g.atk_cd = 99.0
+	await wait(0.3)
+	g.stun = 0.0
+	g.global_position = p.global_position + Vector3(-sin(G.cam_yaw), 0, -cos(G.cam_yaw)) * 1.6
+	p.set_empowered(true)
+	p.atk_t = -1.0
+	p.press_attack()
+	var ok: bool = await until(func(): return g.hp < 100, 1.0)
+	var t0 := Time.get_ticks_msec()
+	var samples := []
+	var shot_done := false
+	while Time.get_ticks_msec() - t0 < 2600:
+		var ms := Time.get_ticks_msec() - t0
+		if not shot_done and ms > 250:
+			shot_done = true
+			await shot("29a_hp_trail_enemy")
+		if samples.size() < int(ms / 300.0) + 1:
+			samples.append("%d:%.2f" % [ms, g._trail.value])
+		await get_tree().process_frame
+	print("HP_TRAIL enemy hit=%s lost=%d fill=%.2f trail(ms:value)=%s" % [ok, 100 - g.hp, g._fill, " ".join(samples)])
+	G.enemies.erase(g)
+	g.queue_free()
+	p.set_empowered(false)
+	# 하트: 2개를 한꺼번에 잃으면 하얀 하트 2개가 남았다가 위에서부터 줄어듦
+	p.hp = Player.MAX_HP
+	await wait(0.3)
+	p.invuln = 0.0
+	p.dodge_t = 0.0
+	p.hurt(p.global_position + p.forward() * 2.0, 2, true)
+	await wait(0.3)
+	var h_hold: float = G.hud._heart_trail.value
+	await shot("29b_hp_trail_hearts")
+	await wait(0.5)
+	var h_mid: float = G.hud._heart_trail.value
+	await wait(1.2)
+	print("HP_TRAIL hearts hp=%d trail@0.3s=%.2f trail@0.8s=%.2f trail@2.0s=%.2f" % [p.hp, h_hold, h_mid, G.hud._heart_trail.value])
+	p.hp = Player.MAX_HP
+	p.invuln = 0.0

@@ -9,11 +9,15 @@ const F_BODY: Font = preload("res://assets/fonts/Pretendard-SemiBold.otf")
 const F_BOLD: Font = preload("res://assets/fonts/Pretendard-ExtraBold.otf")
 const HEART_FULL: Texture2D = preload("res://assets/ui/heart_full.svg")
 const HEART_EMPTY: Texture2D = preload("res://assets/ui/heart_empty.svg")
+const HEART_GHOST := preload("res://shaders/heart_ghost.gdshader")
 const LOCK: Texture2D = preload("res://assets/ui/lock.svg")
 
 var root: Control
 var hud_root: Control
 var hearts: Array[TextureRect] = []
+## 방금 잃은 하트(하얀 하트가 잠깐 남았다가 천천히 줄어듦, 다크소울식)
+var _heart_ghosts: Array[ShaderMaterial] = []
+var _heart_trail := HpTrail.new(Player.MAX_HP)
 var stam_fills: Array[Panel] = []
 var parry_fill: Panel
 var parry_lbl: Label
@@ -39,6 +43,8 @@ var _btw: Tween
 var boss_box: VBoxContainer
 var boss_name: Label
 var boss_fill: Panel
+var boss_trail: Panel      # 방금 잃은 체력(흰 줄)
+var _boss_trail := HpTrail.new()
 var boss_sub: Label
 var boss_hp_lbl: Label
 ## 조작법 패널(평소엔 숨김: 출발 층에서 잠깐, H 키로 다시 보기)
@@ -180,6 +186,17 @@ func _ready() -> void:
 		h.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		hr.add_child(h)
 		hearts.append(h)
+		var gh := TextureRect.new()
+		gh.texture = HEART_FULL
+		gh.set_anchors_preset(Control.PRESET_FULL_RECT)
+		gh.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		gh.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		gh.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var gm := ShaderMaterial.new()
+		gm.shader = HEART_GHOST
+		gh.material = gm
+		h.add_child(gh)
+		_heart_ghosts.append(gm)
 	var sp := PanelContainer.new()
 	sp.add_theme_stylebox_override("panel", sb(Color(0.1, 0.07, 0.15, 0.75), 12, 2, Color("6a5f82"), 0, 8))
 	tl.add_child(sp)
@@ -253,6 +270,11 @@ func _ready() -> void:
 	bbg.custom_minimum_size = Vector2(560, 22)
 	bbg.add_theme_stylebox_override("panel", sb(Color("2a2138"), 11, 3, Color("8a7fa0")))
 	boss_box.add_child(bbg)
+	boss_trail = Panel.new()
+	boss_trail.position = Vector2(4, 4)
+	boss_trail.size = Vector2(552, 14)
+	boss_trail.add_theme_stylebox_override("panel", sb(Color("fbf6ff"), 7))
+	bbg.add_child(boss_trail)
 	boss_fill = Panel.new()
 	boss_fill.position = Vector2(4, 4)
 	boss_fill.size = Vector2(552, 14)
@@ -456,6 +478,9 @@ func update_live(G: GameMain) -> void:
 	var p := G.player
 	for i in hearts.size():
 		hearts[i].texture = HEART_FULL if i < p.hp else HEART_EMPTY
+	var ht := _heart_trail.step(float(clampi(p.hp, 0, hearts.size())), get_process_delta_time())
+	for i in _heart_ghosts.size():
+		_heart_ghosts[i].set_shader_parameter("level", clampf(ht - i, 0.0, 1.0) if i >= p.hp else 0.0)
 	for i in 2:
 		var f := clampf(p.stamina - i, 0.0, 1.0)
 		stam_fills[i].size.x = 46.0 * f
@@ -912,6 +937,7 @@ func _update_boss(G: GameMain) -> void:
 	boss_name.text = Boss.TITLE
 	var k := clampf(float(b.hp) / b.max_hp, 0.0, 1.0)
 	boss_fill.size.x = 552.0 * k
+	boss_trail.size.x = 552.0 * _boss_trail.step(k, get_process_delta_time())
 	boss_hp_lbl.text = "%d / %d" % [maxi(b.hp, 0), b.max_hp]
 	var st := boss_fill.get_theme_stylebox("panel") as StyleBoxFlat
 	if b.in_barrage():

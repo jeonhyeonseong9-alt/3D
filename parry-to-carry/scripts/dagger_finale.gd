@@ -2,8 +2,10 @@ class_name DaggerFinale
 extends Node3D
 ## 그림자 단검비 5번째: 최종 단검비
 ## 1) 몸통 둘레에 단검이 아주 짧은 간격으로 하나씩 원형으로 모임 → 2) 머리 위에도 똑같이 원형으로 모임
+##    (자루마다 각도·거리·높이가 조금씩 달라 들쭉날쭉한 고리)
 ## 3) 파란 경고 + 아주 길게 기를 모음(모든 단검이 파랗게 달아오름)
-## 4) 한 자루씩 아주 짧은 간격으로 차례차례 발사(점점 빨라짐):
+## 4) 한 자루씩 무작위 순서·불규칙한 간격으로 발사(전체적으로 점점 빨라짐).
+##    자루마다 찌르기 직전 살짝 뒤로 빠지며 끝에 빛을 모음(기 모으기) → 찌름
 ##    차징을 다 모은 채 우클릭을 '누르고 있으면' 전부 막음 — 막을 때마다 패링 효과·화면 흔들림·'챙' 소리
 ##    못 막으면 고리(몸통·머리 위)마다 하트 1개
 ## 5) 피날레: 바닥 아래를 뺀 모든 방향(반구)에 단검을 펼쳐 한꺼번에 발사(무거운 소리)
@@ -19,8 +21,10 @@ const HEAD_R := 1.6
 const HEAD_H := 2.75
 const PAUSE := 0.25          # 머리 위 고리가 다 모인 뒤 → 파란 경고
 const CHARGE := 2.6          # 파란 경고 → 첫 발사(아주 길게 기를 모음)
-const GAP0 := 0.09           # 발사 간격: 처음 → 끝(점점 빨라짐)
+const GAP0 := 0.09           # 평균 발사 간격: 처음 → 끝(점점 빨라짐), 자루마다 들쭉날쭉
 const GAP1 := 0.05
+const WINDUP := 0.2          # 찌르기 전 기 모으기(살짝 뒤로 빠짐)
+const WIND_PULL := 0.45
 const FLIGHT := 0.13
 const AFTER_SEQ := 0.6       # 마지막 단검이 닿은 뒤 → 반구가 펼쳐지기 시작
 const DOME_R := 3.4
@@ -52,6 +56,8 @@ var hit_at := 0.0
 var _seq: Array[Node3D] = []
 var _seq_ring: Array[int] = []       # 0 몸통, 1 머리 위
 var _seq_idx: Array[int] = []        # 고리 안 번호
+var _jit: Array[Vector3] = []        # 자리 흐트러짐(각도 비율, 거리, 높이)
+var _wound: Array[bool] = []         # 기 모으기 효과를 냈는지
 var _appear: Array[float] = []
 var _launch: Array[float] = []
 var _from: Array[Vector3] = []
@@ -61,6 +67,7 @@ var _dome: Array[Node3D] = []
 var _dome_dir: Array[Vector3] = []
 var _dome_from: Array[Vector3] = []
 var _dome_appear: Array[float] = []
+var _dome_rj: Array[float] = []      # 반구 단검마다 거리 흐트러짐
 var _blade: StandardMaterial3D
 var _mark: Telegraph
 var _spin0 := 0.0
@@ -89,16 +96,28 @@ func _ready() -> void:
 		_seq.append(d)
 		_seq_ring.append(ring)
 		_seq_idx.append(i if ring == 0 else i - N_BODY)
+		if ring == 0:
+			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.3, 0.45), randf_range(-0.38, 0.5)))
+		else:
+			_jit.append(Vector3(randf_range(-0.42, 0.42), randf_range(-0.3, 0.5), randf_range(-0.3, 0.45)))
+		_wound.append(false)
 		_appear.append(GATHER_GAP * i)
 		_from.append(Vector3.ZERO)
 		_st.append(0)
 	warn_at = GATHER_GAP * n + PAUSE
 	fire_at = warn_at + CHARGE
-	lt = fire_at
-	for i in n:
-		_launch.append(lt)
-		lt += lerpf(GAP0, GAP1, float(i) / float(n - 1))
-	dome_at = _launch[n - 1] + FLIGHT + AFTER_SEQ
+	# 찌르는 순서는 무작위, 간격도 들쭉날쭉(가끔 두 자루가 거의 같이)
+	var order := range(n)
+	order.shuffle()
+	_launch.resize(n)
+	lt = fire_at + WINDUP
+	var last := lt
+	for k in n:
+		_launch[order[k]] = lt
+		last = lt
+		var g := lerpf(GAP0, GAP1, float(k) / float(n - 1))
+		lt += 0.015 if randf() < 0.14 else g * randf_range(0.35, 1.65)
+	dome_at = last + FLIGHT + AFTER_SEQ
 	cue_at = dome_at + DOME_APPEAR + DOME_HOLD
 	hit_at = cue_at + WARN
 	_mark = Telegraph.make("circle", Enemy.BLUE)
@@ -106,13 +125,18 @@ func _ready() -> void:
 	Sfx.play("vanish", 1.1, -6.0)
 
 
-## 몸통 고리 / 머리 위 고리 위치(천천히 반대로 돎)
-func _ring_pos(ring: int, idx: int) -> Vector3:
-	if ring == 0:
-		var a := _spin0 + TAU * idx / N_BODY + t * 0.45
-		return center + Vector3(cos(a) * BODY_R, BODY_H + sin(t * 5.0 + idx) * 0.04, sin(a) * BODY_R)
-	var b := -_spin0 + TAU * idx / N_HEAD - t * 0.6
-	return center + Vector3(cos(b) * HEAD_R, HEAD_H + sin(t * 5.0 + idx) * 0.04, sin(b) * HEAD_R)
+## 몸통 고리 / 머리 위 고리 위치(천천히 반대로 돎). 자루마다 각도·거리·높이가 조금씩 어긋남.
+func _ring_pos(i: int) -> Vector3:
+	var idx := _seq_idx[i]
+	var j := _jit[i]
+	var bob := sin(t * 5.0 + i) * 0.04
+	if _seq_ring[i] == 0:
+		var a := _spin0 + TAU * (idx + j.x) / N_BODY + t * 0.45
+		var r := BODY_R + j.y
+		return center + Vector3(cos(a) * r, BODY_H + j.z + bob, sin(a) * r)
+	var b := -_spin0 + TAU * (idx + j.x) / N_HEAD - t * 0.6
+	var r2 := HEAD_R + j.y
+	return center + Vector3(cos(b) * r2, HEAD_H + j.z + bob, sin(b) * r2)
 
 
 func _aim_of(ring: int, p: Player) -> Vector3:
@@ -129,9 +153,12 @@ static func point(n: Node3D, at: Vector3) -> void:
 
 ## 다음 파란 단검(또는 피날레)이 닿을 때까지 남은 시간(봇·디버그용)
 func time_to_hit() -> float:
+	var best := INF
 	for i in _seq.size():
 		if _st[i] < 2:
-			return _launch[i] + FLIGHT - t
+			best = minf(best, _launch[i] + FLIGHT - t)
+	if best < INF:
+		return best
 	return hit_at - t if not _resolved else INF
 
 
@@ -199,11 +226,26 @@ func _update_seq(G: GameMain, p: Player) -> void:
 				if d.scale == Vector3.ZERO:
 					# 하나씩 '스링' 모임(음이 점점 높아짐)
 					Sfx.play("shing", 0.85 + 0.7 * float(i) / _seq.size(), -9.0)
-					Fx3D.burst(_ring_pos(ring, _seq_idx[i]), Color("b9a6ff"), 5, 2.5, 0.05, 0.25, 0.0)
+					Fx3D.burst(_ring_pos(i), Color("b9a6ff"), 5, 2.5, 0.05, 0.25, 0.0)
 				d.scale = Vector3.ONE * clampf((t - _appear[i]) / 0.08, 0.0, 1.0)
-				var rp := _ring_pos(ring, _seq_idx[i])
+				var rp := _ring_pos(i)
 				if trem > 0.0:
 					rp += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * trem
+				# 찌르기 직전: 살짝 뒤로 빠지며 떨고, 칼끝에 파란 빛이 모임
+				var w0 := _launch[i] - WINDUP
+				if phase == "fire" and t >= w0:
+					var wk := clampf((t - w0) / WINDUP, 0.0, 1.0)
+					var back := (rp - aim)
+					back = back.normalized() if back.length() > 0.01 else Vector3.UP
+					rp += back * WIND_PULL * ease(wk, 0.4)
+					rp += Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * 0.035 * wk
+					if not _wound[i]:
+						_wound[i] = true
+						var tip := rp - back * 0.75
+						Fx3D.flare(tip, Enemy.BLUE.lightened(0.35), 0.9)
+						Fx3D.burst(tip, Enemy.BLUE.lightened(0.4), 4, 1.5, 0.04, 0.2, 0.0)
+						if i % 2 == 0:
+							Sfx.play("glint", randf_range(1.5, 1.9), -17.0)
 				d.global_position = rp
 				point(d, aim)
 				if phase == "fire" and t >= _launch[i]:
@@ -258,8 +300,13 @@ func _spawn_dome() -> void:
 		var el: float = row[0]
 		var cnt: int = row[1]
 		for j in cnt:
-			var a := off + TAU * j / cnt + el * 1.3
-			var dir := Vector3(cos(el) * cos(a), sin(el), cos(el) * sin(a))
+			# 줄마다 고르게 놓되, 자루마다 각도·높이·거리를 조금씩 흐트러뜨림(바닥 아래로는 안 내려감)
+			var a := off + TAU * (j + randf_range(-0.4, 0.4)) / cnt + el * 1.3
+			var e := el
+			if cnt > 1:
+				e = clampf(el + randf_range(-0.12, 0.12), 0.02, 1.45)
+			var dir := Vector3(cos(e) * cos(a), sin(e), cos(e) * sin(a))
+			_dome_rj.append(randf_range(-0.4, 0.5))
 			var d := DaggerRain.make_dagger(self, Enemy.BLUE, _blade)
 			d.scale = Vector3.ZERO
 			_dome.append(d)
@@ -275,7 +322,7 @@ func _spawn_dome() -> void:
 func _dome_pos(i: int, pull: float) -> Vector3:
 	var c := center + Vector3(0, BODY_H, 0)
 	var dir := _dome_dir[i].rotated(Vector3.UP, (t - dome_at) * 0.25)
-	return c + dir * (DOME_R + pull)
+	return c + dir * (DOME_R + _dome_rj[i] + pull)
 
 
 func _update_dome(G: GameMain, p: Player) -> void:

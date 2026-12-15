@@ -888,7 +888,6 @@ func on_finale_parry(pos: Vector3) -> void:
 	Fx3D.burst(pos, Color("ffe9a0"), 160, 16.0, 0.08, 1.0)
 	Fx3D.burst(pos, Player.SPIN_COL, 110, 12.0, 0.07, 0.9)
 	Fx3D.burst(pos, Color.WHITE, 60, 20.0, 0.05, 0.6, 0.0)
-	Fx3D.confetti(pos + Vector3(0, 1.2, 0), 120)
 	Fx3D.pop_text(pos + Vector3(0, 2.3, 0), "피날레 패링!!", Color("ffd84a"), 2.2)
 	hud.flash_parry(0.9)
 	add_shake(0.9)

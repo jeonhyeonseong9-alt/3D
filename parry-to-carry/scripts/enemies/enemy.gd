@@ -38,6 +38,8 @@ var _bar_y := 1.8
 ## 체력 숫자
 var hp_lbl: Label3D
 var _shown_hp := -999
+var _fill := 1.0
+var _trail := HpTrail.new()   # 방금 잃은 체력(흰 줄)
 ## 슈퍼아머 주황 테두리
 var _outline_on := false
 var _outline_meshes: Array[MeshInstance3D] = []
@@ -226,6 +228,12 @@ func die() -> void:
 	tw.tween_callback(queue_free)
 
 
+## 체력 막대의 흰 줄(방금 잃은 체력)이 잠깐 멈췄다가 천천히 따라옴
+func _process(delta: float) -> void:
+	if hpbar and hpbar.visible:
+		hpbar.set_instance_shader_parameter("trail", _trail.step(_fill, delta))
+
+
 ## 하위 클래스의 _physics_process 처음에 호출. 경직 중이면 true.
 func _common(delta: float) -> bool:
 	if hp != _shown_hp:
@@ -272,7 +280,8 @@ func _fwd() -> Vector3:
 
 func _update_hp_ui() -> void:
 	_shown_hp = hp
-	hpbar.set_instance_shader_parameter("fill", clampf(float(hp) / maxf(max_hp, 1), 0.0, 1.0))
+	_fill = clampf(float(hp) / maxf(max_hp, 1), 0.0, 1.0)
+	hpbar.set_instance_shader_parameter("fill", _fill)
 	hp_lbl.text = "%d / %d" % [maxi(hp, 0), max_hp]
 
 
