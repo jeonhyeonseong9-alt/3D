@@ -82,10 +82,11 @@ var _flip_cd := 0.0
 
 
 func setup_floor(floor_n: int) -> void:
-	max_hp = 22 + floor_n * 3   # 평타(10) 3대부터, 층마다 +3
+	var d := GameMain.depth_of(floor_n)   # 1-1 25 → 1-2 31 → 1-3 37 → 1-4 43 → 1-5 49 → 2-1 61
+	max_hp = 22 + d * 3   # 평타(10) 3대부터, 층마다 +6
 	hp = max_hp
 	yellow_chance = 0.06   # 회피 전용 화살 확률은 층과 상관없이 고정
-	arrow_speed = minf(11.0 + floor_n * 0.4, 15.0)
+	arrow_speed = minf(11.0 + d * 0.4, 15.0)
 	shoot_cd = randf_range(0.8, 2.0)
 
 

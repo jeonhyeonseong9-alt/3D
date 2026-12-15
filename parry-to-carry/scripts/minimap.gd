@@ -7,6 +7,7 @@ const MAX_PX := 210.0           # 미니맵 한 변 최대 크기(px)
 const PAD := 10.0
 const FLOOR_COL := Color("6a5c8c")
 const PREP_COL := Color("4a4068")
+const CHEST_ROOM_COL := Color("7a6a4a")   # 상자방(적이 생기지 않는 방): 따뜻한 색
 const EDGE_COL := Color("c9b8ff")
 const BG_COL := Color(0.08, 0.06, 0.13, 0.72)
 const ENEMY_COL := Color("ff4d6a")
@@ -46,7 +47,7 @@ func build(D: Dungeon) -> void:
 			if not D.is_floor_cell(x, y):
 				continue
 			var c := Vector2i(x, y)
-			var col := PREP_COL if D.is_prep_cell(c) else FLOOR_COL
+			var col := PREP_COL if D.is_prep_cell(c) else (CHEST_ROOM_COL if D.is_chest_cell(c) else FLOOR_COL)
 			img.fill_rect(Rect2i(x * si, y * si, si, si), col)
 	# 바닥과 벽의 경계선(1px): 방 모양이 또렷하게 보이게
 	for y in D.gh:

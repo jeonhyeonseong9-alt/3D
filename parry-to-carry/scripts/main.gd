@@ -2,23 +2,28 @@ class_name GameMain
 extends Node3D
 ## Parry To Carry — 던전 로그라이크.
 ##
-## 한 번의 도전(런): 지하 1층부터 방을 하나씩 정리하며 내려갑니다.
-## 방의 적을 모두 쓰러뜨리면 문이 열리고 상자가 나옵니다(유물 또는 회복).
-## 유물은 인벤토리에 보관하고 검의 장착 칸에 끼워야 효과가 납니다. 칸은 1층 1개, 3층 2개, 5층 3개.
+## 한 번의 도전(런): 1-1부터 층을 하나씩 정리하며 내려갑니다(스테이지-층). 스테이지마다 싸우는 층 5개(1-1 ~ 1-5) + 보스 층(1-6).
+## 층마다 보상 상자: 1·3·5층은 유물 카드 3장 중 하나를 고름, 2·4층과 보스 층(보스를 쓰러뜨린 뒤)은 회복 물약.
+## 유물은 인벤토리에 보관하고 검의 장착 칸에 끼워야 효과가 납니다. 칸은 1-1 1개, 1-3 2개, 1-5 3개, 2-1 4개.
 ## 체력이 0이 되면 런이 끝나고, 처음부터(유물 없이) 다시 시작합니다.
 
 static var I: GameMain
 
 signal parried
 
-const SLOT_FLOORS := [1, 5, 9, 15]   # 장착 칸이 열리는 층
+const SLOT_FLOORS := [1, 3, 5, 7]   # 장착 칸이 열리는 층(1-1, 1-3, 1-5, 2-1)
+## 스테이지마다 층 수: 싸우는 층 1-1 ~ 1-5 + 보스 층 1-6
+const FLOORS_PER_STAGE := 6
+## 유물 카드 상자가 나오는 스테이지 안의 층(나머지 층은 회복 물약)
+const RELIC_SUBFLOORS := [1, 3, 5]
+const PICK_CARDS := 3
 const WALL_H := 3.6   # 벽 아랫부분(그림자를 드리우는 높이)
 const ROOM_H := 8.0   # 천장 높이(카메라가 하늘을 보지 않게)
 const ARENA_H := 11.0 # 보스 투기장 천장(공중에 뜨는 녹타가 닿지 않게)
-## 쌍칼 고블린이 나오기 시작하는 층
-const TWIN_FLOOR := 5
-## 보스 층 간격(10층, 20층, 30층 …). 보스를 쓰러뜨려도 런은 계속 이어집니다.
-const BOSS_EVERY := 10
+## 쌍칼 고블린이 나오기 시작하는 층(1-3)
+const TWIN_FLOOR := 3
+## 보스 층 간격(1-6, 2-6, 3-6 …). 보스를 쓰러뜨려도 런은 다음 스테이지로 이어집니다.
+const BOSS_EVERY := FLOORS_PER_STAGE
 ## 보스 최종 공격(연타): 제한 시간, 한 번 누를 때 차는 양, 초당 줄어드는 양.
 ## 초당 약 5.5번 넘게 눌러야 제한 시간 안에 가득 찹니다.
 const FIN_TIME := 4.0
@@ -100,6 +105,7 @@ var portal_light: OmniLight3D
 var chest: Node3D
 var chest_lid: Node3D
 var chest_opened := false
+var _pick_pending := false   # 상자 카드를 아직 고르지 않음(그동안 출구로 못 나감)
 
 var _t := 0.0
 var _intro := 0.0
@@ -318,7 +324,7 @@ func _physics_process(delta: float) -> void:
 			open_chest()
 	if state == "cleared":
 		var pp := player.global_position
-		if Vector2(pp.x - gate_pos.x, pp.z - gate_pos.z).length() < 1.4:
+		if not _pick_pending and Vector2(pp.x - gate_pos.x, pp.z - gate_pos.z).length() < 1.4:
 			next_floor()
 
 
@@ -727,6 +733,7 @@ func _enter_floor() -> void:
 	hud.show_finisher(false)
 	set_boss_mood(false, true)
 	slots_open = Hud.slots_for(floor_n)
+	_pick_pending = false
 	token_holders.clear()
 	_token_gap = 0.8
 	build_room()
@@ -741,13 +748,13 @@ func _enter_floor() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	if is_boss_floor():
 		_intro = 1.6
-		hud.banner("지하 %d층 · 보스" % floor_n, Boss.TITLE, Boss.EYE, 2.4)
+		hud.banner("%s · 보스" % floor_name(floor_n), Boss.TITLE, Boss.EYE, 2.4)
 		return
 	# 층 안내는 짧게(꼭 알아야 할 때만 아래 줄)
 	var sub := ""
 	if floor_n > 1 and SLOT_FLOORS.has(floor_n):
 		sub = "유물 장착 칸이 하나 더 열렸어요  (I)"
-	hud.banner("지하 %d층" % floor_n, sub, Color.WHITE, 1.1)
+	hud.banner(floor_name(floor_n), sub, Color.WHITE, 1.1)
 	if floor_n == hud.title_floor:
 		hud.show_help(9.0)   # 출발한 층에서만 조작법을 잠깐 보여 줌
 
@@ -1186,9 +1193,11 @@ func _spawn_chest(at: Vector3, pop: bool = true) -> void:
 		Fx3D.burst(chest.global_position + Vector3(0, 0.5, 0), Color("ffe9a0"), 30, 5.0, 0.08)
 
 
-## 보상 방 안에서 넓게 트인, 방 가운데에 가까운 자리(기둥·통 자리는 빼고)
+## 보상 상자 자리: 상자방 한가운데(상자방이 없을 때만 예전처럼 보상 방 안 넓게 트인 곳)
 func reward_spot() -> Vector3:
 	var D := dungeon
+	if D.chest_rect.has_area():
+		return D.center(D.chest_rect.get_center())
 	var r := D.reward_room if D.reward_room >= 0 else D.exit_room
 	var rc: Rect2i = D.rooms[r]["rect"]
 	var mid := D.center(rc.get_center())
@@ -1205,15 +1214,41 @@ func reward_spot() -> Vector3:
 	return best if best != Vector3.INF else chest_spot()
 
 
-## 방 개수: 1~3층 4개, 4~6층 5개, 7층부터 6개(준비방 빼고)
+## 스테이지-층 표기: 1층 → "1-1", 6층 → "1-6"(보스), 7층 → "2-1"
+static func stage_of(f: int) -> int:
+	return (f - 1) / FLOORS_PER_STAGE + 1
+
+
+static func sub_of(f: int) -> int:
+	return (f - 1) % FLOORS_PER_STAGE + 1
+
+
+static func floor_name(f: int) -> String:
+	return "%d-%d" % [stage_of(f), sub_of(f)]
+
+
+## 장착 칸이 열리는 층들: "1-1 · 1-3 · 1-5 · 2-1"
+static func slot_floor_names() -> String:
+	var parts := PackedStringArray()
+	for f: int in SLOT_FLOORS:
+		parts.append(floor_name(f))
+	return " · ".join(parts)
+
+
+## 깊이: 보스 전 싸우는 층이 9개이던 때의 층 수로 바꾼 값(1-1 → 1, 1-2 → 3, 1-3 → 5, 1-4 → 7, 1-5 → 9, 2-1 → 13).
+## 싸우는 층이 9개 → 5개로 줄어, 층마다 늘어나는 양(체력·수·방)을 두 배로 맞추는 데 씀. 1-1은 예전 1층, 1-5는 예전 9층(보스 바로 앞) 그대로.
+static func depth_of(f: int) -> int:
+	return 2 * f - 1
+
+
+## 방 개수(준비방·상자방 빼고): 1-1 2개, 1-2 3개, 1-3 4개, 1-4 5개, 1-5부터 6개
 func rooms_for_floor(f: int) -> int:
-	# 초반엔 방을 적게(1~2층 2개), 2층마다 하나씩 늘어 9층부터 6개
-	return clampi(2 + (f - 1) / 2, 2, 6)
+	return clampi(2 + (depth_of(f) - 1) / 2, 2, 6)
 
 
-## 층마다 몬스터 수: 방마다 3~4마리가 되게(1층 6 → 5층 12 → 9층 18, 최대 22)
+## 층마다 몬스터 수: 방마다 3마리쯤(1-1 6 → 1-2 9 → 1-3 12 → 1-4 15 → 1-5 18, 2-1부터 최대 22)
 func enemies_for_floor(f: int) -> int:
-	return mini(5 + int(f * 1.5), 22)
+	return mini(5 + int(depth_of(f) * 1.5), 22)
 
 
 ## c 둘레 r칸 안에 복도·준비방 문이 있는지(복도 입구를 막지 않게)
@@ -1235,28 +1270,70 @@ func chest_spot() -> Vector3:
 	return gate_pos + Vector3(0, 0, 1.4)
 
 
-## 홀수 층 상자 = 유물(남은 유물이 없으면 회복), 짝수 층 상자 = 회복 물약
+## 스테이지의 1·3·5층 상자 = 유물 카드 고르기, 2·4층과 보스 층(6층) 상자 = 회복 물약
 func chest_has_relic() -> bool:
-	return floor_n % 2 == 1
+	return RELIC_SUBFLOORS.has(sub_of(floor_n))
+
+
+## 유물 카드 3장: 아직 없는 유물 중 무작위. 모자라면 체력 회복(1~2) 카드로 채움.
+func deal_cards() -> Array:
+	var pool: Array[String] = []
+	for id in Relics.ORDER:
+		if not owned.has(id):
+			pool.append(id)
+	pool.shuffle()
+	var cards := []
+	for id in pool.slice(0, PICK_CARDS):
+		cards.append({"kind": "relic", "id": id})
+	while cards.size() < PICK_CARDS:
+		cards.append({"kind": "heal", "amount": randi_range(1, 2)})
+	return cards
 
 
 func open_chest() -> void:
 	chest_opened = true
 	chest_lid.create_tween().tween_property(chest_lid, "rotation:x", -1.9, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	var top := chest.global_position + Vector3(0, 1.0, 0)
-	var pool: Array[String] = []
 	if chest_has_relic():
-		for id in Relics.ORDER:
-			if not owned.has(id):
-				pool.append(id)
-	if pool.is_empty():
-		player.hp = mini(player.hp + 2, Player.MAX_HP)
-		Sfx.play("heal")
-		Fx3D.burst(top, Color("ff7a9a"), 24, 4.0, 0.08)
-		Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "+2", Color("ff7a9a"), 1.0)
-		hud.banner("회복 물약", "", Color("ff7a9a"), 0.9)
+		# 뚜껑이 열리고 빛이 새어 나온 뒤 카드 3장을 보여 줌(고르는 동안 게임은 멈춤)
+		Sfx.play("glint", 0.9, -2.0)
+		Fx3D.flare(top, Color("ffe9a0"), 3.0)
+		Fx3D.burst(top, Color("ffe9a0"), 30, 4.0, 0.07, 0.6)
+		var cards := deal_cards()
+		_pick_pending = true
+		get_tree().create_timer(0.45, false).timeout.connect(func():
+			if state == "play" or state == "cleared":
+				hud.open_pick(cards, take_card)
+			else:
+				_pick_pending = false)
 		return
-	var id: String = pool[randi() % pool.size()]
+	_heal_potion(top)
+
+
+func _heal_potion(top: Vector3) -> void:
+	player.hp = mini(player.hp + 2, Player.MAX_HP)
+	Sfx.play("heal")
+	Fx3D.burst(top, Color("ff7a9a"), 24, 4.0, 0.08)
+	Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "+2", Color("ff7a9a"), 1.0)
+	hud.banner("회복 물약", "", Color("ff7a9a"), 0.9)
+
+
+## 고른 카드 적용: 유물이면 보석이 날아와 빈 칸에 끼워지고(없으면 보관함), 회복이면 하트를 채움
+func take_card(c: Dictionary) -> void:
+	_pick_pending = false
+	var top := player.chest() + Vector3(0, 1.4, 0)
+	if is_instance_valid(chest):
+		top = chest.global_position + Vector3(0, 1.0, 0)
+	if c["kind"] == "heal":
+		var amt: int = c["amount"]
+		var before := player.hp
+		player.hp = mini(player.hp + amt, Player.MAX_HP)
+		Sfx.play("heal")
+		Fx3D.burst(player.chest(), Color("ff7a9a"), 30, 4.0, 0.08)
+		Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "+%d" % (player.hp - before), Color("ff7a9a"), 1.0)
+		hud.banner("체력 회복", "하트 +%d" % (player.hp - before), Color("ff7a9a"), 1.0)
+		return
+	var id: String = c["id"]
 	owned.append(id)
 	var col := Relics.color_of(id)
 	Sfx.play("goal")
@@ -1524,9 +1601,12 @@ func build_room() -> void:
 		var bone := Toon.add(world, Toon.cyl(0.04, 0.04, 0.5, 6), Color("efe6d6"), p, false)
 		bone.rotation = Vector3(PI / 2, rng.randf() * TAU, 0)
 
-	# 보상 상자: 처음부터 보상 방(막다른 방)에 놓여 있고, 다가가면 열림(보스 층은 예전처럼 정리 뒤 출구 앞에)
+	# 보상 상자: 처음부터 상자방(적이 생기지 않는 작은 방, 긴 복도 하나로 이어짐) 가운데에 놓여 있고, 다가가면 열림.
+	# 보스 층은 예전처럼 정리 뒤 출구 앞에.
 	if not is_boss_floor():
 		_spawn_chest(reward_spot(), false)
+		if D.chest_rect.has_area():
+			_build_chest_room(D)
 
 	player.global_position = sc + Vector3(0, 0.05, 0)
 	start_pos = player.global_position
@@ -1589,6 +1669,41 @@ func _build_gate(face: Vector3) -> void:
 	lab.no_depth_test = false
 	g.add_child(lab)
 	gate_col = _static_box(Vector3(3.0, 3.0, 0.3), face + Vector3(0, 1.5, 0.3))
+
+
+## 상자방 꾸미기: 상자는 복도 쪽을 보게, 양옆 벽에 횃불 한 쌍, 금테 깔개, 따뜻한 빛
+func _build_chest_room(D: Dungeon) -> void:
+	var d := D.chest_dir
+	chest.rotation.y = atan2(float(d.x), float(d.y))   # 상자 앞면(자물쇠)이 복도(들어오는 쪽)를 봄
+	var cc := D.chest_rect.get_center()
+	var across := Vector2i(absi(d.y), absi(d.x))
+	var half := Dungeon.CHEST_W / 2
+	for sgn in [-1, 1]:
+		var wc: Vector2i = cc + across * (half * sgn)
+		var out := Vector3(across.x * sgn, 0, across.y * sgn)
+		var tp := D.center(wc) + out * (Dungeon.C * 0.5 - 0.15)
+		_torch(Vector3(tp.x, 2.3, tp.z), -out)
+	var mid := D.center(cc)
+	var rug := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(4.2, 4.2)
+	rug.mesh = pm
+	rug.material_override = Toon.mat(Color("3d2a6a"), false)
+	rug.position = mid + Vector3(0, 0.02, 0)
+	world.add_child(rug)
+	var trim := MeshInstance3D.new()
+	var pm2 := PlaneMesh.new()
+	pm2.size = Vector2(4.6, 4.6)
+	trim.mesh = pm2
+	trim.material_override = Toon.mat(Color("c99a3a"), false)
+	trim.position = rug.position - Vector3(0, 0.01, 0)
+	world.add_child(trim)
+	var glow := OmniLight3D.new()
+	glow.light_color = Color("ffd27a")
+	glow.light_energy = 1.4
+	glow.omni_range = 7.0
+	glow.position = mid + Vector3(0, 2.6, 0)
+	world.add_child(glow)
 
 
 func _torch(p: Vector3, inward: Vector3) -> void:
@@ -1817,8 +1932,8 @@ func _spawn_enemies() -> void:
 		return
 	var n := enemies_for_floor(floor_n)
 	var n_arch := clampi(int(round(n * 0.25)), 1, 5)   # 원거리 적(해골 궁수)은 약 25%, 최대 5마리
-	# 쌍칼 고블린: 5층부터 근접 고블린 일부가 바뀜(5~6층 1마리, 7~8층 2마리, 9~10층 3마리, 11층부터 4마리)
-	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((floor_n - 3) / 2, 1, 4)
+	# 쌍칼 고블린: 1-3부터 근접 고블린 일부가 바뀜(1-3 1마리, 1-4 2마리, 1-5 3마리, 2-1부터 4마리)
+	var n_twin := 0 if floor_n < TWIN_FLOOR else clampi((depth_of(floor_n) - 3) / 2, 1, 4)
 	# 방마다 나눠 배치: 넓은 방일수록 많이. 시작 방은 조금 적게(첫 싸움은 바로 시작되지만 문 앞이 붐비지 않게).
 	# 궁수는 넓은 방부터 한 마리씩(좁은 방에서는 물러날 자리가 없음).
 	var D := dungeon

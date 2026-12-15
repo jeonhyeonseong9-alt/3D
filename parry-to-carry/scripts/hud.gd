@@ -38,6 +38,7 @@ var title_layer: Control
 var over_layer: Control
 var inventory: Inventory
 var settings: SettingsPanel
+var picker: RelicPick     # 유물 카드 고르기(상자)
 var _btw: Tween
 ## 보스 체력 막대(위 가운데)
 var boss_box: VBoxContainer
@@ -59,7 +60,7 @@ var fin_time: Panel
 var fin_lbl: Label
 var _t := 0.0
 ## 출발 준비(타이틀)
-const MAX_START_FLOOR := 30
+const MAX_START_FLOOR := 18   # 3-6까지
 var title_floor := 1
 var title_relics: Array[String] = []
 var _t_floor_lbl: Label
@@ -247,7 +248,7 @@ func _ready() -> void:
 	tc.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	tc.alignment = BoxContainer.ALIGNMENT_CENTER
 	hud_root.add_child(tc)
-	floor_lbl = lbl("지하 1층", F_DISP, 36, Color.WHITE, 12)
+	floor_lbl = lbl("1-1", F_DISP, 36, Color.WHITE, 12)
 	floor_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tc.add_child(floor_lbl)
 	left_lbl = lbl("", F_BOLD, 18, Color("ffb3c7"), 7)
@@ -408,6 +409,8 @@ func _process(delta: float) -> void:
 
 func _input(e: InputEvent) -> void:
 	var G := GameMain.I
+	if picker:
+		return   # 카드를 고르는 동안은 인벤토리·설정을 열지 않음(1·2·3 / 클릭은 카드 창이 받음)
 	if e.is_action_pressed("inventory") and not settings:
 		if inventory:
 			close_inventory()
@@ -438,7 +441,7 @@ func _resume_from_overlay() -> void:
 
 
 func open_inventory() -> void:
-	if inventory or settings:
+	if inventory or settings or picker:
 		return
 	_pause_for_overlay()
 	inventory = Inventory.new()
@@ -455,9 +458,38 @@ func close_inventory() -> void:
 	Sfx.play("click")
 
 
+## 상자: 유물 카드 3장 중 하나 고르기(고르는 동안 게임은 멈춤). 고르면 cb(카드)를 부름.
+func open_pick(cards: Array, cb: Callable) -> void:
+	if picker:
+		return
+	if inventory:
+		close_inventory()
+	if settings:
+		close_settings()
+	_pause_for_overlay()
+	# 떠 있던 안내 문구(방 정리! 등)가 카드 뒤에 멈춰 보이지 않게 지움
+	if _btw:
+		_btw.kill()
+	banner_box.modulate.a = 0.0
+	picker = RelicPick.new()
+	picker.cards = cards
+	picker.on_pick = func(c: Dictionary):
+		close_pick()
+		cb.call(c)
+	root.add_child(picker)
+
+
+func close_pick() -> void:
+	if not picker:
+		return
+	picker.queue_free()
+	picker = null
+	_resume_from_overlay()
+
+
 ## 소리 설정 창 (Esc / 타이틀의 '소리 설정' 버튼)
 func open_settings() -> void:
-	if settings or inventory:
+	if settings or inventory or picker:
 		return
 	_pause_for_overlay()
 	settings = SettingsPanel.new()
@@ -487,7 +519,7 @@ func update_live(G: GameMain) -> void:
 		var st := stam_fills[i].get_theme_stylebox("panel") as StyleBoxFlat
 		st.bg_color = Color("7be0ff") if f >= 1.0 else Color("4a7a90")
 	_update_parry(p)
-	floor_lbl.text = "지하 %d층" % G.floor_n
+	floor_lbl.text = GameMain.floor_name(G.floor_n)
 	var left := 0
 	for e in G.enemies:
 		if is_instance_valid(e) and not e.dead:
@@ -664,9 +696,9 @@ func show_title(cb: Callable) -> void:
 	qr.alignment = BoxContainer.ALIGNMENT_CENTER
 	qr.add_theme_constant_override("separation", 8)
 	pv.add_child(qr)
-	for q: int in [1, 5, 9, 10, 11, 15, 20]:
+	for q: int in [1, 2, 3, 4, 5, 6, 7, 12]:
 		var boss := q % GameMain.BOSS_EVERY == 0
-		var qb := _small_button("%d층%s" % [q, " 보스" if boss else ""], Color("b04d6a") if boss else Color("4a4060"), 96 if boss else 66)
+		var qb := _small_button("%s%s" % [GameMain.floor_name(q), " 보스" if boss else ""], Color("b04d6a") if boss else Color("4a4060"), 104 if boss else 66)
 		qb.pressed.connect(func(): _title_set_floor(q))
 		qr.add_child(qb)
 	# 시작 유물
@@ -735,7 +767,7 @@ func _small_button(text: String, color: Color, w: int) -> Button:
 	return b
 
 
-## 시작 층에서 열려 있는 장착 칸 수(1층 1칸 → 5층 2칸 → 9층 3칸 → 15층 4칸)
+## 시작 층에서 열려 있는 장착 칸 수(1-1 1칸 → 1-3 2칸 → 1-5 3칸 → 2-1 4칸)
 static func slots_for(floor_n: int) -> int:
 	var n := 0
 	for f in GameMain.SLOT_FLOORS:
@@ -747,7 +779,7 @@ static func slots_for(floor_n: int) -> int:
 func _title_set_floor(n: int) -> void:
 	title_floor = clampi(n, 1, MAX_START_FLOOR)
 	var boss := title_floor % GameMain.BOSS_EVERY == 0
-	_t_floor_lbl.text = "지하 %d층%s" % [title_floor, " · 보스" if boss else ""]
+	_t_floor_lbl.text = "%s%s" % [GameMain.floor_name(title_floor), " · 보스" if boss else ""]
 	_t_floor_lbl.add_theme_color_override("font_color", Color("ff8aa8") if boss else Color.WHITE)
 	# 칸이 줄면 넘치는 유물은 뒤에서부터 뺌
 	var k := slots_for(title_floor)
@@ -813,10 +845,10 @@ func show_over(floor_n: int, stats: Dictionary, cb: Callable, cb_title: Callable
 	var t := lbl("쓰러졌어요...", F_DISP, 84, Color("ff7a8a"), 26)
 	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(t)
-	var s := lbl("도달: 지하 %d층   ·   처치 %d   ·   패링 %d   ·   강화 평타 %d" % [floor_n, stats["kills"], stats["parry"], stats["big_hits"]], F_BOLD, 24, Color.WHITE, 9)
+	var s := lbl("도달: %s   ·   처치 %d   ·   패링 %d   ·   강화 평타 %d" % [GameMain.floor_name(floor_n), stats["kills"], stats["parry"], stats["big_hits"]], F_BOLD, 24, Color.WHITE, 9)
 	s.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(s)
-	var n := lbl("다시 도전하면 출발 준비에서 고른 층·유물로 처음부터 시작합니다 (지하 %d층)" % title_floor, F_BOLD, 19, Color("c9bfe6"), 7)
+	var n := lbl("다시 도전하면 출발 준비에서 고른 층·유물로 처음부터 시작합니다 (%s)" % GameMain.floor_name(title_floor), F_BOLD, 19, Color("c9bfe6"), 7)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(n)
 	var bc := CenterContainer.new()

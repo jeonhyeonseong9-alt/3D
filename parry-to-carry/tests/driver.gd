@@ -22,6 +22,9 @@ var _map_floor := 0
 var parry_only := false
 ## 켜면 층이 바뀔 때 지도 사진을 찍지 않음(보스 테스트처럼 층을 바로 건너뛸 때)
 var no_map := false
+## 상자 카드: 봇이 저절로 고름(카드 고르기 테스트 중엔 끔)
+var auto_pick := true
+var _pick_seen := -1
 var _parry_times: Array[int] = []
 var _rain_pressed := {}
 ## 쌍칼 테스트 중 패링한 베기 번호(0 = 첫 베기, 1 = 두 번째 베기)
@@ -483,6 +486,7 @@ func _measure() -> void:
 
 func _physics_process(_d: float) -> void:
 	_measure()
+	_bot_pick()
 	if not bot or get_tree().paused:
 		return
 	var p := G.player
@@ -586,7 +590,7 @@ func _on_parried() -> void:
 
 ## 지도만 많이 만들어 봄(그리지 않음): 층 구간마다 200장씩 방 수·크기·복도·출구까지 걷는 거리·연결을 셈
 func _test_maps() -> void:
-	for f in [1, 3, 5, 7, 9]:   # 방 수 구간마다(2·3·4·5·6개)
+	for f in [1, 2, 3, 4, 5]:   # 1-1 · 1-2 · 1-3 · 1-4 · 1-5(방 2·3·4·5·6개)
 		var S := {"maps": 0, "fail": 0, "rooms": 0.0, "room_w": [], "room_h": [], "small": 0, "big": 0, "nroom": 0, "corr": [], "corr_len_max": 0,
 			"walk": [], "dead": 0.0, "loops": 0.0, "area": [], "size_w": [], "size_h": [], "shapes": {}, "reward_dead": 0, "prep_ok": 0, "lfallback": 0}
 		for i in 200:
@@ -605,6 +609,12 @@ func _test_maps() -> void:
 						prep_ok = false
 			if prep_ok:
 				S["prep_ok"] += 1
+			var chk := _chest_room_check(D)
+			if chk.begins_with("ok"):
+				S["chest_ok"] = S.get("chest_ok", 0) + 1
+			elif S.get("chest_bad", []).size() < 3:
+				S["chest_bad"] = S.get("chest_bad", []) + [chk]
+			S["chest_walk"] = S.get("chest_walk", []) + [D.path_dist(D.center(D.spawn_cell), D.center(D.chest_rect.get_center()))]
 			if not ok:
 				S["fail"] += 1
 				continue
@@ -633,8 +643,6 @@ func _test_maps() -> void:
 				if D.neighbors(r).size() == 1 and r != D.start_room:
 					dead += 1
 			S["dead"] += dead
-			if D.reward_room >= 0 and D.neighbors(D.reward_room).size() == 1:
-				S["reward_dead"] += 1
 			for l in D.links:
 				if l[2]:
 					S["loops"] += 1
@@ -646,11 +654,12 @@ func _test_maps() -> void:
 			return s / maxf(a.size(), 1)
 		var mn := func(a: Array): return a.min() if not a.is_empty() else 0
 		var mx := func(a: Array): return a.max() if not a.is_empty() else 0
-		print("MAPS floor=%d rooms=%d maps=%d fail=%d prep_ok=%d rooms_avg=%.1f room_w=%.0fm(%d~%d) room_h=%.0fm(%d~%d) under12m=%d over28m=%d map=%.0fx%.0fm floor=%.0fm2(%d~%d) corridor=%.1f%% walk_to_exit=%.0fm(%.0f~%.0f, %.1fs) dead_ends=%.2f reward_in_dead_end=%d%% loops=%.2f shapes=%s" % [
+		print("MAPS floor=%d chest_room_ok=%d/%d chest_walk=%.0fm bad=%s" % [f, S.get("chest_ok", 0), S["maps"], avg.call(S.get("chest_walk", [])), str(S.get("chest_bad", []))])
+		print("MAPS floor=%d rooms=%d maps=%d fail=%d prep_ok=%d rooms_avg=%.1f room_w=%.0fm(%d~%d) room_h=%.0fm(%d~%d) under12m=%d over28m=%d map=%.0fx%.0fm floor=%.0fm2(%d~%d) corridor=%.1f%% walk_to_exit=%.0fm(%.0f~%.0f, %.1fs) dead_ends=%.2f loops=%.2f shapes=%s" % [
 			f, G.rooms_for_floor(f), S["maps"], S["fail"], S["prep_ok"], S["rooms"] / maxf(good, 1),
 			avg.call(S["room_w"]), mn.call(S["room_w"]), mx.call(S["room_w"]), avg.call(S["room_h"]), mn.call(S["room_h"]), mx.call(S["room_h"]), S["small"], S["big"],
 			avg.call(S["size_w"]), avg.call(S["size_h"]), avg.call(S["area"]), mn.call(S["area"]), mx.call(S["area"]), avg.call(S["corr"]),
-			avg.call(S["walk"]), mn.call(S["walk"]), mx.call(S["walk"]), avg.call(S["walk"]) / Player.SPEED, S["dead"] / maxf(good, 1), int(100.0 * S["reward_dead"] / maxf(good, 1)), S["loops"] / maxf(good, 1), S["shapes"]])
+			avg.call(S["walk"]), mn.call(S["walk"]), mx.call(S["walk"]), avg.call(S["walk"]) / Player.SPEED, S["dead"] / maxf(good, 1), S["loops"] / maxf(good, 1), S["shapes"]])
 
 
 ## 소리 설정 창: 열기 → 막대 조절 → 모두 끄기/켜기 → 닫기. 사용자의 원래 설정은 끝나고 되돌립니다.
@@ -742,6 +751,13 @@ func _map_shot() -> void:
 	var walk := D.path_dist(D.center(D.spawn_cell), D.center(D.gate_cell))
 	print("MAP floor=", G.floor_n, " shape=", D.shape, " size=", D.gw * 2, "x", D.gh * 2, "m floor_cells=", D.floor_cells().size(), " rooms=", D.rooms.size(), " ", rs,
 		" links=", D.links.size(), " loops=", loops, " corridor_cells=", corr, " dead_ends=", dead, " start=", D.start_room, " exit=", D.exit_room, " reward=", D.reward_room, " walk_to_exit=%.0fm(%.1fs)" % [walk, walk / Player.SPEED])
+	if D.chest_rect.has_area():
+		var inside := 0
+		for e in G.enemies:
+			if is_instance_valid(e) and D.is_chest_cell(D.cell_of(e.global_position)):
+				inside += 1
+		var ch_in := is_instance_valid(G.chest) and D.is_chest_cell(D.cell_of(G.chest.global_position))
+		print("CHEST_ROOM floor=%s enemies_inside=%d chest_in_room=%s %s" % [GameMain.floor_name(G.floor_n), inside, str(ch_in), _chest_room_check(D)])
 	G.ceiling_root.visible = true
 	G.spring.spring_length = sl
 	G.spring.collision_mask = 1
@@ -987,6 +1003,7 @@ func _quick_suite() -> void:
 	await _test_sight()
 	await _test_damage()
 	await _test_hp_trail()
+	await _test_relic_pick()
 	await _test_charge_parry()
 	await _test_heavy_charge()
 	await _test_relics()
@@ -1144,24 +1161,24 @@ func _test_start_setup() -> void:
 	bot = false
 	G.show_title()
 	await wait(0.3)
-	G.hud._title_set_floor(10)
-	# 발동 유물 3개를 차례로 → 2개 제한이라 먼저 고른 고대의 종이 빠짐. 그다음 지속 유물 하나(10층 = 3칸)
+	G.hud._title_set_floor(6)
+	# 발동 유물 3개를 차례로 → 2개 제한이라 먼저 고른 고대의 종이 빠짐. 그다음 지속 유물 하나(1-6 보스 = 3칸)
 	for id in ["bell", "pocket_watch", "crit_shield", "black_heart"]:
 		G.hud._title_toggle_relic(id)
 	var sel := G.hud.title_relics.duplicate()
 	await wait(0.2)
 	await shot("01c_title_setup")
-	G.hud._title_set_floor(5)
+	G.hud._title_set_floor(3)
 	var trimmed := G.hud.title_relics.duplicate()
-	G.hud._title_set_floor(15)
+	G.hud._title_set_floor(7)
 	G.hud._title_toggle_relic("crit_shield")
 	G.hud._title_toggle_relic("crystal")
 	var sel15 := G.hud.title_relics.duplicate()
-	G.hud._title_set_floor(10)
+	G.hud._title_set_floor(6)
 	G.start_run()
 	await wait(0.8)
-	print("START_SETUP floor=", G.floor_n, " boss_floor=", G.is_boss_floor(), " owned=", G.owned, " equipped=", G.equipped, " slots_open=", G.slots_open, " picked_at_10F(bell,watch,shield,heart)=", sel, " trimmed_at_5F=", trimmed, " at_15F=", sel15)
-	await shot("01d_start_floor10")
+	print("START_SETUP floor=", G.floor_n, " boss_floor=", G.is_boss_floor(), " owned=", G.owned, " equipped=", G.equipped, " slots_open=", G.slots_open, " picked_at_1-6(bell,watch,shield,heart)=", sel, " trimmed_at_1-3=", trimmed, " at_2-1=", sel15)
+	await shot("01d_start_floor1-6")
 	G.hud.title_floor = 1
 	G.hud.title_relics.clear()
 
@@ -1762,7 +1779,7 @@ func _test_boss() -> void:
 	no_map = true
 	G.start_run()
 	await wait(0.5)
-	G.debug_goto_floor(10)
+	G.debug_goto_floor(6)
 	await wait(0.6)
 	await shot("20_boss_banner")
 	var b := G.boss
@@ -2126,22 +2143,22 @@ func _test_boss() -> void:
 	await wait(1.2)
 	await shot("28b_boss_cleared")
 	print("BOSS cleared state=", G.state, " floor=", G.floor_n)
-	await until(func(): return G.floor_n == 11 and G.state == "play", 40.0)
+	await until(func(): return G.floor_n == 7 and G.state == "play", 40.0)
 	await wait(1.5)
-	await shot("29_floor11")
+	await shot("29_floor2-1")
 	var twins := 0
 	for e in G.enemies:
 		if e is TwinGoblin:
 			twins += 1
-	print("FLOOR11 state=", G.state, " floor=", G.floor_n, " enemies=", G.enemies.size(), " twins=", twins, " boss=", is_instance_valid(G.boss), " shape=", G.dungeon.shape)
+	print("FLOOR2-1 state=", G.state, " floor=", G.floor_n, " name=", GameMain.floor_name(G.floor_n), " enemies=", G.enemies.size(), " twins=", twins, " boss=", is_instance_valid(G.boss), " shape=", G.dungeon.shape)
 	bot = false
 
 
 ## 준비방: 시작은 준비방, 안에서는 들키지 않음 → 문을 지나면 창살이 닫히고(되돌아갈 수 없음) 적의 시야가 켜짐
 func _test_prep() -> void:
 	bot = false
-	_map_floor = 7   # 이 테스트 중엔 지도 사진을 찍지 않음
-	G.hud.title_floor = 7
+	_map_floor = 4   # 이 테스트 중엔 지도 사진을 찍지 않음
+	G.hud.title_floor = 4
 	G.hud.title_relics.clear()
 	G.state = "dead"
 	G.start_run()
@@ -2201,6 +2218,28 @@ func _test_prep() -> void:
 	else:
 		seen_16 = true   # 자리가 없으면 건너뜀
 	print("PREP floor=", G.floor_n, " start_in_prep=", start_in_prep, " enemies=", G.enemies.size(), " nearest_enemy_to_entry=%.1f" % nearest, " alerted_while_in_prep=", alerted, " door_open_before=", open_before, " closed_after_exit=", closed, " bars_down=", bars_down, " cant_go_back=", blocked, " sight_on_after(16m)=", seen_16, " wall_h=", G.wall_h, " map=", G.dungeon.shape)
+	# 상자방을 복도에서 들여다본 모습(상자 방향·횃불·깔개·빛): 적은 모두 치우고 찍음
+	D = G.dungeon
+	if D.chest_rect.has_area() and not D.chest_corr.is_empty():
+		for e in G.enemies:
+			if is_instance_valid(e):
+				e.queue_free()
+		G.enemies.clear()
+		var dd := D.chest_dir
+		var cc := D.chest_rect.get_center()
+		var stand := cc - dd * (Dungeon.CHEST_D / 2 + 3)   # 복도 안, 상자방 입구에서 한 칸 뒤
+		G.player.global_position = D.center(stand) + Vector3(0, 0.05, 0)
+		G.player.velocity = Vector3.ZERO
+		G.player.invuln = 0.0
+		bot = false
+		G.cam_yaw = atan2(-float(dd.x), -float(dd.y))
+		G.cam_pitch = -0.35
+		G.cam_smooth = false
+		G.cam_rig.position = G.player.global_position + Vector3(0, 1.1, 0)
+		await wait(0.6)
+		G.cam_smooth = true
+		await shot("41_chest_room_view")
+		print("CHEST_VIEW host=%d dir=%s stand=%s corridor_cell=%s chest_yaw=%.2f" % [D.reward_room, str(dd), str(stand), str(D.is_corridor(stand)), G.chest.rotation.y if is_instance_valid(G.chest) else -9.0])
 
 
 ## 단검비 한 번(5세트 또는 정해 둔 세트)을 끝까지 지켜보며 결과를 모음.
@@ -2283,7 +2322,7 @@ func _test_rain_only() -> void:
 	no_map = true
 	G.start_run()
 	await wait(0.5)
-	G.debug_goto_floor(10)
+	G.debug_goto_floor(6)
 	await wait(0.6)
 	var b := G.boss
 	await until(func(): return b.state == "chase", 10.0)
@@ -2403,3 +2442,122 @@ func _trail_watch(tr: HpTrail, cur: Callable, shot_name: String, max_ms: int) ->
 			gone = ms
 		await get_tree().process_frame
 	return "gone_ms=%d samples(ms:value)=%s" % [gone, " ".join(samples)]
+
+
+## 상자 카드가 열려 있으면 봇이 잠깐 뒤 첫 장을 고름(처음 한 번은 사진)
+func _bot_pick() -> void:
+	var pk = G.hud.picker
+	if not auto_pick or not is_instance_valid(pk):
+		_pick_seen = -1
+		return
+	if _pick_seen < 0:
+		_pick_seen = Time.get_ticks_msec()
+	if pk.picked >= 0 or Time.get_ticks_msec() - _pick_seen < 700:
+		return
+	if not _flags.has("06b_relic_cards"):
+		_once("06b_relic_cards")
+		_pick_seen = Time.get_ticks_msec() - 400
+		return
+	var names := []
+	for c in pk.cards:
+		names.append(c["id"] if c["kind"] == "relic" else "heal+%d" % c["amount"])
+	pk.pick(0)
+	print("RELIC_PICK floor=%s cards=%s picked=%s" % [GameMain.floor_name(G.floor_n), str(names), names[0]])
+
+
+## 유물 카드: 3장(겹치지 않고 이미 가진 유물은 안 나옴), 모자라면 회복 카드로 채움, 고르면 적용되고 게임이 다시 흐름
+func _test_relic_pick() -> void:
+	await _clear_and_center()
+	bot = false
+	auto_pick = false
+	var p := G.player
+	var out_s := []
+	var cases := [[], ["bell", "crystal", "crit_shield"], ["bell", "pocket_watch", "crit_shield", "black_heart", "crystal"]]
+	for ci in cases.size():
+		var have: Array = cases[ci]
+		G.owned.assign(have)
+		G.equipped = ["", "", "", ""]
+		G.slots_open = 2
+		G._relics_changed()
+		p.hp = 2
+		var cards := G.deal_cards()
+		var names := []
+		var bad := 0
+		for c in cards:
+			if c["kind"] == "relic":
+				names.append(c["id"])
+				if have.has(c["id"]):
+					bad += 1
+			else:
+				names.append("heal+%d" % c["amount"])
+		var uniq := {}
+		for nm in names:
+			if not str(nm).begins_with("heal"):
+				uniq[nm] = true
+		G.hud.open_pick(cards, G.take_card)
+		await wait(0.6)
+		var paused := get_tree().paused
+		await shot("30_relic_cards_owned%d" % have.size())
+		# 0: 클릭(첫 장), 1: 숫자 키 2, 2: 회복 카드
+		var want := 0
+		if ci == 1:
+			want = 1
+			var ev := InputEventKey.new()
+			ev.keycode = KEY_2
+			ev.pressed = true
+			Input.parse_input_event(ev)
+		else:
+			G.hud.picker.pick(0)
+		await wait(0.6)
+		out_s.append("owned%d cards=%s dup_or_owned=%d relics_unique=%s paused_while_open=%s picked=%s closed=%s resumed=%s hp=%d owned_after=%s equipped=%s" % [
+			have.size(), str(names), bad, str(uniq.size() == names.filter(func(x): return not str(x).begins_with("heal")).size()), str(paused), str(names[want]),
+			str(G.hud.picker == null), str(not get_tree().paused), p.hp, str(G.owned), str(G.equipped)])
+	for line in out_s:
+		print("RELIC_PICK_TEST ", line)
+	# 상자가 나오는 층: 스테이지의 1·3·5층만 유물 카드
+	var fl := []
+	for f in range(1, 13):
+		G.floor_n = f
+		fl.append("%s:%s" % [GameMain.floor_name(f), "card" if G.chest_has_relic() else "potion"])
+	G.floor_n = 1
+	print("RELIC_PICK_FLOORS ", " ".join(fl), " slots@1-1..2-1=", [Hud.slots_for(1), Hud.slots_for(2), Hud.slots_for(3), Hud.slots_for(4), Hud.slots_for(5), Hud.slots_for(6), Hud.slots_for(7)])
+	_equip_test([])
+	p.hp = Player.MAX_HP
+	auto_pick = true
+
+
+## 상자방 확인: 있음, 방 목록 밖(적 배치 대상 아님), 바닥 칸이 상자방 둘레로 새지 않음, 들어가는 길은 복도 하나(그 복도는 상자방과 방 하나에만 닿음), 복도 길이
+func _chest_room_check(D: Dungeon) -> String:
+	if not D.chest_rect.has_area():
+		return "none"
+	var r := D.chest_rect
+	for c in D.floor_cells():
+		if D.is_chest_cell(c) and D.room_at(c) >= 0:
+			return "bad:in_room_list"
+	# 상자방 둘레에서 바닥으로 이어지는 칸 = 복도 끝 칸들뿐이어야 함
+	var corr := {}
+	for c in D.chest_corr:
+		corr[c] = true
+	var openings := 0
+	for y in range(r.position.y - 1, r.end.y + 1):
+		for x in range(r.position.x - 1, r.end.x + 1):
+			var c := Vector2i(x, y)
+			if r.has_point(c) or not D.is_floor_cell(x, y):
+				continue
+			if not corr.has(c):
+				return "bad:leak@%s" % str(c)
+			openings += 1
+	# 복도: 상자방·자기 복도·붙은 방 하나에만 닿음
+	var touch_rooms := {}
+	for c in D.chest_corr:
+		for dd in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + dd
+			if not D.is_floor_cell(n.x, n.y) or corr.has(n) or D.is_chest_cell(n):
+				continue
+			var ra := D.room_at(n)
+			if ra < 0:
+				return "bad:corr_touches_other_path@%s" % str(n)
+			touch_rooms[ra] = true
+	if touch_rooms.size() != 1:
+		return "bad:corr_rooms=%d" % touch_rooms.size()
+	return "ok corridor=%dm x %dm room=%dx%dm openings=%d host=%d" % [Dungeon.CHEST_CORR * 2, Dungeon.CORR_W * 2, r.size.x * 2, r.size.y * 2, openings, touch_rooms.keys()[0]]

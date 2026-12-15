@@ -7,7 +7,8 @@ extends RefCounted
 ##   2) 조각마다 방 하나(조각보다 사방 1칸 작게 → 방과 방 사이 벽은 2칸 = 4m)
 ##   3) 같은 부모에서 갈라진 두 쪽을 짧은 복도(폭 2칸 = 4m)로 잇고, 지름길(고리)을 1~2개 더 뚫음
 ##   방 모양은 예전 방 모양들(큰 홀·팔각·십자·ㄱ자·T자·회랑)을 방 틀로 씀.
-##   시작 방 = 가장 남쪽 방(아래에 준비방), 출구 = 시작에서 걸어서 가장 먼 방, 보상 상자 = 막다른 방.
+##   시작 방 = 가장 남쪽 방(아래에 준비방), 출구 = 시작에서 걸어서 가장 먼 방.
+##   상자방 = 적이 생기지 않는 작은 방(방 목록 밖). 방 하나의 벽에서 다른 복도보다 긴 복도 하나로만 이어짐.
 ## 보스 층: 둥근 "보스 투기장"(arena) 하나(장애물 없음).
 ## 몬스터는 벽에 막히면 지도를 따라 돌아서 옵니다(바닥 칸 거리 지도 = 흐름장).
 
@@ -43,6 +44,13 @@ var prep_rect := Rect2i()
 var door_cell := Vector2i(-1, -1)
 var start_cell := Vector2i.ZERO   # 플레이어 시작 칸(준비방 가운데)
 var door_closed := false
+## 상자방: 방 목록에 넣지 않아 적이 생기지 않는 작은 방(10 x 10m). 방(reward_room) 하나에 복도 하나로만 이어짐.
+const CHEST_W := 5       # 상자방 폭(칸)
+const CHEST_D := 5       # 상자방 깊이(칸)
+const CHEST_CORR := 4    # 상자방 복도 길이(칸) = 8m (보통 복도는 방 사이 벽 두께인 2칸 = 4m)
+var chest_rect := Rect2i()
+var chest_corr: Array[Vector2i] = []
+var chest_dir := Vector2i.ZERO   # 방에서 상자방 쪽으로 가는 방향
 var _fields := {}
 
 
@@ -74,9 +82,13 @@ func room_at_pos(p: Vector3) -> int:
 	return room_at(cell_of(p))
 
 
-## 복도 칸(바닥인데 방도 준비방도 아님)
+## 복도 칸(바닥인데 방도 준비방도 상자방도 아님)
 func is_corridor(c: Vector2i) -> bool:
-	return is_floor_cell(c.x, c.y) and room_at(c) < 0 and not is_prep_cell(c)
+	return is_floor_cell(c.x, c.y) and room_at(c) < 0 and not is_prep_cell(c) and not is_chest_cell(c)
+
+
+func is_chest_cell(c: Vector2i) -> bool:
+	return chest_rect.has_point(c)
 
 
 ## 방의 바닥 칸(준비방·준비방 문은 빼고). include_prep이면 모두.
@@ -194,6 +206,9 @@ func generate(rng: RandomNumberGenerator, force_shape: String = "", n_rooms: int
 	rooms.clear()
 	links.clear()
 	reward_room = -1
+	chest_rect = Rect2i()
+	chest_corr.clear()
+	chest_dir = Vector2i.ZERO
 	if force_shape == "arena":
 		_gen_arena()
 	else:
@@ -201,6 +216,8 @@ func generate(rng: RandomNumberGenerator, force_shape: String = "", n_rooms: int
 		for attempt in 30:
 			rooms.clear()
 			links.clear()
+			chest_rect = Rect2i()
+			chest_corr.clear()
 			if _gen_bsp(rng, n_rooms):
 				ok = true
 				break
@@ -349,13 +366,8 @@ func _gen_bsp(rng: RandomNumberGenerator, n_rooms: int) -> bool:
 		_carve_link(best)
 		links.append([best["ra"], best["rb"], false])
 	# 4) 지름길: 아직 안 이어진 이웃 방 중, 지금 돌아가야 하는 거리가 먼(3번 이상 건너야 하는) 쌍을 짧은 복도로(1~2개).
-	#    단 막다른 방(보상 방 자리)은 하나는 남김.
 	var n_loops := 1 if rooms.size() <= 5 else 2
 	for k in n_loops:
-		var dead: Array[int] = []
-		for r in rooms.size():
-			if neighbors(r).size() == 1 and r != _lowest_room():
-				dead.append(r)
 		var cands: Array = []
 		for a in rooms.size():
 			for b in range(a + 1, rooms.size()):
@@ -364,9 +376,6 @@ func _gen_bsp(rng: RandomNumberGenerator, n_rooms: int) -> bool:
 				if _hops(a, b) < 3:
 					continue
 				var hops := _hops(a, b)
-				var kills := int(dead.has(a)) + int(dead.has(b))
-				if kills > 0 and dead.size() - kills < 1:
-					continue   # 보상 방 몫으로 막다른 방 하나는 남김(시작 방 빼고)
 				var lk := _best_link([a], [b], 4)
 				if lk.is_empty():
 					continue
@@ -380,12 +389,17 @@ func _gen_bsp(rng: RandomNumberGenerator, n_rooms: int) -> bool:
 	if not _connected():
 		if OS.get_cmdline_user_args().has("--maps"): print("BSPFAIL connect")
 		return false
-	# 5) 시작 방(가장 남쪽) + 준비방 자리, 출구 방(걸어서 가장 먼 방), 보상 방(막다른 방)
+	# 5) 시작 방(가장 남쪽) + 준비방 자리, 출구 방(걸어서 가장 먼 방), 상자방(긴 복도 하나로 이어진 작은 방)
 	if not _pick_start():
 		if OS.get_cmdline_user_args().has("--maps"): print("BSPFAIL start")
 		return false
 	_pick_exit_and_reward()
-	return gate_cell != Vector2i.ZERO
+	if gate_cell == Vector2i.ZERO:
+		return false
+	if not _add_chest_room(rng):
+		if OS.get_cmdline_user_args().has("--maps"): print("BSPFAIL chest")
+		return false
+	return true
 
 
 ## 방 틀대로 바닥을 팜. 방이 작아 그 모양이 안 나오면 다른 모양으로. 실제로 쓴 모양을 돌려줌.
@@ -670,6 +684,202 @@ func _pick_exit_and_reward() -> void:
 			reward_room = r
 	if reward_room < 0:
 		reward_room = exit_room
+
+
+# ───────────────────────── 상자방
+
+## 상자방을 붙일 방: 시작·출구 방이 아닌 방 중 준비방 문에서 걸어서 먼 방부터(없으면 출구 방 → 시작 방).
+## 방향: 옆(서·동, 무작위 순서) → 북 → 남. 붙일 수 있는 곳을 찾으면 파고 true.
+func _add_chest_room(rng: RandomNumberGenerator) -> bool:
+	var f := _bfs(spawn_cell)
+	var dist := {}
+	for r in rooms.size():
+		var best := 1 << 20
+		for c in room_cells(r):
+			var v := f[c.y * gw + c.x]
+			if v >= 0:
+				best = mini(best, v)
+		dist[r] = best
+	var order: Array[int] = []
+	for r in rooms.size():
+		if r != start_room and r != exit_room:
+			order.append(r)
+	order.sort_custom(func(a, b): return dist[a] > dist[b])
+	if not order.has(exit_room):
+		order.append(exit_room)
+	if not order.has(start_room):
+		order.append(start_room)
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0)]
+	if rng.randf() < 0.5:
+		dirs.reverse()
+	dirs.append(Vector2i(0, -1))
+	dirs.append(Vector2i(0, 1))
+	for r in order:
+		for d in dirs:
+			var plan := _chest_plan(r, d)
+			if not plan.is_empty():
+				_carve_chest(plan)
+				reward_room = r
+				return true
+	return false
+
+
+## 방 r의 d쪽 벽이 CORR_W줄 동안 곧게 이어진 곳에서 d쪽으로 복도(CHEST_CORR칸) + 상자방(CHEST_W x CHEST_D칸)을 낼 수 있으면 그 계획.
+## 새 칸과 그 둘레 1칸은 다른 바닥(방 r 제외)·준비방 자리·출구 앞과 겹치면 안 됨. 격자 밖은 나중에 늘림.
+func _chest_plan(r: int, d: Vector2i) -> Dictionary:
+	var rc: Rect2i = rooms[r]["rect"]
+	var across := Vector2i(absi(d.y), absi(d.x))   # 복도 폭 방향
+	var horiz := d.x != 0
+	var t0 := rc.position.y if horiz else rc.position.x
+	var t1 := rc.end.y if horiz else rc.end.x
+	var edge := {}
+	for t in range(t0, t1):
+		# 이 줄에서 방 r의 d쪽 끝 칸
+		var depth_lo := rc.position.x if horiz else rc.position.y
+		var depth_hi := rc.end.x if horiz else rc.end.y
+		var rng_d := range(depth_lo, depth_hi) if (d.x < 0 or d.y < 0) else range(depth_hi - 1, depth_lo - 1, -1)
+		for k in rng_d:
+			var c := Vector2i(k, t) if horiz else Vector2i(t, k)
+			if room_at(c) == r and is_floor_cell(c.x, c.y):
+				edge[t] = c
+				break
+	var mid := (t0 + t1) / 2
+	var cands: Array[int] = []
+	for t in range(t0, t1 - CORR_W + 1):
+		var ok := true
+		for k in CORR_W:
+			if not edge.has(t + k):
+				ok = false
+				break
+			var e: Vector2i = edge[t + k]
+			var e0: Vector2i = edge[t] if edge.has(t) else e
+			if (horiz and e.x != e0.x) or (not horiz and e.y != e0.y):
+				ok = false
+				break
+		if ok:
+			cands.append(t)
+	cands.sort_custom(func(a, b): return absi(a + CORR_W / 2 - mid) < absi(b + CORR_W / 2 - mid))
+	var forbid := _chest_forbidden()
+	for t in cands:
+		var corr: Array[Vector2i] = []
+		for k in CORR_W:
+			var e: Vector2i = edge[t + k]
+			for s in range(1, CHEST_CORR + 1):
+				corr.append(e + d * s)
+		var cline: Vector2i = edge[t + CORR_W / 2]
+		var room: Array[Vector2i] = []
+		for s in range(CHEST_CORR + 1, CHEST_CORR + CHEST_D + 1):
+			for j in range(-(CHEST_W / 2), CHEST_W / 2 + 1):
+				room.append(cline + d * s + across * j)
+		var mine := {}
+		for c in corr + room:
+			mine[c] = true
+		var ok2 := true
+		for c in corr + room:
+			if is_floor_cell(c.x, c.y) or forbid.has(c):
+				ok2 = false
+				break
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					var n := c + Vector2i(dx, dy)
+					if mine.has(n) or forbid.has(n):
+						if forbid.has(n):
+							ok2 = false
+						continue
+					if is_floor_cell(n.x, n.y) and room_at(n) != r:
+						ok2 = false
+					# 복도 입구 줄(s=1)이 아닌 곳은 방 r 바닥과도 붙으면 안 됨(옆구리로 새는 길이 생기지 않게)
+					elif is_floor_cell(n.x, n.y) and room_at(n) == r and not _chest_mouth(c, d, edge, t):
+						ok2 = false
+			if not ok2:
+				break
+		if ok2:
+			return {"corr": corr, "room": room, "dir": d}
+	return {}
+
+
+## c가 복도 입구 줄(방 바로 앞, s=1)인지
+func _chest_mouth(c: Vector2i, d: Vector2i, edge: Dictionary, t: int) -> bool:
+	for k in CORR_W:
+		if c == (edge[t + k] as Vector2i) + d:
+			return true
+	return false
+
+
+## 상자방이 들어가면 안 되는 칸: 앞으로 붙일 준비방(+문) 자리와 그 둘레, 출구(철창문) 위쪽
+func _chest_forbidden() -> Dictionary:
+	var out := {}
+	for y in range(spawn_cell.y + 1, spawn_cell.y + 3 + PREP_H + 1):
+		for x in range(spawn_cell.x - PREP_W / 2 - 2, spawn_cell.x + PREP_W / 2 + 3):
+			out[Vector2i(x, y)] = true
+	if gate_cell != Vector2i.ZERO:
+		for y in range(gate_cell.y - 3, gate_cell.y):
+			for x in range(gate_cell.x - 3, gate_cell.x + 4):
+				out[Vector2i(x, y)] = true
+	return out
+
+
+func _carve_chest(plan: Dictionary) -> void:
+	var all: Array[Vector2i] = []
+	all.append_array(plan["corr"])
+	all.append_array(plan["room"])
+	var mn := Vector2i(1 << 20, 1 << 20)
+	var mx := Vector2i(-(1 << 20), -(1 << 20))
+	for c in all:
+		mn = Vector2i(mini(mn.x, c.x), mini(mn.y, c.y))
+		mx = Vector2i(maxi(mx.x, c.x), maxi(mx.y, c.y))
+	# 바깥 테두리 1칸은 늘 벽으로 남김
+	var gl := maxi(0, 1 - mn.x)
+	var gt := maxi(0, 1 - mn.y)
+	var gr := maxi(0, mx.x - (gw - 2))
+	var gb := maxi(0, mx.y - (gh - 2))
+	_grow(gl, gt, gr, gb)
+	var off := Vector2i(gl, gt)
+	chest_corr.clear()
+	for c in plan["corr"]:
+		var q: Vector2i = c + off
+		cells[q.y * gw + q.x] = 1
+		chest_corr.append(q)
+	var rmn := Vector2i(1 << 20, 1 << 20)
+	var rmx := Vector2i(-(1 << 20), -(1 << 20))
+	for c in plan["room"]:
+		var q: Vector2i = c + off
+		cells[q.y * gw + q.x] = 1
+		rmn = Vector2i(mini(rmn.x, q.x), mini(rmn.y, q.y))
+		rmx = Vector2i(maxi(rmx.x, q.x), maxi(rmx.y, q.y))
+	chest_rect = Rect2i(rmn, rmx - rmn + Vector2i.ONE)
+	chest_dir = plan["dir"]
+	_fields.clear()
+
+
+## 격자를 왼쪽·위·오른쪽·아래로 늘림(칸 번호가 모두 밀림)
+func _grow(l: int, t: int, r: int, b: int) -> void:
+	if l + t + r + b == 0:
+		return
+	var nw := gw + l + r
+	var nh := gh + t + b
+	var nc := PackedByteArray()
+	nc.resize(nw * nh)
+	nc.fill(0)
+	var nr := PackedInt32Array()
+	nr.resize(nw * nh)
+	nr.fill(-1)
+	for y in gh:
+		for x in gw:
+			nc[(y + t) * nw + x + l] = cells[y * gw + x]
+			nr[(y + t) * nw + x + l] = room_of[y * gw + x]
+	cells = nc
+	room_of = nr
+	gw = nw
+	gh = nh
+	var off := Vector2i(l, t)
+	for rm in rooms:
+		var rr: Rect2i = rm["rect"]
+		rm["rect"] = Rect2i(rr.position + off, rr.size)
+	spawn_cell += off
+	gate_cell += off
+	origin = Vector2(-gw * C * 0.5, -gh * C * 0.5)
+	_fields.clear()
 
 
 ## 방 r의 북쪽 벽(위가 벽인 바닥 칸이 3개 이상 이어진 곳) 가운데. 복도 입구는 피함.

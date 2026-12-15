@@ -111,7 +111,7 @@ func _ready() -> void:
 		b.mouse_entered.connect(_hover_cell.bind(i))
 		grid.add_child(b)
 		cell_btns.append(b)
-	var info := Hud.lbl("칸은 1·5·9·15층에서 열려요  ·  발동 2개 · 지속 2개까지", Hud.F_BOLD, 15, Color("9a90ad"))
+	var info := Hud.lbl("칸은 %s에서 열려요  ·  발동 2개 · 지속 2개까지" % GameMain.slot_floor_names(), Hud.F_BOLD, 15, Color("9a90ad"))
 	right.add_child(info)
 	# 공격 대미지(지금 장착한 유물 반영)
 	var dpan := PanelContainer.new()
@@ -177,7 +177,7 @@ func refresh() -> void:
 		if i >= G.slots_open:
 			_style(b, Color("1f1a29"), Color("4a4060"), 4, 48)
 			_icon_in(b, Hud.LOCK, 44, 0.8)
-			var l := Hud.lbl("%d층" % GameMain.SLOT_FLOORS[i], Hud.F_BOLD, 15, Color("9a90ad"))
+			var l := Hud.lbl(GameMain.floor_name(GameMain.SLOT_FLOORS[i]), Hud.F_BOLD, 15, Color("9a90ad"))
 			l.position = Vector2(30, 70)
 			b.add_child(l)
 		elif id != "":
@@ -272,7 +272,7 @@ func _on_cell(i: int) -> void:
 func _on_slot(i: int) -> void:
 	if i >= G.slots_open:
 		Sfx.play("nope")
-		_say("지하 %d층에 도달하면 열리는 칸이에요" % GameMain.SLOT_FLOORS[i])
+		_say("%s에 도달하면 열리는 칸이에요" % GameMain.floor_name(GameMain.SLOT_FLOORS[i]))
 		return
 	if selected != "":
 		if not G.can_equip(selected, i):

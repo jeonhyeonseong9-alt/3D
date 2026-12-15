@@ -101,10 +101,12 @@ func _ready() -> void:
 
 
 func setup_floor(floor_n: int) -> void:
-	max_hp = 35 + floor_n * 4   # 평타(10) 4~5대부터, 층마다 +4
+	# 보스 전 싸우는 층이 5개(예전 9개)라 층마다 늘어나는 양은 예전의 두 배: 1-1 39 → 1-2 47 → 1-3 55 → 1-4 63 → 1-5 71 → 2-1 87
+	var d := GameMain.depth_of(floor_n)
+	max_hp = 35 + d * 4   # 평타(10) 4~5대부터, 층마다 +8
 	hp = max_hp
 	yellow_chance = HEAVY_CHANCE   # 강공격 확률은 층과 상관없이 고정
-	speed = minf(2.8 + floor_n * 0.12, 4.0)
+	speed = minf(2.8 + d * 0.12, 4.0)
 
 
 func interrupt(t_: float) -> void:
