@@ -332,6 +332,7 @@ func set_muted(m: bool) -> void:
 
 func save() -> void:
 	var cf := ConfigFile.new()
+	cf.load(SETTINGS_PATH)   # 다른 칸(game: 마우스 감도 · 화면 흔들림)은 그대로 둠
 	for b in vol.keys():
 		cf.set_value("audio", b, vol[b])
 	cf.set_value("audio", "muted", muted)

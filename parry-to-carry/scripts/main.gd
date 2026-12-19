@@ -216,14 +216,15 @@ func _setup_camera() -> void:
 
 
 func add_shake(v: float) -> void:
-	shake = minf(shake + v, 1.0)
+	shake = minf(shake + v * SettingsPanel.shake_k, 1.0)   # 설정의 '화면 흔들림' 세기
 
 
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		var mm := e as InputEventMouseMotion
-		cam_yaw -= mm.relative.x * 0.0035
-		cam_pitch = clampf(cam_pitch - mm.relative.y * 0.003, -1.25, -0.15)
+		var ms := SettingsPanel.mouse_sens
+		cam_yaw -= mm.relative.x * 0.0035 * ms
+		cam_pitch = clampf(cam_pitch - mm.relative.y * 0.003 * ms, -1.25, -0.15)
 	elif e is InputEventMouseButton and e.pressed and (state == "play" or state == "cleared") and not test_mode:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -235,8 +236,8 @@ func _input(e: InputEvent) -> void:
 		hud.toggle_help()
 	elif e.is_action_pressed("start"):
 		if state == "title":
-			start_run()
-		elif state == "dead" and hud.over_layer:
+			hud.title_confirm()   # 첫 화면 → 출발 준비 → 출발
+		elif state == "dead" and hud.over_layer and not hud.settings:
 			start_run()
 
 
@@ -332,9 +333,13 @@ func _physics_process(delta: float) -> void:
 
 ## 토큰이 남아 있으면, 공격하고 싶은 적 중 화면 앞쪽에 보이는 적에게 먼저 줍니다.
 func _update_tokens(delta: float) -> void:
-	for e in token_holders.duplicate():
-		if not is_instance_valid(e) or e.dead:
-			token_holders.erase(e)
+	# 사라진(방을 새로 만들며 지워진) 적은 erase로 빼면 엔진 오류가 나서, 살아 있는 적만 새로 모음
+	var keep: Array[Enemy] = []
+	for i in token_holders.size():
+		var e = token_holders[i]   # 타입 없는 변수로 받아야 지워진 적도 오류 없이 걸러짐
+		if is_instance_valid(e) and not e.dead:
+			keep.append(e)
+	token_holders = keep
 	_token_gap -= delta
 	_melee_gap -= delta
 	if token_holders.size() >= ATTACK_TOKENS or _token_gap > 0.0:
@@ -722,9 +727,45 @@ func start_run() -> void:
 		owned.append(hud.title_relics[i])
 		equipped[i] = hud.title_relics[i]
 	watch_count = 0
-	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
+	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0, "best_chain": 0}
+	hud.combo_break(false)
 	player.reset_state(true)
 	_enter_floor()
+
+
+## 진행 중인 도전을 멈춤(일시정지 메뉴의 다시 시작 · 처음 화면): 시간·연출·보스 분위기를 되돌림
+func _abort_run() -> void:
+	hud.close_pause(false)
+	_reset_time()
+	finisher_on = false
+	hud.show_finisher(false)
+	set_boss_mood(false, true)
+	player.input_enabled = false
+
+
+## 일시정지 메뉴 → 다시 시작: 같은 출발 준비(층 · 계열 · 연습 유물)로 처음부터
+func restart_run() -> void:
+	if state != "play" and state != "cleared":
+		return
+	_abort_run()
+	state = "title"   # start_run이 받아 주는 상태로
+	await hud.fade(true)
+	start_run()
+	await hud.fade(false)
+
+
+## 일시정지 메뉴 → 처음 화면으로: 조용한 방(적 없음)으로 바꾸고 시작 화면을 띄움
+func quit_to_title() -> void:
+	if state != "play" and state != "cleared":
+		return
+	_abort_run()
+	state = "title"
+	await hud.fade(true)
+	hud.hide_over()
+	build_room()
+	player.reset_state(true)
+	show_title()
+	await hud.fade(false)
 
 
 func _enter_floor() -> void:
@@ -774,7 +815,7 @@ func room_cleared() -> void:
 	if player.hp < Player.MAX_HP:
 		player.hp += 1
 		Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "+1", Color("ff7a9a"), 0.8)
-	hud.banner("방 정리!", "", Color("ffd84a"), 1.0)
+	hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1, true)
 
 
 func next_floor() -> void:
@@ -822,9 +863,9 @@ func on_parry(pos: Vector3, charged: bool = false, heavy: bool = false) -> void:
 		Sfx.play("bell", 1.6, -6.0)
 		Fx3D.ring(pos, Player.SPIN_COL, 4.2)
 		Fx3D.burst(pos, Player.SPIN_COL, 50, 10.0, 0.07, 0.6)
-		Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "강공격 패링!" if heavy else "차징 패링!", Player.SPIN_COL, 1.5)
-	else:
-		Fx3D.pop_text(pos + Vector3(0, 0.6, 0), "패링!", Color("ffcf4a"), 1.4)
+	# 만화풍 '패링!' 스티커 + 연속 패링 카운터(화면 UI)
+	hud.parry_pop(pos + Vector3(0, 0.6, 0), ("heavy" if heavy else "charged") if charged else "parry")
+	hud.combo_add()
 	# 연속 패링이면 멈칫·슬로우를 약하게. 보스 난타 중에는 슬로우 없이 짧은 멈칫만(박자가 무너지지 않게).
 	var now := Time.get_ticks_usec()
 	_parry_chain = _parry_chain + 1 if now - _last_parry_us < CHAIN_WINDOW_US else 0
@@ -895,7 +936,8 @@ func on_finale_parry(pos: Vector3) -> void:
 	Fx3D.burst(pos, Color("ffe9a0"), 160, 16.0, 0.08, 1.0)
 	Fx3D.burst(pos, Player.SPIN_COL, 110, 12.0, 0.07, 0.9)
 	Fx3D.burst(pos, Color.WHITE, 60, 20.0, 0.05, 0.6, 0.0)
-	Fx3D.pop_text(pos + Vector3(0, 2.3, 0), "피날레 패링!!", Color("ffd84a"), 2.2)
+	hud.parry_pop(pos + Vector3(0, 2.3, 0), "finale")
+	hud.combo_add()
 	hud.flash_parry(0.9)
 	add_shake(0.9)
 	fov_kick(1.2)
@@ -957,6 +999,7 @@ func on_player_hurt(dmg: int) -> void:
 	add_shake(0.55)
 	fov_kick(0.5)
 	hud.flash_hurt()
+	hud.combo_break()   # 맞으면 연속 패링이 끊김
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "-%d" % dmg, Color("ff6b6b"), 0.9)
 	if player.hp <= 0:
 		player_died()
@@ -1315,7 +1358,7 @@ func _heal_potion(top: Vector3) -> void:
 	Sfx.play("heal")
 	Fx3D.burst(top, Color("ff7a9a"), 24, 4.0, 0.08)
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.2, 0), "+2", Color("ff7a9a"), 1.0)
-	hud.banner("회복 물약", "", Color("ff7a9a"), 0.9)
+	hud.banner("회복 물약!", "하트 +2", Color("ff7a9a"), 0.9)
 
 
 ## 고른 카드 적용: 유물이면 보석이 날아와 빈 칸에 끼워지고(없으면 보관함), 회복이면 하트를 채움
@@ -1354,7 +1397,7 @@ func take_card(c: Dictionary) -> void:
 	else:
 		_relics_changed()
 		sub = "보관함에 넣었어요  (I 인벤토리)"
-	hud.banner("%s 유물 · %s" % [Relics.TYPE_NAME[Relics.type_of(id)], Relics.name_of(id)], sub, col, 2.2)
+	hud.banner("%s 유물 · %s" % [Relics.TYPE_NAME[Relics.type_of(id)], Relics.name_of(id)], sub, col, 2.2, true)
 
 
 # ───────────────────────── 방 만들기
@@ -1426,6 +1469,7 @@ func build_room() -> void:
 	for c in fx_root.get_children():
 		c.queue_free()
 	enemies.clear()
+	token_holders.clear()   # 방을 새로 만들면 공격 토큰도 비움(처음 화면으로 · 테스트가 방을 바꿀 때)
 	torches.clear()
 	pillars.clear()
 	chest = null
@@ -2074,7 +2118,7 @@ func finisher_start() -> void:
 	player.finisher = true
 	player.parry_only = false
 	hud.show_finisher(true)
-	hud.banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2)
+	hud.banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2, true)
 
 
 func finisher_click() -> void:

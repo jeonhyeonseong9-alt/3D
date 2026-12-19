@@ -992,6 +992,7 @@ func _bot_rain(p: Player, b: Boss, lead: float) -> void:
 
 
 func _quick_suite() -> void:
+	await _test_ui()
 	await _test_twin()
 	await _test_twin_armor()
 	await _test_twin_wave()
@@ -1161,6 +1162,8 @@ func _test_start_setup() -> void:
 	bot = false
 	G.show_title()
 	await wait(0.3)
+	G.hud.title_layer.show_page("prep", false)
+	G.hud.title_layer.open_practice(true)
 	G.hud._title_set_floor(6)
 	# 발동 유물 3개를 차례로 → 2개 제한이라 먼저 고른 고대의 종이 빠짐. 그다음 지속 유물 하나(1-6 보스 = 3칸)
 	for id in ["bell", "pocket_watch", "crit_shield", "black_heart"]:
@@ -2561,3 +2564,61 @@ func _chest_room_check(D: Dungeon) -> String:
 	if touch_rooms.size() != 1:
 		return "bad:corr_rooms=%d" % touch_rooms.size()
 	return "ok corridor=%dm x %dm room=%dx%dm openings=%d host=%d" % [Dungeon.CHEST_CORR * 2, Dungeon.CORR_W * 2, r.size.x * 2, r.size.y * 2, openings, touch_rooms.keys()[0]]
+
+
+## UI: 패링 스티커 · 연속 패링 카운터 · 도장 안내 문구, 일시정지 메뉴(요약 · 설정 · 조작법 · 다시 묻기),
+## 다시 시작 · 처음 화면으로, 시작 화면 두 쪽(첫 화면 · 출발 준비)과 연습 설정, 준비 중 계열은 못 고름.
+func _test_ui() -> void:
+	bot = false
+	var p := G.player
+	p.invuln = 99.0
+	p.bot_move = Vector2.ZERO
+	var kinds := ["parry", "charged", "parry", "heavy"]
+	for i in kinds.size():
+		G.hud.parry_pop(p.global_position + Vector3(0.8, 1.4, 0), kinds[i])
+		G.hud.combo_add()
+		await wait(0.12)
+	G.hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1, true)
+	await wait(0.2)
+	await shot("50_ui_parry_combo")
+	print("UI_COMBO combo=", G.hud.combo, " best=", G.stats.get("best_chain"))
+	G.hud.combo_break()
+	print("UI_COMBO_BREAK combo=", G.hud.combo)
+	await wait(0.5)
+	G.hud.open_pause()
+	await wait(0.35)
+	await shot("51_pause_summary")
+	G.hud.pause.show_tab("settings")
+	await wait(0.25)
+	await shot("52_pause_settings")
+	var ps := G.hud.pause.settings
+	print("UI_PAUSE paused=", get_tree().paused, " settings_embedded=", ps != null and ps.embedded, " sliders=", ps.sliders.keys() if ps else [])
+	G.hud.pause.show_tab("controls")
+	await wait(0.25)
+	await shot("53_pause_controls")
+	G.hud.pause._ask("처음부터 다시 시작할까요?", "지금 도전은 사라지고 같은 출발 준비로 다시 시작해요.", "다시 시작", func(): pass)
+	await wait(0.3)
+	await shot("54_pause_confirm")
+	print("UI_CONFIRM esc_closes_dialog_first=", G.hud.pause.back(), " pause_still_open=", G.hud.pause != null)
+	G.hud.close_pause()
+	print("UI_PAUSE_CLOSED paused=", get_tree().paused, " state=", G.state)
+	G.restart_run()
+	await wait(1.3)
+	print("UI_RESTART state=", G.state, " floor=", G.floor_n, " title_floor=", G.hud.title_floor, " hp=", G.player.hp, " pause_open=", G.hud.pause != null, " paused=", get_tree().paused)
+	G.quit_to_title()
+	await wait(1.1)
+	print("UI_TITLE state=", G.state, " title_shown=", G.hud.title_layer != null, " enemies=", G.enemies.size(), " hud_visible=", G.hud.hud_root.visible)
+	await shot("55_title_main")
+	G.hud.title_confirm()
+	await wait(0.4)
+	await shot("56_title_prep")
+	G.hud.title_layer._pick_style("echo")
+	print("UI_STYLE after_locked_pick=", G.hud.title_style, " page=", G.hud.title_layer.page)
+	G.hud.title_layer.open_practice(true)
+	await wait(0.3)
+	await shot("57_title_practice")
+	print("UI_BACK esc_closes_practice=", G.hud.title_layer.back(), " practice_open=", G.hud.title_layer._practice.visible)
+	G.hud.title_confirm()   # 출발
+	await wait(1.3)
+	print("UI_START state=", G.state, " floor=", G.floor_n, " title_gone=", G.hud.title_layer == null)
+	p.invuln = 0.0
