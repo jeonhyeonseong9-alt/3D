@@ -1,0 +1,351 @@
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace Ptc
+{
+    /// 화면 표시(uGUI, 코드로 만듦). 차분한 표시만: 하트·스태미나·패링 준비, 적 체력 막대, 대미지 숫자, 짧은 안내.
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public partial class Hud : MonoBehaviour
+    {
+        public static Font F_BODY, F_BOLD, F_DISP;
+        static readonly Color INK = G.C("16111f");
+        GameMain m;
+        RectTransform root, worldLayer;
+        readonly List<Image> hearts = new List<Image>();
+        readonly List<Image> stam = new List<Image>();
+        Image parryFill, flash, slowVeil;
+        Text stat, hint, clickHint, bannerMain, bannerSub;
+        CanvasGroup bannerGroup, deadGroup;
+        Text deadStats;
+        float flashA, flashDecay = 4f, bannerT = -1f, bannerHold;
+        Color flashCol = Color.white;
+        Sprite heartSprite;
+        int shownHp = -1;
+        float heartPop;
+
+        class Bar { public RectTransform r; public Image fill, trail; public Text stun; }
+        readonly Dictionary<Goblin, Bar> bars = new Dictionary<Goblin, Bar>();
+        class Pop { public RectTransform r; public Text t; public Vector3 world; public float age, k; public Color c; }
+        readonly List<Pop> pops = new List<Pop>();
+
+        public void Build(GameMain gm)
+        {
+            m = gm;
+            F_BODY = Resources.Load<Font>("Fonts/Pretendard-SemiBold");
+            F_BOLD = Resources.Load<Font>("Fonts/Pretendard-ExtraBold");
+            F_DISP = Resources.Load<Font>("Fonts/BlackHanSans-Regular");
+            var canvas = gameObject.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 10;
+            var sc = gameObject.AddComponent<CanvasScaler>();
+            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            sc.referenceResolution = new Vector2(1920, 1080);
+            sc.matchWidthOrHeight = 0.5f;
+            root = (RectTransform)transform;
+            worldLayer = Rect("world", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            heartSprite = MakeHeart();
+
+            slowVeil = Img("slow", root, new Color(0.35f, 0.25f, 0.6f, 0f));
+            Stretch(slowVeil.rectTransform);
+            flash = Img("flash", root, new Color(1, 1, 1, 0));
+            Stretch(flash.rectTransform);
+
+            // 왼쪽 위: 하트 + 스태미나 + 패링 준비
+            var panel = Rect("vitals", root, new Vector2(0, 1), new Vector2(0, 1), new Vector2(36, -32), new Vector2(330, 112));
+            panel.pivot = new Vector2(0, 1);
+            for (int i = 0; i < Player.MAX_HP; i++)
+            {
+                var h = Img("heart", panel, Color.white);
+                h.sprite = heartSprite;
+                var r = h.rectTransform;
+                r.anchorMin = r.anchorMax = new Vector2(0, 1); r.pivot = new Vector2(0.5f, 0.5f);
+                r.sizeDelta = new Vector2(40, 40);
+                r.anchoredPosition = new Vector2(22 + i * 48, -22);
+                hearts.Add(h);
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                var bg = Img("stam_bg", panel, new Color(0.08f, 0.06f, 0.12f, 0.75f));
+                var r = bg.rectTransform;
+                r.anchorMin = r.anchorMax = new Vector2(0, 1); r.pivot = new Vector2(0, 0.5f);
+                r.sizeDelta = new Vector2(70, 9);
+                r.anchoredPosition = new Vector2(2 + i * 76, -58);
+                var f = Img("stam", r, G.C("9fd8ff"));
+                Stretch(f.rectTransform);
+                f.type = Image.Type.Filled; f.fillMethod = Image.FillMethod.Horizontal;
+                f.sprite = WhiteSprite();
+                stam.Add(f);
+            }
+            var plbl = Label(panel, "패링", 15, new Color(1, 1, 1, 0.7f), TextAnchor.MiddleLeft, F_BOLD);
+            plbl.rectTransform.anchorMin = plbl.rectTransform.anchorMax = new Vector2(0, 1);
+            plbl.rectTransform.pivot = new Vector2(0, 0.5f);
+            plbl.rectTransform.sizeDelta = new Vector2(60, 20);
+            plbl.rectTransform.anchoredPosition = new Vector2(2, -80);
+            var pbg = Img("parry_bg", panel, new Color(0.08f, 0.06f, 0.12f, 0.75f));
+            var pr = pbg.rectTransform;
+            pr.anchorMin = pr.anchorMax = new Vector2(0, 1); pr.pivot = new Vector2(0, 0.5f);
+            pr.sizeDelta = new Vector2(104, 6);
+            pr.anchoredPosition = new Vector2(48, -80);
+            parryFill = Img("parry", pr, G.C("ffd27a"));
+            Stretch(parryFill.rectTransform);
+            parryFill.type = Image.Type.Filled; parryFill.fillMethod = Image.FillMethod.Horizontal; parryFill.sprite = WhiteSprite();
+
+            // 오른쪽 위: 기록
+            stat = Label(root, "", 18, new Color(1, 1, 1, 0.75f), TextAnchor.UpperRight, F_BODY);
+            var sr = stat.rectTransform;
+            sr.anchorMin = sr.anchorMax = new Vector2(1, 1); sr.pivot = new Vector2(1, 1);
+            sr.sizeDelta = new Vector2(600, 30); sr.anchoredPosition = new Vector2(-36, -34);
+
+            // 아래: 조작
+            hint = Label(root, "WASD 이동     좌클릭 베기     우클릭 패링 (길게 눌렀다 떼면 차징 패링)     Space 구르기     Esc 마우스 풀기",
+                17, new Color(1, 1, 1, 0.5f), TextAnchor.LowerCenter, F_BODY);
+            var hr = hint.rectTransform;
+            hr.anchorMin = new Vector2(0, 0); hr.anchorMax = new Vector2(1, 0); hr.pivot = new Vector2(0.5f, 0);
+            hr.sizeDelta = new Vector2(0, 30); hr.anchoredPosition = new Vector2(0, 24);
+            clickHint = Label(root, "화면을 클릭하면 시작합니다", 26, new Color(1, 1, 1, 0.9f), TextAnchor.MiddleCenter, F_BOLD);
+            clickHint.rectTransform.sizeDelta = new Vector2(800, 50);
+            clickHint.rectTransform.anchoredPosition = new Vector2(0, -160);
+
+            // 가운데: 짧은 알림(띠 없이 글자만)
+            var bn = Rect("banner", root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1000, 140));
+            bannerGroup = bn.gameObject.AddComponent<CanvasGroup>();
+            bannerGroup.alpha = 0f;
+            bannerMain = Label(bn, "", 54, Color.white, TextAnchor.MiddleCenter, F_DISP);
+            bannerMain.rectTransform.sizeDelta = new Vector2(1000, 80);
+            bannerMain.rectTransform.anchoredPosition = new Vector2(0, 18);
+            bannerSub = Label(bn, "", 20, new Color(1, 1, 1, 0.7f), TextAnchor.MiddleCenter, F_BODY);
+            bannerSub.rectTransform.sizeDelta = new Vector2(1000, 30);
+            bannerSub.rectTransform.anchoredPosition = new Vector2(0, -36);
+
+            // 쓰러짐
+            var dead = Img("dead", root, new Color(0.04f, 0.03f, 0.07f, 0.72f));
+            Stretch(dead.rectTransform);
+            deadGroup = dead.gameObject.AddComponent<CanvasGroup>();
+            var dt1 = Label(dead.rectTransform, "쓰러졌다", 72, G.C("ff8a8a"), TextAnchor.MiddleCenter, F_DISP);
+            dt1.rectTransform.sizeDelta = new Vector2(900, 100); dt1.rectTransform.anchoredPosition = new Vector2(0, 60);
+            deadStats = Label(dead.rectTransform, "", 22, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, F_BODY);
+            deadStats.rectTransform.sizeDelta = new Vector2(900, 40); deadStats.rectTransform.anchoredPosition = new Vector2(0, -10);
+            var dt2 = Label(dead.rectTransform, "R  다시 시작", 24, Color.white, TextAnchor.MiddleCenter, F_BOLD);
+            dt2.rectTransform.sizeDelta = new Vector2(900, 40); dt2.rectTransform.anchoredPosition = new Vector2(0, -70);
+            HideDead();
+        }
+
+        // ───────── 만들기 도우미
+
+        static Sprite _white;
+        static Sprite WhiteSprite()
+        {
+            if (_white) return _white;
+            var tex = new Texture2D(4, 4);
+            var px = new Color[16]; for (int i = 0; i < 16; i++) px[i] = Color.white;
+            tex.SetPixels(px); tex.Apply();
+            _white = Sprite.Create(tex, new Rect(0, 0, 4, 4), new Vector2(0.5f, 0.5f));
+            return _white;
+        }
+
+        static Sprite MakeHeart()
+        {
+            const int N = 64;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    int inside = 0, edge = 0;
+                    for (int sy = 0; sy < 3; sy++)
+                        for (int sx = 0; sx < 3; sx++)
+                        {
+                            float u = ((x + (sx + 0.5f) / 3f) / N - 0.5f) * 2.7f;
+                            float v = ((y + (sy + 0.5f) / 3f) / N - 0.47f) * 2.7f;
+                            float a = u * u + v * v - 1f;
+                            float f = a * a * a - u * u * v * v * v;
+                            if (f <= 0f) inside++;
+                            // 테두리: 조금 더 큰 하트
+                            float u2 = u * 0.86f, v2 = (v + 0.05f) * 0.86f;
+                            float a2 = u2 * u2 + v2 * v2 - 1f;
+                            if (a2 * a2 * a2 - u2 * u2 * v2 * v2 * v2 <= 0f) edge++;
+                        }
+                    float fin = inside / 9f, ed = edge / 9f;
+                    var c = Color.Lerp(new Color(INK.r, INK.g, INK.b, ed), Color.white, fin);
+                    c.a = Mathf.Max(ed, fin);
+                    px[y * N + x] = c;
+                }
+            tex.SetPixels(px); tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f));
+        }
+
+        static RectTransform Rect(string n, Transform parent, Vector2 amin, Vector2 amax, Vector2 pos, Vector2 size)
+        {
+            var g = new GameObject(n, typeof(RectTransform));
+            var r = (RectTransform)g.transform;
+            r.SetParent(parent, false);
+            r.anchorMin = amin; r.anchorMax = amax; r.anchoredPosition = pos; r.sizeDelta = size;
+            return r;
+        }
+
+        static void Stretch(RectTransform r) { r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero; }
+
+        static Image Img(string n, Transform parent, Color c)
+        {
+            var g = new GameObject(n, typeof(RectTransform), typeof(Image));
+            g.transform.SetParent(parent, false);
+            var im = g.GetComponent<Image>();
+            im.color = c;
+            im.raycastTarget = false;
+            return im;
+        }
+
+        static Text Label(Transform parent, string s, int size, Color c, TextAnchor a, Font f)
+        {
+            var g = new GameObject("text", typeof(RectTransform), typeof(Text));
+            g.transform.SetParent(parent, false);
+            var t = g.GetComponent<Text>();
+            t.font = f; t.fontSize = size; t.color = c; t.alignment = a; t.text = s;
+            t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
+            t.raycastTarget = false;
+            var o = g.AddComponent<Outline>();
+            o.effectColor = new Color(INK.r, INK.g, INK.b, 0.85f);
+            o.effectDistance = new Vector2(1.5f, -1.5f);
+            return t;
+        }
+
+        // ───────── 사건
+
+        public void FlashParry(float a) { flashCol = new Color(1f, 0.96f, 0.85f); flashA = a * 0.55f; flashDecay = 5f; }
+        public void FlashHurt() { flashCol = new Color(1f, 0.2f, 0.25f); flashA = 0.35f; flashDecay = 3f; }
+        public void SetSlow(float k) { if (slowVeil) slowVeil.color = new Color(0.25f, 0.15f, 0.45f, k * 0.12f); }
+
+        public void Banner(string main, string sub, Color c, float hold = 1.4f)
+        {
+            bannerMain.text = main; bannerMain.color = c;
+            bannerSub.text = sub;
+            bannerT = 0f; bannerHold = hold;
+        }
+
+        public void PopText(Vector3 world, string s, Color c, float k)
+        {
+            var t = Label(worldLayer, s, 44, c, TextAnchor.MiddleCenter, F_DISP);
+            t.rectTransform.sizeDelta = new Vector2(400, 60);
+            pops.Add(new Pop { r = t.rectTransform, t = t, world = world, k = k, c = c });
+        }
+
+        public void ShowDead(GameMain gm)
+        {
+            deadGroup.alpha = 0f;
+            deadGroup.gameObject.SetActive(true);
+            deadStats.text = $"무리 {gm.wave}     처치 {gm.stats["kills"]}     패링 {gm.stats["parry"]}";
+            Tw.Run(this, 0.6f, k => deadGroup.alpha = k, null, 0.5f, true);
+        }
+
+        public void HideDead() { deadGroup.gameObject.SetActive(false); }
+
+        // ───────── 매 프레임
+
+        bool ToScreen(Vector3 world, out Vector2 local)
+        {
+            local = Vector2.zero;
+            var cam = Camera.main;
+            if (!cam) return false;
+            var sp = cam.WorldToScreenPoint(world);
+            if (sp.z <= 0.1f) return false;
+            return RectTransformUtility.ScreenPointToLocalPointInRectangle(worldLayer, sp, null, out local);
+        }
+
+        void Update()
+        {
+            float rd = Time.unscaledDeltaTime;
+            var p = m.player;
+            // 하트: 잃으면 잠깐 흔들림
+            if (shownHp != p.hp) { if (shownHp > p.hp) heartPop = 1f; shownHp = p.hp; }
+            heartPop = Mathf.Max(heartPop - rd * 3f, 0f);
+            for (int i = 0; i < hearts.Count; i++)
+            {
+                bool full = i < p.hp;
+                hearts[i].color = full ? G.C("ff5c78") : new Color(0.25f, 0.2f, 0.32f, 0.9f);
+                float s = 1f;
+                if (i == p.hp && heartPop > 0f) s = 1f + heartPop * 0.35f;
+                hearts[i].rectTransform.localScale = Vector3.one * s;
+                hearts[i].rectTransform.localRotation = Quaternion.Euler(0, 0, i == p.hp ? Mathf.Sin(heartPop * 30f) * 12f * heartPop : 0f);
+            }
+            for (int i = 0; i < stam.Count; i++)
+            {
+                float f = Mathf.Clamp01(p.stamina - i);
+                stam[i].fillAmount = f;
+                stam[i].color = f >= 1f ? G.C("9fd8ff") : new Color(0.62f, 0.85f, 1f, 0.45f);
+            }
+            float pk = p.ParryReadyK();
+            parryFill.fillAmount = pk;
+            parryFill.color = p.ChargedActive || p.charged ? Player.SPIN_COL : (pk >= 1f ? G.C("ffd27a") : new Color(1f, 0.82f, 0.48f, 0.45f));
+            stat.text = $"무리 {m.wave}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}";
+            clickHint.gameObject.SetActive(!m.botOn && m.state == "play" && Cursor.lockState != CursorLockMode.Locked);
+
+            flashA = Mathf.Max(flashA - rd * flashDecay, 0f);
+            flash.color = new Color(flashCol.r, flashCol.g, flashCol.b, flashA);
+
+            if (bannerT >= 0f)
+            {
+                bannerT += rd;
+                float a = bannerT < 0.15f ? bannerT / 0.15f : (bannerT < 0.15f + bannerHold ? 1f : 1f - (bannerT - 0.15f - bannerHold) / 0.4f);
+                bannerGroup.alpha = Mathf.Clamp01(a);
+                bannerGroup.transform.localScale = Vector3.one * (1f + 0.06f * (1f - Mathf.Clamp01(bannerT / 0.2f)));
+                if (a <= 0f && bannerT > 0.3f) bannerT = -1f;
+            }
+
+            // 적 체력 막대
+            foreach (var e in m.enemies)
+            {
+                if (e == null) continue;
+                if (!bars.TryGetValue(e, out var b)) bars[e] = b = MakeBar();
+                bool on = !e.dead && ToScreen(e.transform.position + Vector3.up * 1.75f, out var lp);
+                b.r.gameObject.SetActive(on);
+                if (!on) continue;
+                ToScreen(e.transform.position + Vector3.up * 1.75f, out lp);
+                b.r.anchoredPosition = lp;
+                b.fill.fillAmount = e.hpShown;
+                b.trail.fillAmount = e.hpTrail;
+                b.stun.gameObject.SetActive(e.stunVisible && e.stun > 0f);
+            }
+            var gone = new List<Goblin>();
+            foreach (var kv in bars) if (kv.Key == null || kv.Key.dead) { Destroy(kv.Value.r.gameObject); gone.Add(kv.Key); }
+            foreach (var g in gone) bars.Remove(g);
+
+            // 대미지 숫자: 커지며 나타났다가 위로 떠오르며 사라짐
+            for (int i = pops.Count - 1; i >= 0; i--)
+            {
+                var pp = pops[i];
+                pp.age += Time.deltaTime;
+                float sc = pp.age < 0.12f ? Mathf.Lerp(0.3f, 1f, G.EaseOutBack(pp.age / 0.12f)) : 1f;
+                float rise = pp.age < 0.12f ? 0f : Mathf.Clamp01((pp.age - 0.12f) / 0.55f) * 0.9f;
+                float a = 1f - Mathf.Clamp01((pp.age - 0.32f) / 0.4f);
+                if (pp.age > 0.67f || !ToScreen(pp.world + Vector3.up * rise, out var lp2))
+                {
+                    if (pp.age > 0.67f) { Destroy(pp.r.gameObject); pops.RemoveAt(i); }
+                    continue;
+                }
+                pp.r.anchoredPosition = lp2;
+                pp.r.localScale = Vector3.one * sc * pp.k;
+                pp.t.color = new Color(pp.c.r, pp.c.g, pp.c.b, a);
+            }
+        }
+
+        Bar MakeBar()
+        {
+            var r = Rect("hpbar", worldLayer, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(96, 11));
+            var bg = Img("bg", r, new Color(0.08f, 0.06f, 0.12f, 0.9f));
+            Stretch(bg.rectTransform);
+            var trail = Img("trail", r, new Color(0.98f, 0.96f, 1f, 1f));
+            Stretch(trail.rectTransform);
+            trail.rectTransform.offsetMin = new Vector2(2, 2); trail.rectTransform.offsetMax = new Vector2(-2, -2);
+            trail.type = Image.Type.Filled; trail.fillMethod = Image.FillMethod.Horizontal; trail.sprite = WhiteSprite();
+            var fill = Img("fill", r, new Color(1f, 0.36f, 0.45f, 1f));
+            Stretch(fill.rectTransform);
+            fill.rectTransform.offsetMin = new Vector2(2, 2); fill.rectTransform.offsetMax = new Vector2(-2, -2);
+            fill.type = Image.Type.Filled; fill.fillMethod = Image.FillMethod.Horizontal; fill.sprite = WhiteSprite();
+            var stun = Label(r, "어질어질", 20, G.C("fff3a0"), TextAnchor.MiddleCenter, F_BOLD);
+            stun.rectTransform.sizeDelta = new Vector2(200, 30);
+            stun.rectTransform.anchoredPosition = new Vector2(0, 24);
+            return new Bar { r = r, fill = fill, trail = trail, stun = stun };
+        }
+    }
+}
