@@ -84,35 +84,6 @@ static func stamp_in(c: Control, from_scale: float = 1.8, tilt_deg: float = 0.0,
 	return tw
 
 
-## 별 모양 터짐(만화의 '쾅!' 배경). size 안에 꽉 차게 그림.
-class Burst extends Control:
-	var fill := Color("ffd84a")
-	var edge := Color("2a2138")
-	var spikes := 12
-	var inner := 0.62
-	var edge_w := 5.0
-	var seed_k := 0.0
-
-	func _init() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-		seed_k = randf() * TAU
-
-	func _draw() -> void:
-		var c := size * 0.5
-		var rx := size.x * 0.5 - edge_w
-		var ry := size.y * 0.5 - edge_w
-		var pts := PackedVector2Array()
-		var n := spikes * 2
-		for i in n:
-			var a := TAU * i / n + seed_k
-			var k := 1.0 if i % 2 == 0 else inner
-			# 가시 길이를 조금씩 다르게(손으로 그린 느낌)
-			if i % 2 == 0:
-				k *= 0.86 + 0.14 * absf(sin(seed_k * 3.0 + i * 1.7))
-			pts.append(c + Vector2(cos(a) * rx, sin(a) * ry) * k)
-		draw_colored_polygon(pts, fill)
-		pts.append(pts[0])
-		draw_polyline(pts, edge, edge_w, true)
 
 
 ## 해 모양 빛줄기(천천히 돎). 시작 화면 로고 뒤.

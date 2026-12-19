@@ -727,8 +727,7 @@ func start_run() -> void:
 		owned.append(hud.title_relics[i])
 		equipped[i] = hud.title_relics[i]
 	watch_count = 0
-	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0, "best_chain": 0}
-	hud.combo_break(false)
+	stats = {"parry": 0, "hurt": 0, "kills": 0, "big_hits": 0, "floors": 0}
 	player.reset_state(true)
 	_enter_floor()
 
@@ -815,7 +814,7 @@ func room_cleared() -> void:
 	if player.hp < Player.MAX_HP:
 		player.hp += 1
 		Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "+1", Color("ff7a9a"), 0.8)
-	hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1, true)
+	hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1)
 
 
 func next_floor() -> void:
@@ -863,9 +862,6 @@ func on_parry(pos: Vector3, charged: bool = false, heavy: bool = false) -> void:
 		Sfx.play("bell", 1.6, -6.0)
 		Fx3D.ring(pos, Player.SPIN_COL, 4.2)
 		Fx3D.burst(pos, Player.SPIN_COL, 50, 10.0, 0.07, 0.6)
-	# 만화풍 '패링!' 스티커 + 연속 패링 카운터(화면 UI)
-	hud.parry_pop(pos + Vector3(0, 0.6, 0), ("heavy" if heavy else "charged") if charged else "parry")
-	hud.combo_add()
 	# 연속 패링이면 멈칫·슬로우를 약하게. 보스 난타 중에는 슬로우 없이 짧은 멈칫만(박자가 무너지지 않게).
 	var now := Time.get_ticks_usec()
 	_parry_chain = _parry_chain + 1 if now - _last_parry_us < CHAIN_WINDOW_US else 0
@@ -936,8 +932,6 @@ func on_finale_parry(pos: Vector3) -> void:
 	Fx3D.burst(pos, Color("ffe9a0"), 160, 16.0, 0.08, 1.0)
 	Fx3D.burst(pos, Player.SPIN_COL, 110, 12.0, 0.07, 0.9)
 	Fx3D.burst(pos, Color.WHITE, 60, 20.0, 0.05, 0.6, 0.0)
-	hud.parry_pop(pos + Vector3(0, 2.3, 0), "finale")
-	hud.combo_add()
 	hud.flash_parry(0.9)
 	add_shake(0.9)
 	fov_kick(1.2)
@@ -999,7 +993,6 @@ func on_player_hurt(dmg: int) -> void:
 	add_shake(0.55)
 	fov_kick(0.5)
 	hud.flash_hurt()
-	hud.combo_break()   # 맞으면 연속 패링이 끊김
 	Fx3D.pop_text(player.chest() + Vector3(0, 1.0, 0), "-%d" % dmg, Color("ff6b6b"), 0.9)
 	if player.hp <= 0:
 		player_died()
@@ -1397,7 +1390,7 @@ func take_card(c: Dictionary) -> void:
 	else:
 		_relics_changed()
 		sub = "보관함에 넣었어요  (I 인벤토리)"
-	hud.banner("%s 유물 · %s" % [Relics.TYPE_NAME[Relics.type_of(id)], Relics.name_of(id)], sub, col, 2.2, true)
+	hud.banner("%s 유물 · %s" % [Relics.TYPE_NAME[Relics.type_of(id)], Relics.name_of(id)], sub, col, 2.2)
 
 
 # ───────────────────────── 방 만들기
@@ -2118,7 +2111,7 @@ func finisher_start() -> void:
 	player.finisher = true
 	player.parry_only = false
 	hud.show_finisher(true)
-	hud.banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2, true)
+	hud.banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2)
 
 
 func finisher_click() -> void:

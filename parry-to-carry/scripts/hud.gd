@@ -27,9 +27,6 @@ const CONTROLS := [
 	["Esc", "일시정지 · 설정"],
 	["H", "조작법 카드 보기"],
 ]
-## 연속 패링: 이 시간 안에 다음 패링을 하면 이어짐(실제 시간, 밀리초)
-const COMBO_MS := 4000
-const COMBO_WORDS := {3: "좋아!", 5: "멋져!", 8: "굉장해!", 12: "전설!"}
 
 var root: Control
 var hud_root: Control
@@ -47,7 +44,6 @@ var left_lbl: Label
 var relic_row: HBoxContainer
 var banner_box: VBoxContainer
 var banner_wrap: Control
-var banner_burst: UiKit.Burst
 var banner_main: Label
 var banner_sub_box: PanelContainer
 var banner_sub: Label
@@ -64,13 +60,6 @@ var settings: SettingsPanel   # 혼자 뜨는 설정 창(시작 화면 · 쓰러
 var pause: PauseMenu          # 게임 중 Esc
 var picker: RelicPick     # 유물 카드 고르기(상자)
 var _btw: Tween
-## 연속 패링 카운터(오른쪽 가운데)
-var combo := 0
-var _combo_ms := 0
-var combo_box: Control
-var combo_burst: UiKit.Burst
-var combo_num: Label
-var combo_word: Label
 ## 보스 체력 막대(위 가운데)
 var boss_box: VBoxContainer
 var boss_name: Label
@@ -391,42 +380,6 @@ func _ready() -> void:
 	relic_row.add_theme_constant_override("separation", 8)
 	bl.add_child(relic_row)
 
-	# 오른쪽 가운데: 연속 패링 카운터
-	combo_box = Control.new()
-	combo_box.anchor_left = 1.0
-	combo_box.anchor_right = 1.0
-	combo_box.anchor_top = 0.40
-	combo_box.anchor_bottom = 0.40
-	combo_box.offset_left = -230
-	combo_box.offset_right = -30
-	combo_box.offset_top = -70
-	combo_box.offset_bottom = 70
-	combo_box.pivot_offset = Vector2(100, 70)
-	combo_box.modulate.a = 0.0
-	hud_root.add_child(combo_box)
-	combo_burst = UiKit.Burst.new()
-	combo_burst.size = Vector2(200, 140)
-	combo_burst.fill = GOLD
-	combo_burst.spikes = 13
-	combo_box.add_child(combo_burst)
-	var cv := VBoxContainer.new()
-	cv.size = Vector2(200, 140)
-	cv.alignment = BoxContainer.ALIGNMENT_CENTER
-	cv.add_theme_constant_override("separation", -8)
-	combo_box.add_child(cv)
-	var ct := lbl("연속 패링", F_DISP, 20, Color.WHITE, 8)
-	ct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cv.add_child(ct)
-	combo_num = lbl("×2", F_DISP, 58, Color.WHITE, 16)
-	combo_num.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	cv.add_child(combo_num)
-	combo_word = lbl("", F_DISP, 26, GOLD, 10)
-	combo_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	combo_word.position = Vector2(40, 128)
-	combo_word.size = Vector2(120, 34)
-	combo_word.pivot_offset = Vector2(60, 17)
-	combo_box.add_child(combo_word)
-
 	# 우하단: 조작법 카드
 	var hp := PanelContainer.new()
 	hp.add_theme_stylebox_override("panel", sb(Color(0.12, 0.09, 0.18, 0.9), 16, 3, INK, 5, 12))
@@ -478,10 +431,6 @@ func _ready() -> void:
 	banner_box.add_child(bwc)
 	banner_wrap = Control.new()
 	bwc.add_child(banner_wrap)
-	banner_burst = UiKit.Burst.new()
-	banner_burst.spikes = 14
-	banner_burst.inner = 0.7
-	banner_wrap.add_child(banner_burst)
 	banner_main = lbl("", F_DISP, 62, Color.WHITE, 18)
 	banner_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_main.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -518,9 +467,6 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
-	# 연속 패링이 끊기면(시간 초과) 카운터가 사라짐
-	if combo > 0 and Time.get_ticks_msec() - _combo_ms > COMBO_MS:
-		combo_break(false)
 	# 강화/회전 딱지는 살짝 통통
 	if parry_lbl.text != "":
 		parry_lbl.scale = Vector2.ONE * (1.0 + 0.08 * sin(_t * 9.0))
@@ -787,162 +733,33 @@ func toggle_help() -> void:
 		show_help(6.0)
 
 
-## 가운데 안내 문구. burst = true면 색깔 별 터짐 위에 흰 글씨(방 정리 · 보상 · 최후의 일격처럼 신나는 순간).
+## 가운데 안내 문구.
 ## 큰 글씨는 도장 찍듯 튀어나오고, 아래 줄(sub)은 보라 리본에 담깁니다.
-func banner(main: String, sub: String, color: Color = Color.WHITE, hold: float = 1.8, burst: bool = false) -> void:
+func banner(main: String, sub: String, color: Color = Color.WHITE, hold: float = 1.8) -> void:
 	banner_main.text = main
-	banner_main.add_theme_color_override("font_color", Color.WHITE if burst else color)
-	banner_main.add_theme_font_size_override("font_size", 56 if burst else 62)
+	banner_main.add_theme_color_override("font_color", color)
 	var ms := banner_main.get_minimum_size()
 	banner_wrap.custom_minimum_size = ms
 	banner_main.size = ms
 	banner_main.position = Vector2.ZERO
-	banner_burst.visible = burst
-	if burst:
-		banner_burst.fill = color
-		banner_burst.seed_k = randf() * TAU
-		banner_burst.size = ms + Vector2(150, 96)
-		banner_burst.position = -Vector2(75, 48)
-		banner_burst.queue_redraw()
 	banner_sub.text = sub
 	banner_sub_box.visible = sub != ""
 	if _btw:
 		_btw.kill()
 	banner_box.modulate.a = 1.0
 	banner_wrap.pivot_offset = ms * 0.5
-	banner_wrap.scale = Vector2.ONE * (1.9 if burst else 1.5)
-	banner_wrap.rotation_degrees = -10.0 if burst else -4.0
+	banner_wrap.scale = Vector2.ONE * 1.5
+	banner_wrap.rotation_degrees = -4.0
 	banner_sub_box.pivot_offset = banner_sub_box.size * 0.5
 	banner_sub_box.scale = Vector2(0.4, 1.0)
 	_btw = create_tween()
 	_btw.set_ignore_time_scale(true)
 	_btw.tween_property(banner_wrap, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	_btw.parallel().tween_property(banner_wrap, "rotation_degrees", -3.0 if burst else 0.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_btw.parallel().tween_property(banner_wrap, "rotation_degrees", 0.0, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_btw.parallel().tween_property(banner_sub_box, "scale", Vector2.ONE, 0.2).set_delay(0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_btw.tween_interval(hold)
 	_btw.tween_property(banner_box, "modulate:a", 0.0, 0.3)
 	_btw.parallel().tween_property(banner_wrap, "scale", Vector2.ONE * 0.85, 0.3)
-
-
-## 패링 스티커: 패링한 자리(화면 위 위치)에 별 터짐 + 글씨가 '쾅' 하고 찍혔다가 위로 사라짐.
-## kind: "parry" · "charged" · "heavy" · "finale"
-func parry_pop(world_pos: Vector3, kind: String = "parry") -> void:
-	var cam := get_viewport().get_camera_3d()
-	var vp := get_viewport().get_visible_rect().size
-	var at := vp * Vector2(0.5, 0.42)
-	if cam and not cam.is_position_behind(world_pos):
-		at = cam.unproject_position(world_pos)
-	var text := "패링!"
-	var fill := GOLD
-	var fg := INK
-	var sz := Vector2(190, 128)
-	var fs := 44
-	match kind:
-		"charged":
-			text = "차징 패링!"
-			fill = Player.SPIN_COL
-			fg = Color.WHITE
-			sz = Vector2(250, 150)
-			fs = 42
-		"heavy":
-			text = "강공격 패링!"
-			fill = Color("ff7a3c")
-			fg = Color.WHITE
-			sz = Vector2(270, 160)
-			fs = 42
-		"finale":
-			text = "피날레 패링!!"
-			fill = Color.WHITE
-			fg = INK
-			sz = Vector2(400, 230)
-			fs = 62
-			at = vp * Vector2(0.5, 0.36)
-	at += Vector2(randf_range(-24, 24), -70)
-	at.x = clampf(at.x, sz.x * 0.5 + 10, vp.x - sz.x * 0.5 - 10)
-	at.y = clampf(at.y, sz.y * 0.5 + 90, vp.y - sz.y * 0.5 - 10)
-	var holder := Control.new()
-	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	holder.size = sz
-	holder.position = at - sz * 0.5
-	holder.pivot_offset = sz * 0.5
-	hud_root.add_child(holder)
-	var b := UiKit.Burst.new()
-	b.size = sz
-	b.fill = fill
-	b.spikes = 12 if kind != "finale" else 18
-	holder.add_child(b)
-	var l := lbl(text, F_DISP, fs, fg, 0 if fg == INK else 12)
-	if fg == INK:
-		l.add_theme_constant_override("outline_size", 6)
-		l.add_theme_color_override("font_outline_color", Color.WHITE)
-	l.size = sz
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	holder.add_child(l)
-	holder.rotation_degrees = randf_range(-12.0, 12.0)
-	holder.scale = Vector2.ONE * 0.25
-	var tw := holder.create_tween()
-	tw.set_ignore_time_scale(true)
-	tw.tween_property(holder, "scale", Vector2.ONE * 1.18, 0.09).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(holder, "scale", Vector2.ONE, 0.08)
-	tw.tween_interval(0.28 if kind != "finale" else 0.8)
-	tw.tween_property(holder, "position:y", holder.position.y - 46, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(holder, "modulate:a", 0.0, 0.32)
-	tw.tween_callback(holder.queue_free)
-
-
-## 연속 패링 +1 (패링 성공마다). 2번째부터 오른쪽에 '연속 패링 ×N'이 튀어나오고, 3·5·8·12번째엔 칭찬 한마디.
-func combo_add() -> void:
-	combo += 1
-	_combo_ms = Time.get_ticks_msec()
-	var G := GameMain.I
-	if G and combo > int(G.stats.get("best_chain", 0)):
-		G.stats["best_chain"] = combo
-	if combo < 2:
-		return
-	combo_num.text = "×%d" % combo
-	var col := GOLD if combo < 4 else (Color("ff9a4a") if combo < 8 else Color("ff5a9a"))
-	combo_burst.fill = col
-	combo_burst.seed_k = randf() * TAU
-	combo_burst.queue_redraw()
-	combo_box.modulate.a = 1.0
-	combo_box.rotation_degrees = randf_range(-6.0, 4.0)
-	combo_box.scale = Vector2.ONE * 1.45
-	var tw := combo_box.create_tween()
-	tw.set_ignore_time_scale(true)
-	tw.tween_property(combo_box, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	if COMBO_WORDS.has(combo):
-		combo_word.text = COMBO_WORDS[combo]
-		combo_word.modulate.a = 1.0
-		combo_word.scale = Vector2.ONE * 2.0
-		var wt := combo_word.create_tween()
-		wt.set_ignore_time_scale(true)
-		wt.tween_property(combo_word, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		wt.tween_interval(0.9)
-		wt.tween_property(combo_word, "modulate:a", 0.0, 0.3)
-		Sfx.play("goal", 1.2 + combo * 0.02, -8.0)
-
-
-## 연속 패링 끊김(맞았거나 시간이 지남). 맞아서 끊기면 카운터가 '쨍그랑' 떨어짐.
-func combo_break(hurt: bool = true) -> void:
-	if combo <= 0:
-		return
-	var was := combo
-	combo = 0
-	if was < 2 or combo_box.modulate.a <= 0.01:
-		combo_box.modulate.a = 0.0
-		return
-	var tw := combo_box.create_tween()
-	tw.set_ignore_time_scale(true)
-	if hurt:
-		combo_num.text = "×%d" % was
-		tw.tween_property(combo_box, "rotation_degrees", 24.0, 0.25)
-		tw.parallel().tween_property(combo_box, "position:y", combo_box.position.y + 60, 0.25).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		tw.parallel().tween_property(combo_box, "modulate:a", 0.0, 0.25)
-		tw.tween_callback(func(): combo_box.position.y -= 60)
-	else:
-		tw.tween_property(combo_box, "modulate:a", 0.0, 0.4)
-		tw.parallel().tween_property(combo_box, "scale", Vector2.ONE * 0.8, 0.4)
 
 
 func flash_hurt() -> void:
@@ -974,7 +791,6 @@ func _overlay(dim_a: float) -> Control:
 ## 시작 화면(첫 화면 → 출발 준비). cb = 출발.
 func show_title(cb: Callable) -> void:
 	hud_root.visible = false
-	combo_break(false)
 	if title_layer:
 		title_layer.queue_free()
 	title_layer = TitleScreen.new()
@@ -1042,7 +858,6 @@ func hide_title() -> void:
 ## 쓰러짐 화면: 기울어진 큰 글씨 + 기록 딱지 + [다시 도전] [처음 화면]
 func show_over(floor_n: int, stats: Dictionary, cb: Callable, cb_title: Callable = Callable()) -> void:
 	hud_root.visible = false
-	combo_break(false)
 	over_layer = _overlay(0.62)
 	var cc := CenterContainer.new()
 	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -1066,7 +881,7 @@ func show_over(floor_n: int, stats: Dictionary, cb: Callable, cb_title: Callable
 	chips.add_theme_constant_override("separation", 14)
 	v.add_child(chips)
 	for s in [["처치", str(stats.get("kills", 0)), Color("ff9a4a")], ["패링", str(stats.get("parry", 0)), GOLD],
-			["최고 연속 패링", "×%d" % int(stats.get("best_chain", 0)), Color("6ad1ff")], ["강한 공격", str(stats.get("big_hits", 0)), Color("ff7a9a")]]:
+			["강한 공격", str(stats.get("big_hits", 0)), Color("ff7a9a")]]:
 		chips.add_child(_stat_chip(s[0], s[1], s[2]))
 	var n := lbl("다시 도전: %s부터  ·  %s" % [GameMain.floor_name(title_floor), SwordStyle.name_of(title_style)], F_BOLD, 19, Color("c9bfe6"), 7)
 	n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

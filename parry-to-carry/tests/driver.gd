@@ -2566,24 +2566,16 @@ func _chest_room_check(D: Dungeon) -> String:
 	return "ok corridor=%dm x %dm room=%dx%dm openings=%d host=%d" % [Dungeon.CHEST_CORR * 2, Dungeon.CORR_W * 2, r.size.x * 2, r.size.y * 2, openings, touch_rooms.keys()[0]]
 
 
-## UI: 패링 스티커 · 연속 패링 카운터 · 도장 안내 문구, 일시정지 메뉴(요약 · 설정 · 조작법 · 다시 묻기),
+## UI: 안내 문구, 일시정지 메뉴(요약 · 설정 · 조작법 · 다시 묻기),
 ## 다시 시작 · 처음 화면으로, 시작 화면 두 쪽(첫 화면 · 출발 준비)과 연습 설정, 준비 중 계열은 못 고름.
 func _test_ui() -> void:
 	bot = false
 	var p := G.player
 	p.invuln = 99.0
 	p.bot_move = Vector2.ZERO
-	var kinds := ["parry", "charged", "parry", "heavy"]
-	for i in kinds.size():
-		G.hud.parry_pop(p.global_position + Vector3(0.8, 1.4, 0), kinds[i])
-		G.hud.combo_add()
-		await wait(0.12)
-	G.hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1, true)
-	await wait(0.2)
-	await shot("50_ui_parry_combo")
-	print("UI_COMBO combo=", G.hud.combo, " best=", G.stats.get("best_chain"))
-	G.hud.combo_break()
-	print("UI_COMBO_BREAK combo=", G.hud.combo)
+	G.hud.banner("방 정리!", "출구가 열렸어요", Color("ff9a4a"), 1.1)
+	await wait(0.3)
+	await shot("50_ui_banner")
 	await wait(0.5)
 	G.hud.open_pause()
 	await wait(0.35)

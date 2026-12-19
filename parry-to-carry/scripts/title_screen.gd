@@ -1,7 +1,7 @@
 class_name TitleScreen
 extends Control
 ## 시작 화면(만화풍). 두 쪽으로 나뉩니다.
-## - 첫 화면: 통통 튀는 로고 · 빛줄기 · '쨍!' 스티커, [모험 시작] [설정] [게임 종료]
+## - 첫 화면: 통통 튀는 로고 · 빛줄기, [모험 시작] [설정] [게임 종료]
 ## - 출발 준비: 검 계열 카드(기획서의 4계열 자리를 미리 마련, 아직 구현 전인 계열은 '준비 중'),
 ##   [출발!] [뒤로], 그리고 접어 둔 '연습 설정'(시작 층 · 시작 유물: 테스트·연습용)
 ## Enter = 다음으로(첫 화면 → 출발 준비 → 출발), Esc = 출발 준비에서는 뒤로, 첫 화면에서는 설정.
@@ -21,9 +21,6 @@ var _style_btns := {}
 var _desc: Label
 var _practice: PanelContainer
 var _practice_btn: Button
-var _burst: UiKit.Burst
-var _burst_lbl: Label
-var _burst_t := 1.2
 # 연습 설정
 var _floor_lbl: Label
 var _relic_head: Label
@@ -53,12 +50,6 @@ func _process(delta: float) -> void:
 		var l := _letters[i]
 		l.position.y = sin(_t * 3.2 - i * 0.45) * 7.0
 		l.rotation = sin(_t * 2.1 + i) * 0.04
-	# 가끔 '쨍!' 스티커가 다시 튀어나옴(패링의 느낌)
-	if page == "main" and _burst:
-		_burst_t -= delta
-		if _burst_t <= 0.0:
-			_burst_t = 2.6
-			_pop_burst()
 
 
 # ───────────────────────── 첫 화면
@@ -108,18 +99,6 @@ func _build_main() -> void:
 		l.pivot_offset = ls * 0.5
 		logo.add_child(holder)
 		_letters.append(l)
-	# '쨍!' 스티커(로고 오른쪽 위)
-	_burst = UiKit.Burst.new()
-	_burst.size = Vector2(150, 120)
-	_burst.position = Vector2(900, -86)
-	_burst.fill = Color("ff5a7a")
-	_burst.spikes = 11
-	logo_wrap.add_child(_burst)
-	_burst_lbl = Hud.lbl("쨍!", Hud.F_DISP, 44, Color.WHITE, 12)
-	_burst_lbl.size = _burst.size
-	_burst_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_burst_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_burst.add_child(_burst_lbl)
 
 	var rc := CenterContainer.new()
 	v.add_child(rc)
@@ -150,21 +129,6 @@ func _build_main() -> void:
 	foot.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(foot)
 
-
-func _pop_burst() -> void:
-	_burst.seed_k = randf() * TAU
-	_burst.queue_redraw()
-	_burst.pivot_offset = _burst.size * 0.5
-	_burst.scale = Vector2.ONE * 0.2
-	_burst.rotation_degrees = randf_range(-14.0, 8.0)
-	var tw := _burst.create_tween()
-	tw.tween_property(_burst, "scale", Vector2.ONE * 1.12, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_property(_burst, "scale", Vector2.ONE, 0.1)
-	# 로고 글자도 같이 움찔
-	for l in _letters:
-		var lt := l.create_tween()
-		lt.tween_property(l, "scale", Vector2(1.12, 0.9), 0.05)
-		lt.tween_property(l, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 # ───────────────────────── 출발 준비(계열 고르기)

@@ -30,20 +30,9 @@ func _ready() -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	cc.add_child(v)
-	# 머리띠: "잠깐!" 별 + 리본
+	# 머리띠: 리본
 	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", -18)
 	v.add_child(head)
-	var burst := UiKit.Burst.new()
-	burst.custom_minimum_size = Vector2(130, 104)
-	burst.fill = UiKit.GOLD
-	burst.spikes = 10
-	head.add_child(burst)
-	var bl := Hud.lbl("잠깐!", Hud.F_DISP, 34, UiKit.INK)
-	bl.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	bl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	burst.add_child(bl)
 	var rib := UiKit.ribbon("일시정지", Color("b04dff"), 34, Color.WHITE, -3.0)
 	rib.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	head.add_child(rib)
@@ -83,7 +72,6 @@ func _ready() -> void:
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	v.add_child(hint)
 	UiKit.stamp_in(panel, 0.86, 0.0, 0.18)
-	UiKit.stamp_in(burst, 1.6, -8.0, 0.25)
 	show_tab("summary", false)
 
 
@@ -124,7 +112,7 @@ func _summary() -> Control:
 	v.add_child(grid)
 	var hp := G.player.hp
 	for s in [["처치", str(G.stats["kills"]), Color("ff9a4a")], ["패링", str(G.stats["parry"]), UiKit.GOLD],
-			["최고 연속 패링", "×%d" % int(G.stats.get("best_chain", 0)), Color("6ad1ff")], ["체력", "%d / %d" % [hp, Player.MAX_HP], Color("ff7a9a")]]:
+			["강한 공격", str(G.stats.get("big_hits", 0)), Color("6ad1ff")], ["체력", "%d / %d" % [hp, Player.MAX_HP], Color("ff7a9a")]]:
 		grid.add_child(_chip(s[0], s[1], s[2]))
 	var tip := Hud.lbl("빨간 빛은 패링, 노란 빛은 회피!  패링에 성공해야 강한 공격이 열려요.", Hud.F_BOLD, 17, Color("c9bfe6"), 5)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
