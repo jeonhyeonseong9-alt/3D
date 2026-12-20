@@ -10,7 +10,7 @@ namespace Ptc
     {
         float logT, atkT, deadT;
         int redSeen;
-        Goblin chargeTarget, lastSeen;
+        Enemy chargeTarget, lastSeen;
         public static string Last = "";
 
         void Update()
@@ -41,7 +41,7 @@ namespace Ptc
             if (!M.prepDone) walkTo = M.level.doorPos + Vector3.forward * 3f;
             else if (M.state == "cleared") walkTo = M.level.gatePos;
             // 가장 가까운 적 / 공격 준비 중인 적
-            Goblin near = null, threat = null, approacher = null;
+            Enemy near = null, threat = null, approacher = null;
             float nd = 1e9f, tRemain = 1e9f;
             foreach (var e in M.enemies)
             {
@@ -49,12 +49,14 @@ namespace Ptc
                 float d = G.Flat(e.transform.position - p.transform.position).magnitude;
                 if (d < nd) { nd = d; near = e; }
                 if (e.hasToken && e.state == "approach") approacher = e;
-                if (e.Telegraphing)
+                if (e.Telegraphing && e.Melee && e.state == "wind")
                 {
-                    float r = e.WindDur - e.t;
+                    float r = e.HitIn;
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
+            // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
+            if (Projectiles(M, p) && threat == null) return;
             bool fighting = near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);
             if (walkTo == null && near != null && !fighting) walkTo = near.transform.position;
             if (walkTo != null && threat == null)
@@ -92,7 +94,7 @@ namespace Ptc
             if (!p.botHold && threat == null && redSeen % 3 == 2)
             {
                 foreach (var e in M.enemies)
-                    if (e != null && !e.dead && e.state == "wait" && e.atkCd < 0.2f && e.reactT <= 0f && e.stun <= 0f)
+                    if (e != null && !e.dead && e.state == "wait" && e is Goblin gb && gb.atkCd < 0.2f && e.reactT <= 0f && e.stun <= 0f)
                     {
                         chargeTarget = e; p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT hold");
                         break;
@@ -108,17 +110,18 @@ namespace Ptc
                         p.PressDodge(G.Flat(p.transform.position - threat.transform.position).normalized);
                     return;
                 }
-                if (chargeTarget == threat)
+                if (chargeTarget == threat && p.botHold)
                 {
-                    // 차징 패링을 노린 공격: 손을 뗀 뒤 일반 패링을 또 누르면 차징 판정이 사라지므로 기다림
-                    if (p.botHold)
-                    {
-                    if (tRemain < 0.22f) { p.botHold = false; Debug.Log($"PTC_BOT release chargeT={p.chargeT:0.00} charged={p.charged} tRemain={tRemain:0.00}"); }   // 떼는 순간 차징 패링 판정 0.3초
-                    }
+                    // 차징 패링을 노린 공격: 맞기 직전에 뗌(떼는 순간 차징 패링 판정 0.3초)
+                    if (tRemain < 0.22f) { p.botHold = false; Debug.Log($"PTC_BOT release chargeT={p.chargeT:0.00} charged={p.charged} tRemain={tRemain:0.00}"); }
                     return;
                 }
+                if (chargeTarget == threat) chargeTarget = null;
+                if (p.ChargedActive) return;   // 차징 패링 판정 중에 일반 패링을 누르면 그 판정이 사라짐
                 // 패링 판정은 누른 뒤 0.12~0.42초: 0.3초 전에 누르면 프레임이 길어도 맞음
-                if (tRemain < 0.3f && !p.parryOn && d < 3.6f) p.PressParry();
+                // 기를 모으는 중이면 맞기 직전에 떼기만 하면 됨(다 모였으면 차징 패링, 아니면 그 순간 일반 패링)
+                if (p.botHold) { if (tRemain < 0.22f) p.botHold = false; return; }
+                if (tRemain < 0.3f && (!p.parryOn || p.parryHit) && d < 3.6f) p.PressParry();
                 return;
             }
             // 기를 모으던 상대가 쓰러지거나 공격을 거두면 손을 뗌
@@ -131,6 +134,63 @@ namespace Ptc
                 p.PressAttack();
                 atkT = 0.33f;
             }
+        }
+        /// 화살 · 검기에 대응했으면 true
+        bool Projectiles(GameMain M, Player p)
+        {
+            var chest = p.Chest;
+            foreach (var a in M.arrows)
+            {
+                if (a == null || a.deflected) continue;
+                var rel = chest - a.transform.position;
+                float closing = Vector3.Dot(a.vel.normalized, rel);
+                if (closing <= 0f) continue;
+                float miss = (rel - a.vel.normalized * closing).magnitude;
+                if (miss > 1.2f) continue;
+                float tHit = (closing - Arrow.PARRY_R) / a.spd;   // 패링 판정 거리에 닿기까지
+                if (!a.yellow)
+                {
+                    if (tHit < 0.22f && p.botHold) p.botHold = false;
+                    else if (tHit < 0.22f && (!p.parryOn || p.parryHit)) p.PressParry();
+                }
+                else if (closing / a.spd < 0.3f && p.dodgeT <= 0f)
+                {
+                    if (p.botHold) p.botHold = false;
+                    var side = Vector3.Cross(Vector3.up, G.Flat(a.vel).normalized);
+                    p.PressDodge(side);
+                }
+                if (a.yellow && tHit < 0.6f) return true;
+            }
+            foreach (var e in M.enemies)
+            {
+                if (e is TwinGoblin tw && !tw.dead && tw.state == "wave")
+                {
+                    var o = G.Flat(p.transform.position - tw.transform.position);
+                    float along = Vector3.Dot(o, tw.WaveDir);
+                    var sideV = o - tw.WaveDir * along;
+                    if (along > 0f && sideV.magnitude < SwordWave.LANE_W * 0.5f + 0.8f)
+                    {
+                        var away = sideV.magnitude > 0.05f ? sideV.normalized : Vector3.Cross(Vector3.up, tw.WaveDir);
+                        p.botMove = new Vector2(away.x, away.z);   // 띠 밖으로 비켜섬
+                        if (tw.HitIn < 0.2f && p.dodgeT <= 0f) p.PressDodge(away);
+                        return true;
+                    }
+                }
+            }
+            foreach (var w in M.waves)
+            {
+                if (w == null || w.reflected) continue;
+                var o = G.Flat(p.transform.position - w.transform.position);
+                float along = Vector3.Dot(o, w.dir);
+                var sideV = o - w.dir * along;
+                if (along > 0f && along < SwordWave.SPEED * 0.3f && sideV.magnitude < SwordWave.LANE_W * 0.5f + 0.6f && p.dodgeT <= 0f)
+                {
+                    var away = sideV.magnitude > 0.05f ? sideV.normalized : Vector3.Cross(Vector3.up, w.dir);
+                    p.PressDodge(away);
+                    return true;
+                }
+            }
+            return false;
         }
     }
 }

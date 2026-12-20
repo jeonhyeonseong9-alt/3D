@@ -1,0 +1,302 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Ptc
+{
+    /// 몬스터 공통(Godot 판 enemy.gd의 규칙): 체력 · 피격 깜빡임 · 밀려남 · 경직 · 공격 예고 빛 · 보초와 경계 · 공격 토큰 · 아머.
+    /// 예고 빛: "red" = 패링 가능, "yellow" = 회피만 가능, "blue" = 차징 패링을 누르고 버티기(보스).
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public abstract partial class Enemy : MonoBehaviour
+    {
+        public static readonly Color RED = new Color(1f, 0.18f, 0.22f), YELLOW = new Color(1f, 0.82f, 0.15f), BLUE = new Color(0.3f, 0.62f, 1f);
+        public static readonly Color ARMOR_COL = new Color(1f, 0.55f, 0.1f);
+        public const float FLARE_LEAD = 0.42f, REACT_T = 0.55f;
+
+        public int hp = 30, maxHp = 30;
+        public bool dead;
+        public float radius = 0.5f, stun;
+        public Vector3 knock;
+        public bool hasToken, alerted, engaged;
+        public float hearT = -1f, reactT, benchT;
+        public float waitT;   // 공격 차례를 기다린 시간(오래 기다린 적이 먼저)
+        public string state = "wait", kind = "red";
+        public float t;
+        public bool stunVisible;
+        public float hpShown = 1f, hpTrail = 1f;
+        public float BarY { get; protected set; } = 1.75f;
+        public bool Melee { get; protected set; } = true;   // 근접 적만 포위 자리 · 근접 토큰을 씀
+
+        protected float yaw;
+        protected CharacterController cc;
+        protected Transform vis, body;
+        protected Light glow;
+        protected readonly List<Material> flashMats = new List<Material>(), glowMats = new List<Material>();
+        readonly List<Color> flashBase = new List<Color>();
+        readonly HpTrail trail = new HpTrail();
+        float flash;
+        Vector3 home, idleTo;
+        float idleT;
+        bool outlineOn;
+        List<MeshRenderer> outlineRends;
+        static Material _hull;
+
+        protected static GameMain M => GameMain.I;
+        public virtual Vector3 AimPoint => transform.position + Vector3.up * 0.9f;
+        public Vector3 Fwd => G.Fwd(yaw);
+        /// 공격이 닿기까지 남은 시간(봇 · 화면 경고용). 공격 준비 중이 아니면 무한대.
+        public virtual float HitIn => float.PositiveInfinity;
+        public virtual bool Telegraphing => false;
+        /// "" = 없음, "super" = 피해는 받지만 밀림 · 경직 없음, "hyper" = 피해도 없음
+        public virtual string ArmorNow => "";
+        public virtual bool WantsToken => false;
+
+        public abstract void Build(int depth);
+
+        protected void SetupBase(float barY, float bodyR, float height = 1.2f)
+        {
+            BarY = barY;
+            radius = bodyR;
+            cc = gameObject.AddComponent<CharacterController>();
+            cc.radius = bodyR; cc.height = Mathf.Max(height, bodyR * 2f); cc.center = new Vector3(0, cc.height * 0.5f, 0);
+            cc.skinWidth = 0.03f; cc.minMoveDistance = 0f;
+            vis = Toon.Node(transform, "vis", Vector3.zero).transform;
+            body = Toon.Node(vis, "body", Vector3.zero).transform;
+            glow = Toon.Node(transform, "glow", G.P(0, 1.3f, -0.4f)).AddComponent<Light>();
+            glow.type = LightType.Point; glow.range = 4.5f; glow.intensity = 0f; glow.shadows = LightShadows.None;
+        }
+
+        /// 몸 재질을 모아 둠(맞으면 하얗게 깜빡임). 무기 재질(glowMats)은 빼고.
+        protected void CollectMats(Transform root)
+        {
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>())
+            {
+                var m = r.sharedMaterial;
+                if (m == null || glowMats.Contains(m) || flashMats.Contains(m) || !m.HasProperty("_EmissionColor")) continue;
+                flashMats.Add(m);
+                flashBase.Add(m.GetColor("_EmissionColor"));
+            }
+        }
+
+        public void FaceInstant(Vector3 p) { yaw = G.YawTo(p - transform.position); }
+        public void SetHome(Vector3 p) { home = p; idleTo = p; idleT = Random.Range(0.5f, 2.5f); }
+
+        public void SetGlow(string k, float amt)
+        {
+            if (k == "")
+            {
+                glow.intensity = 0f;
+                foreach (var m in glowMats) m.SetColor("_EmissionColor", Color.black);
+                return;
+            }
+            var c = k == "red" ? RED : k == "blue" ? BLUE : YELLOW;
+            glow.color = c;
+            glow.intensity = 1f + amt * 5f;
+            foreach (var m in glowMats) m.SetColor("_EmissionColor", c * (0.6f + amt * 3f) * 0.45f);
+        }
+
+        public virtual void TakeDamage(int dmg, Vector3 dir, bool big)
+        {
+            if (dead) return;
+            if (ArmorNow == "hyper") return;
+            hp -= dmg;
+            if (!alerted) Alert(0.15f);
+            knock = G.Flat(dir).normalized * (big ? 5.5f : 3.5f);
+            flash = 1f;
+            Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f));
+            Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 30 : 14, 5f, 0.06f);
+            M.hud.PopText(AimPoint + Vector3.up * 0.7f, dmg.ToString(), big ? G.C("ffcf4a") : Color.white, big ? 0.9f : 0.6f);
+            if (ArmorNow == "super") knock = Vector3.zero;
+            else if (big) Interrupt(0.6f);
+            if (hp <= 0) Die();
+        }
+
+        /// 공격을 끊고 잠깐 멈춤(하위 클래스에서 상태 정리). 토큰도 돌려줌.
+        public virtual void Interrupt(float tt)
+        {
+            stun = Mathf.Max(stun, tt);
+            SetGlow("", 0f);
+            GiveBackToken();
+        }
+
+        /// 기절(회중시계 등). 아머가 있으면 안 걸림.
+        public void StunFor(float tt)
+        {
+            if (dead || ArmorNow != "") return;
+            Interrupt(tt);
+            stunVisible = true;
+        }
+
+        public virtual void GrantToken() { hasToken = true; }
+
+        protected void GiveBackToken()
+        {
+            if (hasToken) { hasToken = false; M.ReleaseToken(this); }
+        }
+
+        /// 공격 타이밍 섬광: 큰 십자 빛 + 전용 효과음(빨강이면 이때 패링, 노랑이면 이때 회피)
+        protected void FlashCue(Vector3 pos, string k)
+        {
+            if (k == "blue")
+            {
+                Fx.Flare(pos, Color.Lerp(BLUE, Color.white, 0.15f), 5f);
+                Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f);
+                return;
+            }
+            var c = k == "red" ? RED : YELLOW;
+            Fx.Flare(pos, Color.Lerp(c, Color.white, 0.1f), k == "red" ? 3.6f : 4.2f);
+            Sfx.Play(k == "red" ? "glint" : "glint_y");
+        }
+
+        protected virtual void Die()
+        {
+            dead = true;
+            GiveBackToken();
+            SetGlow("", 0f);
+            SetOutline(false);
+            stunVisible = false;
+            cc.enabled = false;
+            M.OnEnemyDown(this);
+            Sfx.Play("pop", Random.Range(0.9f, 1.1f));
+            Fx.Burst(AimPoint, G.C("b9a6ff"), 30, 6f, 0.1f, 0.8f);
+            Tw.Run(this, 0.25f, k =>
+            {
+                vis.localScale = k < 0.4f ? Vector3.Lerp(Vector3.one, new Vector3(1.4f, 0.3f, 1.4f), k / 0.4f)
+                                          : Vector3.Lerp(new Vector3(1.4f, 0.3f, 1.4f), Vector3.zero, (k - 0.4f) / 0.6f);
+            }, () => Destroy(gameObject));
+        }
+
+        protected void Move(Vector3 v)
+        {
+            if (!cc.enabled) return;
+            cc.Move((v + knock) * Time.deltaTime);
+            var p = transform.position; p.y = 0f; transform.position = p;
+        }
+
+        protected void FaceTo(Vector3 target, float dt, float rate = 10f)
+        {
+            var d = target - transform.position;
+            if (new Vector2(d.x, d.z).magnitude > 0.01f) yaw = G.LerpAngle(yaw, G.YawTo(d), G.Damp(rate, dt));
+        }
+
+        // ───────── 매 프레임
+
+        void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dead || dt <= 0f) return;
+            transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
+            if (Common(dt)) return;
+            if (M.state != "play" && M.state != "cleared") { Move(Vector3.zero); return; }
+            if (SentryStep(dt)) return;
+            if (!hasToken) waitT += dt;
+            Tick(dt);
+        }
+
+        /// 하위 클래스의 행동(보초 · 경직이 아닐 때만 불림)
+        protected abstract void Tick(float dt);
+
+        /// 공통 처리. 경직 중이면 true.
+        bool Common(float dt)
+        {
+            float f = Mathf.Max(hp, 0) / (float)Mathf.Max(maxHp, 1);
+            hpShown = f;
+            hpTrail = trail.Step(f, Time.unscaledDeltaTime);
+            bool sa = ArmorNow == "super";
+            if (sa != outlineOn) SetOutline(sa);
+            if (flash > 0f)
+            {
+                flash = Mathf.Max(flash - dt * 6f, 0f);
+                for (int i = 0; i < flashMats.Count; i++) flashMats[i].SetColor("_EmissionColor", flashBase[i] + Color.white * flash * 0.7f);
+            }
+            knock = Vector3.MoveTowards(knock, Vector3.zero, 30f * dt);
+            if (stun > 0f)
+            {
+                stun -= dt;
+                vis.localRotation = G.R(0, 0, Mathf.Sin(stun * 18f) * 0.12f);
+                if (stun <= 0f) { vis.localRotation = Quaternion.identity; stunVisible = false; }
+                Move(Vector3.zero);
+                return true;
+            }
+            return false;
+        }
+
+        // ───────── 보초 · 경계
+
+        /// 아직 플레이어를 못 봤으면 제자리 근처를 어슬렁거림. 막 알아챈 순간("!")은 노려봄. true면 평소 행동을 건너뜀.
+        bool SentryStep(float dt)
+        {
+            if (alerted)
+            {
+                if (reactT <= 0f) return false;
+                reactT -= dt;
+                FaceTo(M.player.transform.position, dt, 9f);
+                IdleAnim(Vector3.zero, dt);
+                Move(Vector3.zero);
+                return true;
+            }
+            if (hearT > 0f) { hearT -= dt; if (hearT <= 0f) { Alert(0.35f, false); return true; } }
+            if (M.CanSeePlayer(this)) { Alert(); return true; }
+            idleT -= dt;
+            if (idleT <= 0f)
+            {
+                idleT = Random.Range(1.6f, 3.6f);
+                if (Random.value < 0.6f) idleTo = M.OnNav(home + new Vector3(Random.Range(-2.5f, 2.5f), 0, Random.Range(-2.5f, 2.5f)), home);
+                else { idleTo = transform.position; yaw += Random.Range(-1.6f, 1.6f); }   // 두리번
+            }
+            var off = G.Flat(idleTo - transform.position);
+            var v = off.magnitude > 0.3f ? M.NavDir(transform.position, idleTo) * 1.2f : Vector3.zero;
+            if (v != Vector3.zero) FaceTo(transform.position + v, dt, 5f);
+            IdleAnim(v, dt);
+            Move(v);
+            return true;
+        }
+
+        protected virtual void IdleAnim(Vector3 v, float dt) { }
+
+        /// 플레이어를 알아챔: 머리 위에 빨간 "!" + react초 뒤 공격 시작. 길로 12m 안의 동료도 깨어남(shout).
+        public void Alert(float react = REACT_T, bool shout = true)
+        {
+            if (alerted || dead) return;
+            alerted = true;
+            hearT = -1f;
+            reactT = react;
+            var l = Label3.Make("!", RED, 150);
+            l.transform.SetParent(transform, false);
+            l.transform.localPosition = Vector3.up * (BarY + 0.75f);
+            var lt = l.transform;
+            lt.localScale = Vector3.one * 0.2f;
+            Tw.Run(l, 0.12f, k => lt.localScale = Vector3.one * Mathf.LerpUnclamped(0.2f, 1.15f, G.EaseOutBack(k)), () =>
+                Tw.Run(l, 0.08f, k => lt.localScale = Vector3.one * Mathf.Lerp(1.15f, 1f, k), () =>
+                    Tw.Run(l, 0.25f, k => l.Alpha = 1f - k, () => Destroy(l.gameObject), 0.55f)));
+            Sfx.Play("glint", 1.6f, -10f);
+            if (shout) M.OnEnemyAlert(this);
+        }
+
+        // ───────── 슈퍼아머 주황 테두리(몸 위에 조금 크게 겹쳐 그리는 뒤집힌 껍질)
+
+        void SetOutline(bool on)
+        {
+            outlineOn = on;
+            if (_hull == null)
+            {
+                _hull = new Material(Shader.Find("Ptc/Hull"));
+                _hull.SetColor("_BaseColor", ARMOR_COL);
+                _hull.SetFloat("_Grow", 0.09f);
+            }
+            if (outlineRends == null)
+            {
+                outlineRends = new List<MeshRenderer>();
+                foreach (var r in vis.GetComponentsInChildren<MeshRenderer>()) outlineRends.Add(r);
+            }
+            foreach (var r in outlineRends)
+            {
+                if (r == null) continue;
+                var ms = new List<Material>();
+                r.GetSharedMaterials(ms);
+                ms.Remove(_hull);
+                if (on) ms.Add(_hull);
+                r.SetSharedMaterials(ms);
+            }
+        }
+    }
+}

@@ -353,7 +353,7 @@ namespace Ptc
             atkDir = atkT >= 0f ? -atkDir : 1f;
             // 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌
             var camFwd = G.Fwd(M.camYaw);
-            Goblin best = null;
+            Enemy best = null;
             float bestD = 3.4f;
             foreach (var e in M.enemies)
             {

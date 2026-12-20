@@ -25,7 +25,7 @@ namespace Ptc
         float heartPop;
 
         class Bar { public RectTransform r; public Image fill, trail; public Text stun; }
-        readonly Dictionary<Goblin, Bar> bars = new Dictionary<Goblin, Bar>();
+        readonly Dictionary<Enemy, Bar> bars = new Dictionary<Enemy, Bar>();
         class Pop { public RectTransform r; public Text t; public Vector3 world; public float age, k; public Color c; }
         readonly List<Pop> pops = new List<Pop>();
 
@@ -321,7 +321,7 @@ namespace Ptc
                 b.trail.fillAmount = e.hpTrail;
                 b.stun.gameObject.SetActive(e.stunVisible && e.stun > 0f);
             }
-            var gone = new List<Goblin>();
+            var gone = new List<Enemy>();
             foreach (var kv in bars) if (kv.Key == null || kv.Key.dead) { Destroy(kv.Value.r.gameObject); gone.Add(kv.Key); }
             foreach (var g in gone) bars.Remove(g);
 

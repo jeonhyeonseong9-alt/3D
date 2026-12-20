@@ -21,7 +21,7 @@ namespace Ptc
         public const int CHAR_LAYER = 2;   // Ignore Raycast: 카메라 팔이 캐릭터에 걸리지 않게
 
         public Player player;
-        public readonly List<Goblin> enemies = new List<Goblin>();
+        public readonly List<Enemy> enemies = new List<Enemy>();
         public Hud hud;
         public string state = "play";
         public float camYaw, camPitch = -0.62f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
@@ -33,12 +33,11 @@ namespace Ptc
         Transform camRig;
         Camera cam;
         float arm = CAM_ARM, shake, fovKick, t;
-        Goblin melee;
         float meleeRest;
         // 시간 연출
         float hsEnd, slowStart = -1f, slowMin = SLOW_MIN, slowTotal = SLOW_TOTAL, slowFrom = 1f, lastParry = -10f;
         int parryChain;
-        readonly Dictionary<Goblin, float> slotTarget = new Dictionary<Goblin, float>();
+        readonly Dictionary<Enemy, float> slotTarget = new Dictionary<Enemy, float>();
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -162,8 +161,12 @@ namespace Ptc
         {
             foreach (var e in enemies) if (e) Destroy(e.gameObject);
             enemies.Clear();
-            melee = null;
             slotTarget.Clear();
+            tokens.Clear();
+            foreach (var a in arrows.ToArray()) if (a) Destroy(a.gameObject);
+            foreach (var w in waves.ToArray()) if (w) Destroy(w.gameObject);
+            arrows.Clear(); waves.Clear();
+            foreach (var tg in FindObjectsByType<Telegraph>(FindObjectsInactive.Include)) Destroy(tg.gameObject);
             Fx.Clear();
             if (level) { level.gameObject.SetActive(false); Destroy(level.gameObject); }
             var rng = new Rng(Random.Range(1, int.MaxValue));
@@ -204,6 +207,12 @@ namespace Ptc
                 foreach (var c in D.FloorCells())
                     if (!D.IsPrepCell(c) && !D.IsChestCell(c) && (D.Center(c) - spawn).magnitude > 8f) cells.Add(c);
             rng.Shuffle(cells);
+            // 구성(Godot 판과 같음): 궁수 = 적 수의 25%(1~5), 쌍칼 고블린 = 1-3부터 (깊이 − 3) ÷ 2 (1~4), 나머지는 고블린
+            int archers = Mathf.Clamp(Mathf.FloorToInt(n * 0.25f + 0.5f), 1, 5);   // Godot round()처럼 .5는 올림
+            int twins = floor < TWIN_FLOOR ? 0 : Mathf.Clamp((depth - 3) / 2, 1, 4);
+            var kinds = new List<int>();
+            for (int i = 0; i < n; i++) kinds.Add(i < archers ? 1 : i < archers + twins ? 2 : 0);
+            rng.Shuffle(kinds);
             var used = new List<Vector3>();
             foreach (var c in cells)
             {
@@ -214,15 +223,46 @@ namespace Ptc
                 if (!ok) continue;
                 pos = OnNav(pos, pos);
                 used.Add(pos);
-                var g = new GameObject("Goblin") { layer = CHAR_LAYER };
+                int kind = kinds[enemies.Count];
+                var g = new GameObject(kind == 1 ? "Archer" : kind == 2 ? "TwinGoblin" : "Goblin") { layer = CHAR_LAYER };
                 g.transform.position = pos;
-                var gb = g.AddComponent<Goblin>();
-                gb.Build(depth);
-                gb.FaceInstant(pos + new Vector3(rng.Range(-1f, 1f), 0, rng.Range(-1f, 1f)));
-                gb.SetHome(pos);
-                gb.atkCd = rng.Range(0.6f, 1.6f);
-                enemies.Add(gb);
+                Enemy e = kind == 1 ? g.AddComponent<Archer>() : kind == 2 ? g.AddComponent<TwinGoblin>() : (Enemy)g.AddComponent<Goblin>();
+                e.Build(depth);
+                e.FaceInstant(pos + new Vector3(rng.Range(-1f, 1f), 0, rng.Range(-1f, 1f)));
+                e.SetHome(pos);
+                if (e is Goblin gb) gb.atkCd = rng.Range(0.6f, 1.6f);
+                enemies.Add(e);
             }
+        }
+
+        public const int TWIN_FLOOR = 3;
+
+        /// from에서 dir로 벽에 닿기까지 거리(최대 maxd)
+        public float RayLen(Vector3 from, Vector3 dir, float maxd) =>
+            Physics.Raycast(from, dir, out var h, maxd, WALL_MASK, QueryTriggerInteraction.Ignore) ? h.distance : maxd;
+
+        float lastNope = -10f;
+
+        /// 패링 불가 공격에 패링을 눌렀을 때: "패링 불가! 회피!"(너무 자주 뜨지 않게)
+        public void DodgeOnlyWarn(Vector3 pos)
+        {
+            if (Time.realtimeSinceStartup - lastNope < 0.6f) return;
+            lastNope = Time.realtimeSinceStartup;
+            Sfx.Play("nope", 1f, -2f);
+            hud.PopText(player.Chest + Vector3.up * 0.6f, "패링 불가! 회피!", Enemy.YELLOW, 0.7f);
+        }
+
+        public Enemy NearestEnemy(Vector3 from, float maxd, Enemy except)
+        {
+            Enemy best = null;
+            float bd = maxd;
+            foreach (var e in enemies)
+            {
+                if (e == null || e.dead || e == except) continue;
+                float d = Vector3.Distance(e.AimPoint, from);
+                if (d < bd) { bd = d; best = e; }
+            }
+            return best;
         }
 
         void ClosePrep()
@@ -282,7 +322,7 @@ namespace Ptc
 
         NavMeshPath _navPath;
         NavMeshPath navPath => _navPath ??= new NavMeshPath();   // 생성자(필드 초기화)에서 만들면 쓸 수 없는 객체가 됨
-        const int WALL_MASK = 1 << 0;
+        public const int WALL_MASK = 1 << 0;
 
         /// from에서 to로 가려면 지금 어느 쪽으로 걸어야 하는지(벽을 돌아가는 길). 길이 1인 수평 벡터.
         public Vector3 NavDir(Vector3 from, Vector3 to, int areas = Level.ENEMY_AREAS)
@@ -323,7 +363,7 @@ namespace Ptc
         const float SIGHT_R = 17.5f, SIGHT_COS = 0.34f, HEAR_R = 3.5f;
 
         /// 적이 플레이어를 볼 수 있나: 준비방을 나온 뒤에만, 앞쪽 시야각 안 + 벽에 안 가림(가까우면 소리로 앎)
-        public bool CanSeePlayer(Goblin g)
+        public bool CanSeePlayer(Enemy g)
         {
             if (!prepDone || introT > 0f || player.hp <= 0) return false;
             var to = G.Flat(player.transform.position - g.transform.position);
@@ -334,7 +374,7 @@ namespace Ptc
         }
 
         /// 한 마리가 알아채면 길로 12m 안의 동료가 0.5~1초 뒤에 따라 깨어남
-        public void OnEnemyAlert(Goblin src)
+        public void OnEnemyAlert(Enemy src)
         {
             Sfx.Play("warn", 1.4f, -14f);
             foreach (var e in enemies)
@@ -384,39 +424,89 @@ namespace Ptc
             if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") StartRun();
         }
 
-        // ───────── 공격 토큰(근접 공격은 한 번에 한 마리) + 포위 자리
+        // ───────── 공격 토큰: 한 번에 공격하는 적은 최대 2마리, 그중 근접은 1마리(Godot 판 ATTACK_TOKENS · MELEE_TOKENS)
+
+        public const int ATTACK_TOKENS = 2, MELEE_TOKENS = 1;
+        const float TOKEN_GAP = 0.55f;   // 두 공격이 겹치지 않게 간격(엇박자로 들어옴)
+        float tokenGap;
+        readonly List<Enemy> tokens = new List<Enemy>();
+        public readonly List<Arrow> arrows = new List<Arrow>();
+        public readonly List<SwordWave> waves = new List<SwordWave>();
+
+        int MeleeHolders() { int n = 0; foreach (var e in tokens) if (e.Melee) n++; return n; }
 
         void UpdateTokens(float dt)
         {
-            if (melee != null && (melee.dead || !melee.hasToken)) melee = null;
+            tokens.RemoveAll(e => e == null || e.dead || !e.hasToken);
             meleeRest -= dt;
-            if (melee != null || meleeRest > 0f || player.hp <= 0) return;
-            Goblin best = null;
-            float bd = 1e9f;
+            tokenGap -= dt;
+            if (player.hp <= 0 || tokens.Count >= ATTACK_TOKENS || tokenGap > 0f) return;
+            Enemy best = null;
+            float bs = float.PositiveInfinity;
+            bool meleeFree = MeleeHolders() < MELEE_TOKENS && meleeRest <= 0f;
             foreach (var e in enemies)
             {
-                if (!e.WantsToken) continue;
-                float d = (e.transform.position - player.transform.position).sqrMagnitude;
-                if (d < bd) { bd = d; best = e; }
+                if (e == null || e.dead || e.hasToken || !e.WantsToken) continue;
+                if (e.Melee && !meleeFree) continue;   // 근접 적은 한 번에 한 마리씩
+                float s = TokenScore(e);
+                if (s < bs) { bs = s; best = e; }
             }
-            if (best) { melee = best; best.GrantToken(); }
+            if (best) { tokens.Add(best); best.waitT = 0f; best.GrantToken(); tokenGap = TOKEN_GAP; }
         }
 
-        public void ReleaseToken(Goblin g)
+        /// 누구에게 먼저 공격 차례를 줄지(낮을수록 먼저, Godot 판과 같은 식):
+        /// 가까울수록 · 오래 기다렸을수록 먼저, 벽 너머는 거의 안 줌, 이미 공격 중인 적과 같은 방향이면 뒤로,
+        /// 화면 밖(뒤쪽)은 나중에, 화면 가운데에 가까울수록 먼저.
+        float TokenScore(Enemy e)
         {
-            if (melee == g) { melee = null; meleeRest = MELEE_REST; }
+            var pp = player.transform.position;
+            float s = Vector3.Distance(e.transform.position, pp) * 0.3f - e.waitT * 0.5f;
+            if (!HasLos(e.transform.position, pp)) s += 40f;
+            var my = G.Flat(e.transform.position - pp);
+            foreach (var h in tokens)
+            {
+                if (h == null) continue;
+                var hd = G.Flat(h.transform.position - pp);
+                if (my.magnitude > 0.01f && hd.magnitude > 0.01f)
+                {
+                    float ang = Vector3.Angle(my, hd) * Mathf.Deg2Rad;
+                    if (ang < 1.3f) s += (1.3f - ang) * 8f;
+                }
+            }
+            var vp = cam.WorldToViewportPoint(e.AimPoint);
+            if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) return s + 8f;
+            var aspect = (float)cam.pixelHeight / Mathf.Max(cam.pixelWidth, 1);
+            return s + new Vector2(vp.x - 0.5f, (vp.y - 0.5f) * aspect).magnitude * 4f;
+        }
+
+        /// 바깥 원의 쌍칼 고블린이 그 자리에서 검기를 쏘려 할 때: 원거리 토큰(근접 칸은 쓰지 않음)
+        public bool TryRangedToken(Enemy e)
+        {
+            tokens.RemoveAll(x => x == null || x.dead || !x.hasToken);
+            if (tokens.Count >= ATTACK_TOKENS || tokenGap > 0f || e.hasToken) return false;
+            e.hasToken = true;
+            e.waitT = 0f;
+            tokens.Add(e);
+            tokenGap = TOKEN_GAP;
+            return true;
+        }
+
+        public void ReleaseToken(Enemy g)
+        {
+            if (tokens.Remove(g) && g.Melee) meleeRest = MELEE_REST;
         }
 
         /// 기다리는 적들을 플레이어 둘레에 고르게 나눠 세움(지금 서 있는 순서를 지키며 가장 덜 움직이게)
         void UpdateSlots()
         {
             var pp = player.transform.position;
-            // 알아챈 적 중 가까운 3마리만 안쪽 포위(공격 순서를 받음), 나머지는 6.5m 밖에서 서성임
-            var near = new List<Goblin>();
-            foreach (var e in enemies) if (!e.dead && e.alerted) near.Add(e);
-            near.Sort((a, b) => (a.transform.position - pp).sqrMagnitude.CompareTo((b.transform.position - pp).sqrMagnitude));
+            // 알아챈 근접 적 중 가까운 3마리만 안쪽 포위(공격 순서를 받음), 나머지는 6.5m 밖. 방금 공격한 적은 잠깐 뒤로.
+            var near = new List<Enemy>();
+            foreach (var e in enemies) if (!e.dead && e.alerted && e.Melee) near.Add(e);
+            float Key(Enemy e) => (e.transform.position - pp).magnitude + (e.benchT > 0f ? 4f : 0f);
+            near.Sort((a, b) => Key(a).CompareTo(Key(b)));
             for (int i = 0; i < near.Count; i++) near[i].engaged = i < ENGAGE_MAX || near[i].hasToken;
-            var list = new List<(Goblin g, float a)>();
+            var list = new List<(Enemy g, float a)>();
             foreach (var e in near)
             {
                 if (e.hasToken) continue;
@@ -439,7 +529,7 @@ namespace Ptc
             for (int i = 0; i < n; i++) slotTarget[list[i].g] = off + i * step;
         }
 
-        public Vector3 SlotWorld(Goblin g)
+        public Vector3 SlotWorld(Enemy g)
         {
             var pp = player.transform.position;
             if (!slotTarget.TryGetValue(g, out float a))
@@ -451,7 +541,7 @@ namespace Ptc
             return OnNav(p, g.transform.position);
         }
 
-        public Vector3 Separation(Goblin g)
+        public Vector3 Separation(Enemy g)
         {
             var v = Vector3.zero;
             foreach (var e in enemies)
@@ -536,7 +626,7 @@ namespace Ptc
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
         }
 
-        public void OnEnemyDown(Goblin g)
+        public void OnEnemyDown(Enemy g)
         {
             stats["kills"]++;
             AddShake(0.25f);

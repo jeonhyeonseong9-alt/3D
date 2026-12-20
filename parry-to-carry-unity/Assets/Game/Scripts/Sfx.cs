@@ -92,6 +92,9 @@ namespace Ptc
                 if (t > 0.8f) v += Mathf.Sin(TAU * 180f * t) * Mathf.Exp(-(t - 0.8f) * 25f) * 0.4f;
                 return v;
             });
+            lib["arrow"] = Make("arrow", 0.25f, t => Mathf.Sin(TAU * (240f - 60f * t) * t) * Mathf.Exp(-t * 18f) * 0.5f + Mathf.Sin(TAU * 960f * t) * Mathf.Exp(-t * 30f) * 0.15f + Noise() * Mathf.Exp(-t * 70f) * 0.3f);
+            lib["nope"] = Make("nope", 0.2f, t => Lowpass(Mathf.Sign(Mathf.Sin(TAU * 150f * t)), 0.3f) * Mathf.Exp(-t * 8f) * 0.35f);
+            lib["vanish"] = Make("vanish", 0.28f, t => { float k = t / _dur; float n = Noise(); float hp = n - Lowpass(n, 0.05f + 0.4f * k); return hp * k * k * 0.8f * (k < 0.92f ? 1f : (1f - k) / 0.08f); });
             lib["heal"] = Make("heal", 0.6f, t =>
             {
                 int i = Mathf.Min((int)(t / 0.08f), 3);
