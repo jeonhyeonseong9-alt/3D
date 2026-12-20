@@ -50,7 +50,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -154,10 +154,48 @@ namespace Ptc
         public void StartRun(int startFloor = 1)
         {
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
+            equipped.Clear();   // 쓰러지면 유물을 모두 잃음
+            slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
             floor = startFloor;
             EnterFloor();
+        }
+
+        // ───────── 상자: 회복 물약(하트 +2). 1-1~2-5의 35% 각인 카드 고르기는 계열 · 각인 시스템이 들어올 때(T-008).
+
+        void OpenChest()
+        {
+            level.OpenChest();
+            var top = level.chestPos + Vector3.up;
+            Sfx.Play("glint", 0.9f, -2f);
+            Fx.Flare(top, G.C("ffe9a0"), 2.6f);
+            player.hp = Mathf.Min(player.hp + 2, Player.MAX_HP);
+            stats["chests"]++;
+            Sfx.Play("heal");
+            Fx.Burst(top, G.C("ff7a9a"), 24, 4f, 0.08f);
+            hud.Banner("회복 물약", "하트 +2", G.C("ff7a9a"), 0.9f);
+        }
+
+        // ───────── 유물(장착 칸은 보스를 쓰러뜨릴 때마다 1칸씩 열림)
+
+        public readonly List<string> equipped = new List<string>();
+        public int slotsOpen;
+
+        public bool HasRelic(string id) => equipped.Contains(id);
+
+        /// 유물을 얻음(보스 보상. 테스트할 때는 eval로 직접 부름): 칸을 1칸 열고 바로 끼움.
+        public void GiveRelic(string id, Vector3? from = null)
+        {
+            if (!Relics.LIST.ContainsKey(id) || HasRelic(id)) return;
+            slotsOpen = Mathf.Min(Mathf.Max(slotsOpen, equipped.Count + 1), Relics.MAX_SLOTS);
+            equipped.Add(id);
+            var col = Relics.ColorOf(id);
+            var top = from ?? player.Chest + Vector3.up * 1.2f;
+            Sfx.Play("goal");
+            Fx.Burst(top, col, 40, 6f, 0.09f);
+            player.OnRelicsChanged();
+            hud.Banner($"{Relics.TYPE_NAME[Relics.TypeOf(id)]} 유물 · {Relics.NameOf(id)}", Relics.LIST[id].desc, col, 2.4f);
         }
 
         void EnterFloor()
@@ -318,6 +356,7 @@ namespace Ptc
                 if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();
                 if (state == "play" && prepDone && Remaining == 0) RoomCleared();
                 if (state == "cleared" && !moving && G.Flat(pp - level.gatePos).magnitude < 1.4f) NextFloor();
+                if (level.HasChest && !level.chestOpened && G.Flat(pp - level.chestPos).magnitude < 1.7f) OpenChest();
             }
         }
 

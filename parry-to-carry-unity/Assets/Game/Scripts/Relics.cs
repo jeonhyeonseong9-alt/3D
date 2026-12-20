@@ -3,54 +3,35 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 유물 5종(Godot 판 relics.gd). 스테이지의 1·3·5층 상자에서 카드 3장 중 하나를 골라 얻고,
-    /// 인벤토리에 보관하다가 검의 장착 칸에 끼워야 효과가 납니다.
-    /// - 발동 유물(active): 무언가를 하면 효과가 터짐. 최대 2개 장착.
-    /// - 지속 유물(passive): 끼워 두는 동안 늘 효과가 있음. 최대 2개 장착.
+    /// 유물(기획서 기준 2종). 검에 끼우는 장비로, 보스를 쓰러뜨릴 때마다 1개를 얻고 장착 칸도 1칸씩 열림
+    /// (시작 0칸 → 1스테이지 보스 후 1칸 → 2스테이지 보스 후 2칸). 1스테이지 보스에서 2개 중 1개를 고르고, 남은 1개는 2스테이지 보스에서.
+    /// 유물이 2개, 칸도 최대 2칸이라 얻은 유물은 언제나 바로 빈 칸에 끼워짐(보관함 · 바꿔 끼우기가 필요 없음).
+    /// 쓰러지면 모두 잃음.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Relics
     {
         public class Info { public string name, type, desc, icon; public Color color; }
 
-        public static readonly string[] ORDER = { "bell", "pocket_watch", "crit_shield", "black_heart", "crystal" };
-        public static readonly Dictionary<string, int> TYPE_MAX = new Dictionary<string, int> { { "active", 2 }, { "passive", 2 } };
+        public const string CRIT_SHIELD = "crit_shield", CRYSTAL = "crystal";
+        public static readonly string[] ORDER = { CRIT_SHIELD, CRYSTAL };
+        public const int MAX_SLOTS = 2;
+        public const float SHARD_REGEN = 10f;
         public static readonly Dictionary<string, string> TYPE_NAME = new Dictionary<string, string> { { "active", "발동" }, { "passive", "지속" } };
-        public static readonly Dictionary<string, Color> TYPE_COL = new Dictionary<string, Color> { { "active", G.C("ff9a4a") }, { "passive", G.C("6ad1ff") } };
-
-        public static readonly Vector2Int BELL_DMG = new Vector2Int(8, 12);
-        public const float BELL_R = 4.2f;
-        public const int WATCH_NEED = 5;
-        public const float WATCH_R = 10f, WATCH_STUN = 3f, SHARD_REGEN = 10f;
 
         public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
         {
-            { "bell", new Info { name = "고대의 종", type = "active", color = G.C("ffc93c"), icon = "relic_bell",
-                desc = "패링에 성공하면 주변에 충격파(대미지 8~12)를 일으켜 적을 밀쳐냅니다." } },
-            { "pocket_watch", new Info { name = "회중시계", type = "active", color = G.C("4fd8ff"), icon = "relic_watch",
-                desc = "차징 패링을 5번 성공하면 준비됩니다. E 키를 누르면 넓은 범위의 적들을 3초 동안 어질어질하게 만듭니다." } },
-            { "crit_shield", new Info { name = "회심의 방패", type = "active", color = G.C("ff6a4a"), icon = "relic_shield",
-                desc = "차징 패링으로 노란 빛 강공격도 패링할 수 있습니다. (고블린 회전베기 · 쌍칼 검기 튕겨내기 · 궁수 마법 화살 되받아치기)" } },
-            { "black_heart", new Info { name = "검은 심장", type = "passive", color = G.C("b04dff"), icon = "relic_black_heart",
-                desc = "패링 판정 시간이 절반으로 줄어드는 대신, 강화 평타와 회전베기의 대미지가 10씩 늘어납니다." } },
-            { "crystal", new Info { name = "수정 파편", type = "passive", color = G.C("8affe0"), icon = "relic_crystal",
-                desc = "공격(일반·강공격)을 한 번 막아 주는 방어막을 두릅니다. 방어막이 깨지고 10초가 지나면 다시 생깁니다." } },
+            { CRIT_SHIELD, new Info { name = "회심의 방패", type = "active", color = G.C("ff6a4a"), icon = "relic_shield",
+                desc = "차징 패링으로 노란 강공격도 받아칩니다. (고블린 회전베기 · 쌍칼 검기 · 궁수 마법 화살)" } },
+            { CRYSTAL, new Info { name = "수정 파편", type = "passive", color = G.C("8affe0"), icon = "relic_crystal",
+                desc = "공격 한 번을 막는 방어막. 깨지면 10초 뒤 다시 생깁니다." } },
         };
-
-        static readonly Dictionary<string, Sprite> icons = new Dictionary<string, Sprite>();
 
         public static Color ColorOf(string id) => LIST[id].color;
         public static string NameOf(string id) => LIST[id].name;
         public static string TypeOf(string id) => LIST[id].type;
-
         public static Sprite Icon(string id) => UiKit.Icon(LIST[id].icon);
-
-        public static int CountType(IList<string> equipped, string type)
-        {
-            int n = 0;
-            foreach (var id in equipped) if (!string.IsNullOrEmpty(id) && TypeOf(id) == type) n++;
-            return n;
-        }
     }
+
 
     /// 다크소울식 '방금 잃은 체력' 흰 줄(Godot 판 hp_trail.gd). 시간은 실제 시간 기준.
     public class HpTrail

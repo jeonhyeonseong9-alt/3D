@@ -16,6 +16,7 @@ namespace Ptc
         readonly List<Image> stam = new List<Image>();
         Image parryFill, flash, slowVeil;
         Text stat, hint, clickHint, bannerMain, bannerSub;
+        readonly List<Image> relicSlots = new List<Image>(), relicIcons = new List<Image>();
         CanvasGroup bannerGroup, deadGroup;
         Text deadStats;
         float flashA, flashDecay = 4f, bannerT = -1f, bannerHold;
@@ -90,6 +91,23 @@ namespace Ptc
             parryFill = Img("parry", pr, G.C("ffd27a"));
             Stretch(parryFill.rectTransform);
             parryFill.type = Image.Type.Filled; parryFill.fillMethod = Image.FillMethod.Horizontal; parryFill.sprite = WhiteSprite();
+
+            // 유물 칸: 패링 막대 아래. 열린 칸만 보이고, 빈 칸은 테두리만. 수정 파편은 다시 생기는 동안 흐리게.
+            for (int i = 0; i < Relics.MAX_SLOTS; i++)
+            {
+                var sbg = Img("relic_slot", panel, new Color(0.08f, 0.06f, 0.12f, 0.75f));
+                var r = sbg.rectTransform;
+                r.anchorMin = r.anchorMax = new Vector2(0, 1); r.pivot = new Vector2(0, 0.5f);
+                r.sizeDelta = new Vector2(34, 34);
+                r.anchoredPosition = new Vector2(2 + i * 40, -110);
+                var ol = sbg.gameObject.AddComponent<Outline>();
+                ol.effectColor = new Color(1, 1, 1, 0.25f); ol.effectDistance = new Vector2(1, -1);
+                var ic = Img("relic_icon", r, Color.white);
+                Stretch(ic.rectTransform);
+                ic.rectTransform.offsetMin = new Vector2(4, 4); ic.rectTransform.offsetMax = new Vector2(-4, -4);
+                ic.preserveAspect = true;
+                relicSlots.Add(sbg); relicIcons.Add(ic);
+            }
 
             // 오른쪽 위: 기록
             stat = Label(root, "", 18, new Color(1, 1, 1, 0.75f), TextAnchor.UpperRight, F_BODY);
@@ -279,6 +297,19 @@ namespace Ptc
                 if (i == p.hp && heartPop > 0f) s = 1f + heartPop * 0.35f;
                 hearts[i].rectTransform.localScale = Vector3.one * s;
                 hearts[i].rectTransform.localRotation = Quaternion.Euler(0, 0, i == p.hp ? Mathf.Sin(heartPop * 30f) * 12f * heartPop : 0f);
+            }
+            for (int i = 0; i < relicSlots.Count; i++)
+            {
+                bool open = i < m.slotsOpen;
+                relicSlots[i].gameObject.SetActive(open);
+                if (!open) continue;
+                string id = i < m.equipped.Count ? m.equipped[i] : null;
+                var ic = relicIcons[i];
+                ic.enabled = id != null;
+                if (id == null) continue;
+                ic.sprite = Relics.Icon(id);
+                float a = id == Relics.CRYSTAL && !p.shieldUp ? 0.3f : 1f;   // 방어막이 다시 생기는 중
+                ic.color = new Color(1f, 1f, 1f, a);
             }
             for (int i = 0; i < stam.Count; i++)
             {

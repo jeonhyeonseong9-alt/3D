@@ -77,7 +77,7 @@ namespace Ptc
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
             life -= dt;
-            if (life <= 0f || M.state != "play") { Kill(false); return; }
+            if (life <= 0f || (M.state != "play" && M.state != "cleared")) { Kill(false); return; }
             var prev = transform.position;
             if (deflected)
             {

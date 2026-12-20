@@ -75,6 +75,9 @@ namespace Ptc
             l.type = LightType.Point; l.color = G.C("ffd9b0"); l.intensity = 1.1f; l.range = 6f; l.shadows = LightShadows.None;
             ringMat = Toon.Unshaded(G.A(SPIN_COL, 0f), Toon.Blend.Add);
             chargeRing = Toon.AddMat(transform, Toon.Torus(0.9f, 1.05f), ringMat, new Vector3(0, 0.06f, 0), false).transform;
+            shieldMat = Toon.Unshaded(new Color(0.55f, 1f, 0.9f, 0.16f), Toon.Blend.Add);
+            shieldT = Toon.AddMat(transform, Toon.Sphere(0.85f, 24), shieldMat, new Vector3(0, 0.75f, 0), false).transform;
+            shieldT.gameObject.SetActive(false);
             chargeRing.gameObject.SetActive(false);
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
@@ -188,6 +191,60 @@ namespace Ptc
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
             poseT = -1f;
+            shieldUp = false; shieldCd = 0f;
+            if (shieldT) shieldT.gameObject.SetActive(false);
+        }
+
+        // ───────── 수정 파편 방어막: 공격 한 번을 막고 깨짐, 10초 뒤 다시 생김
+
+        public bool shieldUp;
+        public float shieldCd;
+        Transform shieldT;
+        Material shieldMat;
+
+        /// 유물이 바뀌었을 때(얻음 / 판 초기화)
+        public void OnRelicsChanged()
+        {
+            bool has = M.HasRelic(Relics.CRYSTAL);
+            if (has && !shieldUp && shieldCd <= 0f) RaiseShield();
+            if (!has) { shieldUp = false; shieldCd = 0f; }
+            shieldT.gameObject.SetActive(shieldUp);
+        }
+
+        void RaiseShield()
+        {
+            shieldUp = true;
+            Sfx.Play("pickup", 1.4f, -6f);
+            Fx.Burst(transform.position + Vector3.up * 0.8f, Relics.ColorOf(Relics.CRYSTAL), 20, 3f, 0.06f, 0.4f, 0f);
+        }
+
+        void UpdateShield(float dt)
+        {
+            if (!M.HasRelic(Relics.CRYSTAL)) { if (shieldUp) OnRelicsChanged(); return; }
+            if (!shieldUp)
+            {
+                shieldCd -= dt;
+                if (shieldCd <= 0f) RaiseShield();
+            }
+            shieldT.gameObject.SetActive(shieldUp && !camHide);
+            if (shieldUp) shieldT.localScale = Vector3.one * (1f + Mathf.Sin(time * 3f) * 0.03f);
+        }
+
+        bool ShieldBlock()
+        {
+            if (!shieldUp) return false;
+            shieldUp = false;
+            shieldCd = Relics.SHARD_REGEN;
+            shieldT.gameObject.SetActive(false);
+            invuln = 0.5f;
+            squash = 0.12f;
+            var c = Relics.ColorOf(Relics.CRYSTAL);
+            Sfx.Play("break", 1.3f);
+            Fx.Burst(transform.position + Vector3.up * 0.8f, c, 40, 7f, 0.08f, 0.5f);
+            M.hud.PopText(Chest + Vector3.up, "막음!", c, 0.8f);
+            M.AddShake(0.25f);
+            M.stats["blocked"]++;
+            return true;
         }
 
         public void SetEmpowered(bool on)
@@ -203,6 +260,7 @@ namespace Ptc
             if (dt <= 0f) return;
             time += dt;
             if (hp <= 0) { UpdatePose(dt); return; }
+            UpdateShield(dt);
             if (empowered && !charged) SetBladeGlow(spinReady ? SPIN_COL : EMP_COL, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
             stamina = Mathf.Min(stamina + dt / STAMINA_REGEN, STAMINA_MAX);
             atkCd = Mathf.Max(atkCd - dt, 0f);
@@ -575,9 +633,10 @@ namespace Ptc
         public bool TryParry(Vector3 from, bool heavy = false)
         {
             bool ch = ChargedActive;
-            if (heavy) return false;
+            if (heavy && !(ch && M.HasRelic(Relics.CRIT_SHIELD))) return false;   // 노란 강공격은 회심의 방패 + 차징 패링으로만
             if (!(ParryActive || ch)) return false;
             parryHit = true;
+            if (heavy) M.stats["heavy_parry"]++;
             parryCd = 0f;
             lastParryCharged = ch;
             if (ch)
@@ -600,6 +659,7 @@ namespace Ptc
         public bool Hurt(Vector3 from, int dmg = 1)
         {
             if (dodgeT > 0f || invuln > 0f || hp <= 0) return false;
+            if (ShieldBlock()) return true;
             hp = Mathf.Max(hp - dmg, 0);
             invuln = 0.8f;
             var away = G.Flat(transform.position - from);

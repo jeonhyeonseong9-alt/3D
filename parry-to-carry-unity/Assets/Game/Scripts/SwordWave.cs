@@ -64,7 +64,7 @@ namespace Ptc
         {
             float dt = Time.deltaTime;
             if (ending || dt <= 0f) return;
-            if (M.state != "play") { Destroy(gameObject); return; }
+            if (M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
             float step = (reflected ? REFLECT_SPEED : SPEED) * dt;
             var prev = transform.position;
             transform.position += dir * step;

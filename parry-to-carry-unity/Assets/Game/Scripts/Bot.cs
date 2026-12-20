@@ -23,7 +23,7 @@ namespace Ptc
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} hp={p.hp} state={M.state} fps={1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f) * Time.timeScale:0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} hp={p.hp} state={M.state} fps={1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f) * Time.timeScale:0}";
                 Debug.Log(Last);
             }
             if (M.state == "dead")
@@ -39,7 +39,7 @@ namespace Ptc
             // 길 찾아 걷기: 준비방 → 문 밖, 적이 남았으면 가장 가까운 적, 다 잡았으면 출구
             Vector3? walkTo = null;
             if (!M.prepDone) walkTo = M.level.doorPos + Vector3.forward * 3f;
-            else if (M.state == "cleared") walkTo = M.level.gatePos;
+            else if (M.state == "cleared") walkTo = M.level.HasChest && !M.level.chestOpened ? M.level.chestPos : M.level.gatePos;   // 다 잡으면 상자 → 출구
             // 가장 가까운 적 / 공격 준비 중인 적
             Enemy near = null, threat = null, approacher = null;
             float nd = 1e9f, tRemain = 1e9f;
@@ -105,6 +105,12 @@ namespace Ptc
                 float d = G.Flat(threat.transform.position - p.transform.position).magnitude;
                 if (threat.kind == "yellow")
                 {
+                    // 회심의 방패 + 다 모은 차징: 노란 공격도 차징 패링으로 받아침
+                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && p.charged && d < 3.4f)
+                    {
+                        if (tRemain < 0.22f) { p.botHold = false; Debug.Log("PTC_BOT heavy release"); }
+                        return;
+                    }
                     if (p.botHold) p.botHold = false;
                     if (tRemain < 0.35f && d < 3.4f && p.dodgeT <= 0f)
                         p.PressDodge(G.Flat(p.transform.position - threat.transform.position).normalized);
@@ -152,6 +158,10 @@ namespace Ptc
                 {
                     if (tHit < 0.22f && p.botHold) p.botHold = false;
                     else if (tHit < 0.22f && (!p.parryOn || p.parryHit)) p.PressParry();
+                }
+                else if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && p.charged)
+                {
+                    if (tHit < 0.22f) p.botHold = false;
                 }
                 else if (closing / a.spd < 0.3f && p.dodgeT <= 0f)
                 {

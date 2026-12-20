@@ -73,6 +73,7 @@ namespace Ptc
             lv.BuildPrep();
             lv.BuildGate();
             lv.BuildTorches(rng);
+            lv.BuildChestRoom();
             lv.BakeNav();
             lv.startPos = d.Center(d.startCell);
             return lv;
@@ -213,6 +214,73 @@ namespace Ptc
             lab.NoDepthTest = false;
             gateCol = Solid(face + new Vector3(0, 1.5f, -0.3f), new Vector3(3f, 3f, 0.3f), 0, "gateCol");
         }
+        // ───────── 상자방: 적이 생기지 않는 작은 방(긴 길 하나로만 이어짐). 가운데 상자, 양옆 횃불, 깔개.
+
+        public bool HasChest => chest != null;
+        public Vector3 chestPos;
+        public bool chestOpened;
+        Transform chest, chestLid;
+        Light chestLight;
+
+        void BuildChestRoom()
+        {
+            if (D.chestRect.width <= 0 || D.chestRect.height <= 0) return;
+            var cc = new Vector2Int(D.chestRect.x + D.chestRect.width / 2, D.chestRect.y + D.chestRect.height / 2);
+            var mid = D.Center(cc);
+            chestPos = mid;
+            // 앞면(자물쇠)이 들어오는 길 쪽을 보게: 상자방에 붙은 복도 칸 방향
+            var front = Vector3.forward;
+            float bd = float.PositiveInfinity;
+            foreach (var c in D.chestCorr)
+            {
+                var p = D.Center(c);
+                float dd = (p - mid).sqrMagnitude;
+                if (dd < bd) { bd = dd; front = G.Flat(p - mid).normalized; }
+            }
+            if (front.sqrMagnitude < 0.01f) front = Vector3.forward;
+            // 깔개(금테 + 보라)
+            var trim = Toon.Add(transform, Toon.Box(new Vector3(4.6f, 0.02f, 4.6f)), G.C("c99a3a"), mid + Vector3.up * 0.01f, false);
+            trim.transform.rotation = Quaternion.LookRotation(front);
+            var rug = Toon.Add(transform, Toon.Box(new Vector3(4.2f, 0.02f, 4.2f)), G.C("3d2a6a"), mid + Vector3.up * 0.02f, false);
+            rug.transform.rotation = Quaternion.LookRotation(front);
+            // 양옆 벽 횃불
+            var across = new Vector3(front.z, 0, -front.x);
+            foreach (float s in new[] { -1f, 1f })
+            {
+                var outw = across * s;
+                var wc = D.CellOf(mid + outw * (Dungeon.C * (Dungeon.CHEST_W / 2)));
+                var tp = D.Center(wc) + outw * (Dungeon.C * 0.5f - 0.15f) + Vector3.up * 2.3f;
+                Torch(tp, -outw);
+            }
+            var glow = Toon.Node(transform, "chestGlow", mid + Vector3.up * 2.6f).AddComponent<Light>();
+            glow.type = LightType.Point; glow.color = G.C("ffd27a"); glow.intensity = 1.1f; glow.range = 7f; glow.shadows = LightShadows.None;
+            // 상자(모델은 Godot 판 좌표 그대로: G.P로 -z 앞 → Unity +z 앞)
+            chest = Toon.Node(transform, "chest", mid).transform;
+            chest.rotation = Quaternion.LookRotation(front);
+            Toon.Add(chest, Toon.Box(new Vector3(1.1f, 0.6f, 0.7f)), G.C("a8693f"), G.P(0, 0.3f, 0));
+            Toon.Add(chest, Toon.Box(new Vector3(1.14f, 0.1f, 0.74f)), G.C("ffcf3a"), G.P(0, 0.5f, 0), false);
+            chestLid = Toon.Node(chest, "lid", G.P(0, 0.6f, 0.35f)).transform;
+            var lid = Toon.Add(chestLid, Toon.Cyl(0.36f, 0.36f, 1.1f, 16), G.C("b8794a"), G.P(0, 0, -0.35f));
+            lid.transform.localRotation = Quaternion.Euler(0, 0, 90f);
+            lid.transform.localScale = new Vector3(1f, 1f, 0.9f);
+            Toon.Add(chest, Toon.Box(new Vector3(0.18f, 0.22f, 0.06f)), G.C("ffcf3a"), G.P(0, 0.55f, -0.37f), false, 0.6f);
+            chestLight = Toon.Node(chest, "light", new Vector3(0, 1.2f, 0)).AddComponent<Light>();
+            chestLight.type = LightType.Point; chestLight.color = G.C("ffd27a"); chestLight.intensity = 1.2f; chestLight.range = 4f; chestLight.shadows = LightShadows.None;
+            var col = chest.gameObject.AddComponent<BoxCollider>();
+            col.center = new Vector3(0, 0.35f, 0); col.size = new Vector3(1.1f, 0.7f, 0.7f);
+        }
+
+        /// 상자 열기: 뚜껑이 뒤로 젖혀지고 빛이 새어 나옴(보상은 GameMain에서)
+        public void OpenChest()
+        {
+            if (chest == null || chestOpened) return;
+            chestOpened = true;
+            var lid = chestLid;
+            Tw.Run(this, 0.3f, k => lid.localRotation = Quaternion.Euler(Mathf.LerpUnclamped(0f, -109f, G.EaseOutBack(k)), 0, 0));
+            var l = chestLight;
+            Tw.Run(this, 0.6f, k => l.intensity = Mathf.Lerp(1.2f, 0.4f, k));
+        }
+
         Material portalMat;
 
         public void OpenGate()
