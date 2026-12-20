@@ -15,6 +15,11 @@ namespace Ptc
         public static GameMain I;
         public const float INNER_R = 1.6f, OUTER_R = 3.2f, LOITER_R = 6.5f;
         public const int ENGAGE_MAX = 3;
+        // 메아리 「끌림」을 쥐고 있는 동안(몹몰이): 포위 원을 플레이어 바로 둘레로 좁힘. 끌려온 적이 제자리로 돌아가지 않고 붙어 있고, 안쪽 3마리는 그 자리에서 공격함.
+        public const float HUDDLE_OUTER = 2.3f, HUDDLE_LOITER = 3.0f;
+        public bool huddle;
+        public float OuterR => huddle ? HUDDLE_OUTER : OUTER_R;
+        public float LoiterR => huddle ? HUDDLE_LOITER : LOITER_R;
         const float CAM_ARM = 6.8f, BOSS_ARM = 8.4f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
         float CamArm => (IsBossFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
         const float AIR_PITCH = -0.22f, BARRAGE_CAM_RATE = 5f;   // 공중의 녹타를 볼 때 기울기(덜 내려다봄) · 난타 중 카메라가 녹타 쪽으로 도는 빠르기
@@ -170,7 +175,7 @@ namespace Ptc
             startFloor = pickFloor;
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
-            lineage = null; engr.Clear(); resCount = 0; engrFloor = -1;   // 계열 · 각인도 모두 잃음
+            lineage = null; engr.Clear(); resCount = 0; engrFloor = -1; huddle = false;   // 계열 · 각인도 모두 잃음
             slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
@@ -894,7 +899,7 @@ namespace Ptc
                 var d = G.Flat(g.transform.position - pp);
                 a = Mathf.Atan2(d.z, d.x);
             }
-            var p = pp + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (g.engaged ? OUTER_R : LOITER_R);
+            var p = pp + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (g.engaged ? OuterR : LoiterR);
             return OnNav(p, g.transform.position);
         }
 

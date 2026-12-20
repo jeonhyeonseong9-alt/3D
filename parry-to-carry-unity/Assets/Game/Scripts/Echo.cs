@@ -7,7 +7,7 @@ namespace Ptc
     /// 메아리 계열(기획서 「계열과 각인 · 메아리」).
     /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
     /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 8m 지진, 0.3초마다 2)
-    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 그 순간만 새 공격 못 시작함, 이미 공격 중인 적은 안 끌림. 보스 제외)
+    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 바로 둘레까지 끌어옴(몹몰이). 끌려오는 동안 공격 준비는 취소, 둘레에 선 적은 공격함. 보스 제외)
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
     /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 반경 10m 충격파(13~17), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
     ///       3번째가 차징 패링이면 사방 8갈래 검기(각 9~11)를 더함.
@@ -19,7 +19,7 @@ namespace Ptc
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
         public const float QUAKE_R = 8f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
         public const int QUAKE_DMG = 2;
-        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_RING_PAD = 0.8f, PULL_RANGED_STOP = 6.6f;
+        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_STOP_PAD = 0.4f, PULL_ACCEL = 1.2f;
         public const float RES_R = 10f, RES_WAVE_LEN = 8f, WIDE = 1.25f;
         public static readonly Vector2Int DMG_WAVE = new Vector2Int(8, 11), DMG_SHOCK = new Vector2Int(7, 9);
         public static readonly Vector2Int DMG_RES = new Vector2Int(13, 17), DMG_RES_WAVE = new Vector2Int(9, 11);
@@ -103,17 +103,21 @@ namespace Ptc
         // 끌림에 붙잡힌 적: 한 번 8m 안에 들어오면, 쥐고 있는 동안은 멀어져도(16m까지) 계속 끌려옴
         static readonly HashSet<Enemy> caught = new HashSet<Enemy>();
 
-        /// 끌림: 차징이 다 모인 뒤(우클릭 0.6초) 쥐고 있는 동안 블랙홀처럼 끌어옴. 보스 제외.
-        /// 플레이어가 움직여도 계속 따라 끌려옴(초당 8m > 플레이어 걸음). 끌려오는 적은 공격 못 함(Enemy.PullStep, 놓으면 바로 풀림).
+        /// 끌림(몹몰이): 차징이 다 모인 뒤(우클릭 0.6초) 쥐고 있는 동안 블랙홀처럼 주변 적을 플레이어 바로 둘레까지 끌어옴. 보스 제외.
+        /// 한 번 8m 안에 들어온 적은 플레이어가 움직여도 16m까지 계속 따라 끌려옴(멀수록 빠르게).
+        /// 쥐고 있는 동안은 포위 원을 좁혀(GameMain.huddle) 끌려온 적이 제자리로 돌아가지 않고 붙어 있음.
+        /// 끌려오는 중인 적은 새 공격을 못 하고, 공격 준비 중이던 적은 그 공격이 취소되며 끌려옴(끌림은 안 끊김).
+        /// 다 끌려와 둘레에 선 적은 그 자리에서 공격 순서를 받아 공격하므로 쥐고 있어도 패링할 수 있음.
         public static void UpdatePull(Player p, float dt)
         {
+            M.huddle = false;
             if (!On || !M.HasEngr(Lineage.E_PULL) || !p.ChargeHeld || p.hp <= 0) { caught.Clear(); return; }
+            M.huddle = true;
             var pp = p.transform.position;
             caught.RemoveWhere(e => e == null || e.dead);
             foreach (var e in M.enemies)
             {
                 if (e == null || e.dead || e is Boss) continue;
-                if (e.hasToken || e.Telegraphing) continue;   // 공격 중인 적은 그대로 둠(패링할 수 있게)
                 var to = G.Flat(pp - e.transform.position);
                 float d = to.magnitude;
                 if (!caught.Contains(e))
@@ -123,11 +127,12 @@ namespace Ptc
                     if (!e.alerted) e.Alert(0.1f, false);
                 }
                 if (d > PULL_KEEP_R) { caught.Remove(e); continue; }
-                // 각자 서는 자리(포위 원)까지만 끌어옴. 더 안쪽으로 끌면 적이 자기 자리로 돌아가려다 계속 다시 끌려와서
-                // 「끌리는 중」이 끝나지 않아 공격 토큰을 못 받음(T-008 버그). 안쪽 포위 3마리는 3.2m 원, 나머지 근접은 6.5m 원, 궁수는 6m 밖.
-                float stop = !e.Melee ? PULL_RANGED_STOP : e.engaged ? GameMain.OUTER_R + PULL_RING_PAD : GameMain.LOITER_R + PULL_RING_PAD;
-                if (d <= stop) continue;   // 자기 자리에 온 적은 자유롭게 공격할 수 있음
-                e.PullStep(to / d * Mathf.Min(PULL_SPEED * dt, d - stop));
+                // 멈추는 곳 = 좁혀진 포위 원(안쪽 3마리 2.3m, 나머지 3m, 궁수도 가까이). 조금 여유를 둬서 둘레에 선 적은 다시 안 끌림.
+                float stop = (e.Melee && e.engaged ? GameMain.HUDDLE_OUTER : GameMain.HUDDLE_LOITER) + PULL_STOP_PAD;
+                if (d <= stop) continue;   // 둘레에 온 적은 자유롭게 공격(이미 공격 중이면 그대로)
+                if (e.Telegraphing || e.hasToken) e.Interrupt(0.15f);   // 끌려오는 적의 공격 준비는 취소
+                float sp = PULL_SPEED + d * PULL_ACCEL;   // 멀리 있을수록 빨리 빨려 옴
+                e.PullStep(to / d * Mathf.Min(sp * dt, d - stop));
             }
             if (caught.Count > 0 && Random.value < dt * 12f) Fx.Converge(pp + Vector3.up * 0.9f, COL, 3f);
             if (caught.Count > 0 && Random.value < dt * 20f)

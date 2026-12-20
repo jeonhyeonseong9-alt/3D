@@ -132,7 +132,7 @@ namespace Ptc
                         if (!engaged) sp = Mathf.Min(sp, speed * 0.55f);   // 바깥 원의 적은 천천히 서성임
                         v = M.NavDir(transform.position, target) * Mathf.Min(sp, off.magnitude * 5f);
                     }
-                    if (d < GameMain.INNER_R + 0.5f || (!engaged && d < GameMain.OUTER_R + 0.6f)) v += -to.normalized * 2f;
+                    if (d < GameMain.INNER_R + 0.5f || (!engaged && d < M.OuterR + 0.6f)) v += -to.normalized * 2f;
                     v += M.Separation(this) * 1.5f;
                     v += M.D.WallPush(transform.position, radius + 0.6f) * 1.4f;
                     WaitExtra(dt, d);
