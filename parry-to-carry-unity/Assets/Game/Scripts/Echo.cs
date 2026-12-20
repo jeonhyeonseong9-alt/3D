@@ -5,9 +5,9 @@ using UnityEngine.AI;
 namespace Ptc
 {
     /// 메아리 계열(기획서 「계열과 각인 · 메아리」).
-    /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1.4m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
-    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 12초 동안 그 자리에 반경 8m 지진, 0.3초마다 4)
-    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 동안만 공격 못 함. 보스 제외)
+    /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
+    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 7m 지진, 0.3초마다 2)
+    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 그 순간만 새 공격 못 시작함, 이미 공격 중인 적은 안 끌림. 보스 제외)
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
     /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 반경 10m 충격파(13~17), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
     ///       3번째가 차징 패링이면 사방 8갈래 검기(각 9~11)를 더함.
@@ -15,10 +15,10 @@ namespace Ptc
     public static partial class Echo
     {
         public static readonly Color COL = G.C("6ad1ff"), COL_LIGHT = G.C("c8f0ff");
-        public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 1.4f, WAVE_H = 3.6f, FAN_DEG = 22f;
+        public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 1f, WAVE_H = 3.6f, FAN_DEG = 22f;
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
-        public const float QUAKE_R = 8f, QUAKE_TIME = 12f, QUAKE_TICK = 0.3f;
-        public const int QUAKE_DMG = 4;
+        public const float QUAKE_R = 7f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
+        public const int QUAKE_DMG = 2;
         public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_MIN = 1.5f;
         public const float RES_R = 10f, RES_WAVE_LEN = 8f, WIDE = 1.25f;
         public static readonly Vector2Int DMG_WAVE = new Vector2Int(8, 11), DMG_SHOCK = new Vector2Int(7, 9);
@@ -42,7 +42,7 @@ namespace Ptc
             Sfx.Play("swoosh", 1.35f, -3f);
         }
 
-        /// 회전베기 끝: 충격파로 밀쳐냄. 진동이면 그 자리에 12초 지진.
+        /// 회전베기 끝: 충격파로 밀쳐냄. 진동이면 그 자리에 6초 지진.
         public static void OnSpinEnd(Player p)
         {
             if (!On || p.hp <= 0) return;
@@ -113,6 +113,7 @@ namespace Ptc
             foreach (var e in M.enemies)
             {
                 if (e == null || e.dead || e is Boss) continue;
+                if (e.hasToken || e.Telegraphing) continue;   // 공격 중인 적은 그대로 둠(패링할 수 있게)
                 var to = G.Flat(pp - e.transform.position);
                 float d = to.magnitude;
                 if (!caught.Contains(e))
@@ -123,7 +124,7 @@ namespace Ptc
                 }
                 if (d > PULL_KEEP_R) { caught.Remove(e); continue; }
                 float stop = PULL_MIN + e.radius;
-                if (d <= stop) { e.PullStep(Vector3.zero); continue; }   // 다 끌려와도 쥐고 있는 동안은 공격 못 함
+                if (d <= stop) continue;   // 다 끌려온 적은 자유롭게 공격할 수 있음
                 e.PullStep(to / d * Mathf.Min(PULL_SPEED * dt, d - stop));
             }
             if (caught.Count > 0 && Random.value < dt * 12f) Fx.Converge(pp + Vector3.up * 0.9f, COL, 3f);
@@ -132,7 +133,7 @@ namespace Ptc
         }
     }
 
-    /// 메아리 검기: 위에서 보면 반달(앞으로 불룩), 옆으로 1.4m · 높이 3.6m의 칼날이 날아가며 닿는 적을 모두 벰(관통). 벽에 닿으면 사라짐.
+    /// 메아리 검기: 위에서 보면 반달(앞으로 불룩), 옆으로 1m · 높이 3.6m의 칼날이 날아가며 닿는 적을 모두 벰(관통). 벽에 닿으면 사라짐.
     public class EchoWave : MonoBehaviour
     {
         Vector3 from, dir;
@@ -213,8 +214,8 @@ namespace Ptc
             mat.SetColor("_BaseColor", new Color(Echo.COL_LIGHT.r, Echo.COL_LIGHT.g, Echo.COL_LIGHT.b, 0.8f * fade));
             glow.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0.45f * fade));
             if (Random.value < 0.6f)
-                Fx.Burst(transform.position + transform.right * Random.Range(-0.6f, 0.6f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
-            // 지나온 구간(prev ~ s)에 닿은 적(폭 1.4m)
+                Fx.Burst(transform.position + transform.right * Random.Range(-0.4f, 0.4f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
+            // 지나온 구간(prev ~ s)에 닿은 적(폭 1m)
             var a = from + dir * Mathf.Max(prev - 0.4f, 0f);
             var b = from + dir * (s + 0.6f);
             foreach (var e in M.enemies.ToArray())
@@ -244,7 +245,7 @@ namespace Ptc
         void OnDestroy() { if (mat) Destroy(mat); if (glow) Destroy(glow); }
     }
 
-    /// 진동: 충격파 자리에 12초 동안 반경 8m 지진(0.3초마다 4). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
+    /// 진동: 충격파 자리에 6초 동안 반경 7m 지진(0.3초마다 2). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
     /// 잦은 약한 피해라 숫자 · 소리 · 밀림 없이(Enemy.Quiet) 적이 살짝 번쩍이기만 함.
     public class EchoQuake : MonoBehaviour
     {

@@ -110,7 +110,7 @@ namespace Ptc
             float by = y + 40f;
             Button(panel, "계속하기", 56, by, 190, true, Close);
             Button(panel, "기본값", 265, by, 190, false, () => { Settings.ResetDefaults(); RefreshAll(); });
-            Button(panel, "1-1부터 다시", 474, by, 190, false, () => { Close(); m.StartRun(); });
+            Button(panel, "1-1부터 다시", 474, by, 190, false, () => { Close(); m.StartRun(1); });
             var foot = Lbl(panel, "Esc  닫기", UiKit.F_BODY, 17, DIM, TextAnchor.MiddleCenter);
             Place(foot.rectTransform, 56, by + 84, 608, 30);
 

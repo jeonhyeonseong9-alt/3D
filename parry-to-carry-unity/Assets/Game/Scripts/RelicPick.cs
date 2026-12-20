@@ -14,6 +14,8 @@ namespace Ptc
         static readonly Color TXT = new Color(1f, 1f, 1f, 0.92f), DIM = new Color(1f, 1f, 1f, 0.55f);
 
         public class CardInfo { public string kind, name, desc, glyph, lockText; public Color color; public Sprite icon; public bool locked; }
+        /// 카드 아래 한 줄짜리 고르기(출발 층 등): 「라벨  <  값  >」. step(-1 · +1)으로 바꾸고 value()로 다시 읽음.
+        public class Stepper { public string label; public Func<string> value; public Action<int> step; }
 
         public bool IsOpen { get; private set; }
         GameMain m;
@@ -21,6 +23,7 @@ namespace Ptc
         RectTransform panel;
         readonly List<GameObject> cards = new List<GameObject>();
         readonly List<CardInfo> infos = new List<CardInfo>();
+        readonly List<(Text t, Stepper s)> stepTexts = new List<(Text, Stepper)>();
         Action<int> done;
         float openT;
         Text title, sub;
@@ -73,10 +76,10 @@ namespace Ptc
         }
 
         /// 아무 카드나 펼침. 고르면 done(카드 번호).
-        public void OpenCards(string head, string subText, List<CardInfo> offer, Action<int> onPick)
+        public void OpenCards(string head, string subText, List<CardInfo> offer, Action<int> onPick, List<Stepper> steppers = null)
         {
             foreach (var c in cards) Destroy(c);
-            cards.Clear(); infos.Clear();
+            cards.Clear(); infos.Clear(); stepTexts.Clear();
             infos.AddRange(offer);
             done = onPick;
             title.text = head;
@@ -84,11 +87,16 @@ namespace Ptc
             int n = offer.Count;
             float w = n >= 4 ? 300f : n == 3 ? 330f : 360f, gap = n >= 4 ? 26f : 36f;
             float pw = Mathf.Max(860f, w * n + gap * (n - 1) + 80f);
-            panel.sizeDelta = new Vector2(pw, CARD_H + 200f);
+            int ns = steppers?.Count ?? 0;
+            panel.sizeDelta = new Vector2(pw, CARD_H + 200f + (ns > 0 ? 70f : 0f));
             Place(title.rectTransform, 0, 40, pw, 56);
             Place(sub.rectTransform, 0, 96, pw, 30);
             float x0 = (pw - (w * n + gap * (n - 1))) * 0.5f;
             for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (w + gap), 150f, w));
+            // 고르기 줄: 카드 아래 가운데에 나란히
+            const float SW = 300f, SG = 40f;
+            float sx = (pw - (SW * ns + SG * Mathf.Max(ns - 1, 0))) * 0.5f;
+            for (int i = 0; i < ns; i++) cards.Add(StepRow(steppers[i], sx + i * (SW + SG), 150f + CARD_H + 28f, SW));
             IsOpen = true;
             openT = 0f;
             m.player.inputEnabled = false;
@@ -152,6 +160,39 @@ namespace Ptc
             b.onClick.AddListener(() => Pick(i));
             return img.gameObject;
         }
+
+        GameObject StepRow(Stepper s, float x, float y, float w)
+        {
+            var row = new GameObject("step", typeof(RectTransform));
+            row.transform.SetParent(panel, false);
+            Place((RectTransform)row.transform, x, y, w, 44);
+            var lb = Lbl(row.transform, s.label, UiKit.F_BODY, 19, DIM, TextAnchor.MiddleLeft);
+            Place(lb.rectTransform, 0, 0, 100, 44);
+            var val = Lbl(row.transform, s.value(), UiKit.F_BOLD, 24, TXT, TextAnchor.MiddleCenter);
+            Place(val.rectTransform, 160, 0, 80, 44);
+            StepBtn(row.transform, "<", 110, () => { s.step(-1); RefreshSteps(); });
+            StepBtn(row.transform, ">", 246, () => { s.step(1); RefreshSteps(); });
+            stepTexts.Add((val, s));
+            return row;
+        }
+
+        void StepBtn(Transform parent, string txt, float x, Action onClick)
+        {
+            var img = Img(parent, Color.white);
+            img.sprite = UiKit.Round(8); img.type = Image.Type.Sliced;
+            Place(img.rectTransform, x, 0, 44, 44);
+            var t = Lbl(img.rectTransform, txt, UiKit.F_BOLD, 22, TXT, TextAnchor.MiddleCenter);
+            Place(t.rectTransform, 0, 0, 44, 44);
+            var b = img.gameObject.AddComponent<Button>();
+            var cb = b.colors;
+            cb.normalColor = new Color(1f, 1f, 1f, 0.1f); cb.highlightedColor = new Color(1f, 1f, 1f, 0.22f); cb.selectedColor = new Color(1f, 1f, 1f, 0.1f);
+            cb.pressedColor = new Color(1f, 1f, 1f, 0.32f); cb.colorMultiplier = 1f;
+            b.colors = cb;
+            b.targetGraphic = img;
+            b.onClick.AddListener(() => { Sfx.PlayNow("click", 1.4f, -10f); onClick(); });
+        }
+
+        void RefreshSteps() { foreach (var (t, s) in stepTexts) t.text = s.value(); }
 
         public void Pick(int i)
         {

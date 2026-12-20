@@ -160,8 +160,14 @@ namespace Ptc
         public static int EnemiesFor(int f) => Mathf.Min(5 + (int)(DepthOf(f) * 1.5f), 22);
         public int Remaining { get { int n = 0; foreach (var e in enemies) if (e && !e.dead) n++; return n; } }
 
-        public void StartRun(int startFloor = 1)
+        // 출발 층(출발 화면에서 고름, 다시 시작해도 기억). StartRun(n)으로 직접 정해도 바뀜.
+        public int pickFloor = 1;
+        public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
+
+        public void StartRun(int startFloor = -1)
         {
+            if (startFloor > 0) pickFloor = startFloor;
+            startFloor = pickFloor;
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
             lineage = null; engr.Clear(); resCount = 0; engrFloor = -1;   // 계열 · 각인도 모두 잃음
@@ -193,18 +199,27 @@ namespace Ptc
                 cs.Add(new RelicPick.CardInfo { kind = "계열", name = li.name, glyph = li.glyph, color = li.color, locked = !li.ready,
                     desc = li.role + "\n\n" + li.rule, lockText = "준비 중" });
             }
+            // 출발 층: 스테이지 1~2, 층 1~6(6 = 보스)
+            var steps = new List<RelicPick.Stepper>
+            {
+                new RelicPick.Stepper { label = "스테이지", value = () => StageOf(pickFloor).ToString(),
+                    step = d => { int s = Mathf.Clamp(StageOf(pickFloor) + d, 1, PICK_STAGES); pickFloor = (s - 1) * FLOORS_PER_STAGE + SubOf(pickFloor); } },
+                new RelicPick.Stepper { label = "층", value = () => SubOf(pickFloor) == FLOORS_PER_STAGE ? "6 보스" : SubOf(pickFloor).ToString(),
+                    step = d => { int f = Mathf.Clamp(SubOf(pickFloor) + d, 1, FLOORS_PER_STAGE); pickFloor = (StageOf(pickFloor) - 1) * FLOORS_PER_STAGE + f; } },
+            };
             pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
             {
+                if (pickFloor != floor) { floor = pickFloor; EnterFloor(); }   // 출발 층을 바꿨으면 그 층에서 시작
                 lineage = Lineage.ORDER[i];
                 var li = Lineage.LIST[lineage];
                 hud.Banner(li.name, li.role, li.color, 1.2f);
                 if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
-            });
+            }, steps);
         }
 
         static bool EngrFloorOk(int f) => StageOf(f) <= 2 && SubOf(f) < FLOORS_PER_STAGE;   // 1-1~2-5(보스 층 제외)
 
-        /// 이번 층 상자에서 각인 카드를 보여 줄지: 35%, 단 남은 층 수(지금 층 포함) ≤ 남은 각인 수면 확정
+        /// 이번 층 상자에서 각인 카드를 보여 줄지: 35%. 확정: 스테이지 1층(1-1 · 2-1)이거나, 남은 층 수(지금 층 포함) ≤ 남은 각인 수
         bool EngrOffer(out bool forced)
         {
             forced = false;
@@ -214,7 +229,7 @@ namespace Ptc
             if (left <= 0) return false;
             int floorsLeft = 0;
             for (int f = floor; f < FLOORS_PER_STAGE * 2; f++) if (EngrFloorOk(f)) floorsLeft++;
-            forced = floorsLeft <= left;
+            forced = floorsLeft <= left || SubOf(floor) == 1;
             return forced || Random.value < ENGR_CHANCE;
         }
 
