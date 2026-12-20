@@ -15,7 +15,8 @@ namespace Ptc
         public static GameMain I;
         public const float INNER_R = 1.6f, OUTER_R = 3.2f, LOITER_R = 6.5f;
         public const int ENGAGE_MAX = 3;
-        const float CAM_ARM = 6.8f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
+        const float CAM_ARM = 6.8f, BOSS_ARM = 8.4f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
+        float CamArm => IsBossFloor ? BOSS_ARM : CAM_ARM;   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
         const float SLOW_MIN = 0.58f, SLOW_IN = 0.07f, SLOW_HOLD = 0.1f, SLOW_TOTAL = 0.8f, CHAIN_WINDOW = 1.3f;
         static readonly float[] SLOW_CHAIN = { 1f, 0.45f, 0.2f };
         public const int CHAR_LAYER = 2;   // Ignore Raycast: 카메라 팔이 캐릭터에 걸리지 않게
@@ -28,7 +29,11 @@ namespace Ptc
         public bool botOn;
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
         public SettingsMenu menu;
-        public bool Paused => menu != null && menu.IsOpen;
+        public bool Paused => (menu != null && menu.IsOpen) || Picking;
+        public bool Picking => pick != null && pick.IsOpen;
+        public RelicPick pick;
+        public Boss boss;
+        bool bossReward;   // 보스를 쓰러뜨리고 유물을 고르는 중(고를 때까지 문이 안 열림)
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
 
         Transform camRig;
@@ -50,7 +55,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -61,6 +66,7 @@ namespace Ptc
             hud = new GameObject("Hud").AddComponent<Hud>();
             hud.Build(this);
             menu = SettingsMenu.Create(this);
+            pick = RelicPick.Create(this);
             gameObject.AddComponent<Bot>();
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ptcbot") >= 0) botOn = true;
             StartRun();
@@ -212,7 +218,9 @@ namespace Ptc
             if (level) { level.gameObject.SetActive(false); Destroy(level.gameObject); }
             var rng = new Rng(Random.Range(1, int.MaxValue));
             var d = new Dungeon();
-            d.Generate(rng, "", RoomsFor(floor));
+            boss = null;
+            bossReward = false;
+            d.Generate(rng, IsBossFloor ? "arena" : "", RoomsFor(floor));
             level = Level.Build(d, rng);
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
@@ -220,11 +228,12 @@ namespace Ptc
             camYaw = 0f; camPitch = -0.62f;
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = false;
-            SpawnEnemies(rng);
+            if (IsBossFloor) SpawnBoss(); else SpawnEnemies(rng);
             state = "play";
             ResetTime();
             introT = 1f;
-            hud.Banner(FloorName(floor), floor == 1 ? "준비방에서 나가면 문이 닫혀요" : "", G.C("ffd27a"), 1.6f);
+            if (IsBossFloor) hud.Banner($"{FloorName(floor)} · 보스", Boss.TITLE, Boss.EYE, 2.4f);
+            else hud.Banner(FloorName(floor), floor == 1 ? "준비방에서 나가면 문이 닫혀요" : "", G.C("ffd27a"), 1.6f);
             Sfx.Play("door", 1.1f, -4f);
         }
 
@@ -278,6 +287,56 @@ namespace Ptc
 
         public const int TWIN_FLOOR = 3;
 
+        // ───────── 보스(스테이지 마지막 층: 1-6 · 2-6 …, 투기장에서 1대1)
+
+        public bool IsBossFloor => SubOf(floor) == FLOORS_PER_STAGE;
+
+        /// 녹타는 투기장 가운데 줄, 입구(남쪽)와 먼 쪽에 혼자 섬
+        void SpawnBoss()
+        {
+            var entry = D.Center(D.spawnCell);
+            var pos = entry;
+            float best = -1f;
+            foreach (var c in D.FloorCells())
+            {
+                if (D.IsPrepCell(c) || D.Openness(c, 2) < 25) continue;
+                var p = D.Center(c);
+                float d = (p - entry).magnitude;
+                float score = d - Mathf.Abs(p.x - entry.x) * 0.8f;
+                if (d < 15f && score > best) { best = score; pos = p; }
+            }
+            pos = OnNav(pos, pos);
+            var g = new GameObject("Boss") { layer = CHAR_LAYER };
+            g.transform.position = pos;
+            boss = g.AddComponent<Boss>();
+            boss.Build(floor);
+            boss.FaceInstant(entry);
+            boss.SetHome(pos);
+            enemies.Add(boss);
+        }
+
+        /// 보스 격파: 잠깐 뒤 유물 카드(아직 없는 유물 중). 고르면 출구 앞에 상자가 나오고 문이 열림.
+        public void OnBossDefeated(Boss b)
+        {
+            stats["bosses"]++;
+            bossReward = true;
+            hud.Banner($"{Boss.TITLE} 격파!", "", Boss.EYE, 1.6f);
+            if (botOn) Debug.Log($"PTC_BOSS defeated patterns={string.Join(",", b.patternLog)} heavy={b.heavyParried}");
+            var offer = new List<string>();
+            foreach (var id in Relics.ORDER) if (!HasRelic(id)) offer.Add(id);
+            Tw.Run(this, 0.01f, null, () =>
+            {
+                if (state == "dead") return;
+                if (offer.Count == 0) { bossReward = false; return; }
+                pick.Open(offer, id =>
+                {
+                    GiveRelic(id);
+                    if (botOn) Debug.Log($"PTC_BOSS relic={id} slots={slotsOpen}");
+                    bossReward = false;
+                });
+            }, 1.8f, true);
+        }
+
         /// from에서 dir로 벽에 닿기까지 거리(최대 maxd)
         public float RayLen(Vector3 from, Vector3 dir, float maxd) =>
             Physics.Raycast(from, dir, out var h, maxd, WALL_MASK, QueryTriggerInteraction.Ignore) ? h.distance : maxd;
@@ -320,6 +379,13 @@ namespace Ptc
             state = "cleared";
             level.OpenGate();
             if (player.hp < Player.MAX_HP) { player.hp++; Sfx.Play("heal", 1f, -4f); }
+            if (IsBossFloor)
+            {
+                level.SpawnChest();   // 보스 층: 출구 앞에 회복 물약 상자
+                if (botOn) Debug.Log($"PTC_BOSS chest off={level.chestPos - level.gatePos}");
+                hud.Banner("출구가 열렸어요", "상자를 열고 북쪽 문으로 더 깊이 내려가세요", G.C("ff9a4a"), 2f);
+                return;
+            }
             hud.Banner("방 정리!", "출구가 열렸어요", G.C("ff9a4a"), 1.6f);
         }
 
@@ -354,7 +420,7 @@ namespace Ptc
                 var pp = player.transform.position;
                 // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘
                 if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();
-                if (state == "play" && prepDone && Remaining == 0) RoomCleared();
+                if (state == "play" && prepDone && Remaining == 0 && !bossReward) RoomCleared();
                 if (state == "cleared" && !moving && G.Flat(pp - level.gatePos).magnitude < 1.4f) NextFloor();
                 if (level.HasChest && !level.chestOpened && G.Flat(pp - level.chestPos).magnitude < 1.7f) OpenChest();
             }
@@ -434,8 +500,8 @@ namespace Ptc
             camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * 1.1f, G.Damp(10f, dt));
             camRig.rotation = Quaternion.Euler(-camPitch * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 벽에 막히면 바로 줄이고, 풀리면 부드럽게 다시 늘림
-            float free = CAM_ARM;
-            if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CAM_ARM, WALL_MASK, QueryTriggerInteraction.Ignore))
+            float free = CamArm;
+            if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CamArm, WALL_MASK, QueryTriggerInteraction.Ignore))
                 free = Mathf.Max(hit.distance, 0.4f);
             arm = free < arm ? free : Mathf.Lerp(arm, free, G.Damp(CAM_RETURN, rd));
             shake = Mathf.Max(shake - rd * 2.4f, 0f);
@@ -452,7 +518,7 @@ namespace Ptc
             var kb = Keyboard.current;
             var ms = Mouse.current;
             if (botOn) return;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame) menu.Toggle();
+            if (kb != null && kb.escapeKey.wasPressedThisFrame && !Picking) menu.Toggle();
             if (Paused) return;
             if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && state != "dead")
             {

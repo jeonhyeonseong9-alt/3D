@@ -227,7 +227,6 @@ namespace Ptc
             if (D.chestRect.width <= 0 || D.chestRect.height <= 0) return;
             var cc = new Vector2Int(D.chestRect.x + D.chestRect.width / 2, D.chestRect.y + D.chestRect.height / 2);
             var mid = D.Center(cc);
-            chestPos = mid;
             // 앞면(자물쇠)이 들어오는 길 쪽을 보게: 상자방에 붙은 복도 칸 방향
             var front = Vector3.forward;
             float bd = float.PositiveInfinity;
@@ -254,8 +253,14 @@ namespace Ptc
             }
             var glow = Toon.Node(transform, "chestGlow", mid + Vector3.up * 2.6f).AddComponent<Light>();
             glow.type = LightType.Point; glow.color = G.C("ffd27a"); glow.intensity = 1.1f; glow.range = 7f; glow.shadows = LightShadows.None;
-            // 상자(모델은 Godot 판 좌표 그대로: G.P로 -z 앞 → Unity +z 앞)
-            chest = Toon.Node(transform, "chest", mid).transform;
+            MakeChest(mid, front);
+        }
+
+        /// 상자 모델(Godot 판 좌표 그대로: G.P로 -z 앞 → Unity +z 앞). front = 자물쇠가 보는 쪽.
+        void MakeChest(Vector3 pos, Vector3 front)
+        {
+            chestPos = pos;
+            chest = Toon.Node(transform, "chest", pos).transform;
             chest.rotation = Quaternion.LookRotation(front);
             Toon.Add(chest, Toon.Box(new Vector3(1.1f, 0.6f, 0.7f)), G.C("a8693f"), G.P(0, 0.3f, 0));
             Toon.Add(chest, Toon.Box(new Vector3(1.14f, 0.1f, 0.74f)), G.C("ffcf3a"), G.P(0, 0.5f, 0), false);
@@ -269,6 +274,27 @@ namespace Ptc
             var col = chest.gameObject.AddComponent<BoxCollider>();
             col.center = new Vector3(0, 0.35f, 0); col.size = new Vector3(1.1f, 0.7f, 0.7f);
         }
+
+        /// 보스 층: 보스를 쓰러뜨린 뒤 출구 앞(문 길을 막지 않게 옆으로)에 상자가 튀어나옴
+        public void SpawnChest()
+        {
+            if (chest != null) return;
+            var gp = gatePos;
+            var pos = gp + Vector3.back * 1.4f;
+            foreach (var off in new[] { new Vector3(2.1f, 0, -1.6f), new Vector3(-2.1f, 0, -1.6f), new Vector3(2.2f, 0, -2.6f), new Vector3(-2.2f, 0, -2.6f), new Vector3(2.4f, 0, -3.6f), new Vector3(-2.4f, 0, -3.6f), new Vector3(0, 0, -3.2f) })
+            {
+                var p = gp + off;
+                if (OnNav(p) && OnNav(p + Vector3.right * 0.7f) && OnNav(p - Vector3.right * 0.7f)) { pos = p; break; }
+            }
+            pos.y = 0f;
+            MakeChest(pos, Vector3.back);
+            var tr = chest;
+            Tw.Run(this, 0.35f, k => tr.localScale = Vector3.one * Mathf.Lerp(0.1f, 1f, G.EaseOutBack(k)));
+            Fx.Burst(pos + Vector3.up * 0.5f, G.C("ffe9a0"), 30, 5f, 0.08f);
+            Sfx.Play("pop", 0.8f);
+        }
+
+        static bool OnNav(Vector3 p) => UnityEngine.AI.NavMesh.SamplePosition(p, out var h, 0.3f, UnityEngine.AI.NavMesh.AllAreas) && G.Flat(h.position - p).magnitude < 0.3f;
 
         /// 상자 열기: 뚜껑이 뒤로 젖혀지고 빛이 새어 나옴(보상은 GameMain에서)
         public void OpenChest()

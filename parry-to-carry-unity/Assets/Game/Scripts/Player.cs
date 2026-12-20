@@ -177,6 +177,12 @@ namespace Ptc
             push = Vector3.zero; hv = Vector3.zero;
         }
 
+        /// 큰 몸(보스)에 밀려남
+        public void Nudge(Vector3 d)
+        {
+            if (cc.enabled) cc.Move(G.Flat(d));
+        }
+
         public void ResetState()
         {
             hp = MAX_HP; stamina = STAMINA_MAX;

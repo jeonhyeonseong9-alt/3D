@@ -165,12 +165,27 @@ namespace Ptc
             }, () => Destroy(gameObject));
         }
 
+        protected CollisionFlags lastFlags;
+        protected bool HitWall => (lastFlags & CollisionFlags.Sides) != 0;
+
         protected void Move(Vector3 v)
         {
             if (!cc.enabled) return;
-            cc.Move((v + knock) * Time.deltaTime);
+            lastFlags = cc.Move((v + knock) * Time.deltaTime);
             var p = transform.position; p.y = 0f; transform.position = p;
         }
+
+        /// 곧바로 옮김(순간이동 · 사라졌다 나타나기)
+        public void Teleport(Vector3 p)
+        {
+            bool on = cc.enabled;
+            cc.enabled = false;
+            transform.position = new Vector3(p.x, 0f, p.z);
+            cc.enabled = on;
+        }
+
+        /// 맞았을 때 몸이 하얗게 번쩍
+        protected void Flash(float a = 1f) { flash = Mathf.Max(flash, a); }
 
         protected void FaceTo(Vector3 target, float dt, float rate = 10f)
         {

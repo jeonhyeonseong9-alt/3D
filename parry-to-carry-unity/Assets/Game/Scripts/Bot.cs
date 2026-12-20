@@ -8,7 +8,7 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Bot : MonoBehaviour
     {
-        float logT, atkT, deadT;
+        float logT, atkT, deadT, realDt = 1f / 60f, worstDt;
         int redSeen;
         Enemy chargeTarget, lastSeen;
         public static string Last = "";
@@ -20,10 +20,13 @@ namespace Ptc
             var p = M.player;
             float dt = Time.deltaTime;
             logT += Time.unscaledDeltaTime;
+            realDt = Mathf.Lerp(realDt, Time.unscaledDeltaTime, 0.05f);   // 실제 시간 기준(멈칫 · 슬로우 영향 없음)
+            worstDt = Mathf.Max(worstDt, Time.unscaledDeltaTime);
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} hp={p.hp} state={M.state} fps={1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f) * Time.timeScale:0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state}" : "")} hp={p.hp} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
+                worstDt = 0f;
                 Debug.Log(Last);
             }
             if (M.state == "dead")
@@ -49,7 +52,7 @@ namespace Ptc
                 float d = G.Flat(e.transform.position - p.transform.position).magnitude;
                 if (d < nd) { nd = d; near = e; }
                 if (e.hasToken && e.state == "approach") approacher = e;
-                if (e.Telegraphing && e.Melee && e.state == "wind")
+                if (e.Telegraphing && (e.Melee || e is Boss) && (e.state == "wind" || e.state == "charge"))
                 {
                     float r = e.HitIn;
                     if (r < tRemain) { tRemain = r; threat = e; }
@@ -76,8 +79,9 @@ namespace Ptc
             // 이동: 적과 2.2m 정도를 유지하며 살짝 옆걸음
             var to = G.Flat(near.transform.position - p.transform.position);
             Vector3 mv = Vector3.zero;
-            if (nd > 2.6f) mv = to.normalized;
-            else if (nd < 1.6f) mv = -to.normalized;
+            float far = near is Boss ? 3.2f : 2.6f, close = near is Boss ? 2.3f : 1.6f;   // 보스는 몸이 커서 조금 더 떨어져 섬
+            if (nd > far) mv = to.normalized;
+            else if (nd < close) mv = -to.normalized;
             mv += Vector3.Cross(Vector3.up, to.normalized) * 0.35f;
             // 벽에 붙지 않게 살짝 밀어냄(벽에 붙으면 카메라가 막힘)
             mv += M.D.WallPush(pp, 1.6f) * 0.8f;
@@ -103,16 +107,22 @@ namespace Ptc
             if (threat != null)
             {
                 float d = G.Flat(threat.transform.position - p.transform.position).magnitude;
+                bool bossT = threat is Boss;
+                float spinR = bossT ? 4.2f : 3.4f;   // 녹타의 회전 베기는 반지름 3.6m
                 if (threat.kind == "yellow")
                 {
                     // 회심의 방패 + 다 모은 차징: 노란 공격도 차징 패링으로 받아침
-                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && p.charged && d < 3.4f)
+                    // (아직 다 안 모였어도 맞기 전에 다 모이면 계속 쥐고 있음)
+                    bool willCharge = p.charged || p.chargeT + tRemain - 0.22f >= Player.CHARGE_T;
+                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && willCharge && d < spinR)
                     {
-                        if (tRemain < 0.22f) { p.botHold = false; Debug.Log("PTC_BOT heavy release"); }
+                        p.botMove = Vector2.zero;
+                        if (tRemain < 0.22f) { p.botHold = false; Debug.Log($"PTC_BOT heavy release charged={p.charged} d={d:0.0}"); }
                         return;
                     }
                     if (p.botHold) p.botHold = false;
-                    if (tRemain < 0.35f && d < 3.4f && p.dodgeT <= 0f)
+                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.ChargedActive) { p.botMove = Vector2.zero; return; }   // 방금 뗀 차징 패링 판정 중: 구르면 판정이 사라짐
+                    if (tRemain < 0.35f && d < spinR && p.dodgeT <= 0f)
                         p.PressDodge(G.Flat(p.transform.position - threat.transform.position).normalized);
                     return;
                 }
@@ -127,7 +137,7 @@ namespace Ptc
                 // 패링 판정은 누른 뒤 0.12~0.42초: 0.3초 전에 누르면 프레임이 길어도 맞음
                 // 기를 모으는 중이면 맞기 직전에 떼기만 하면 됨(다 모였으면 차징 패링, 아니면 그 순간 일반 패링)
                 if (p.botHold) { if (tRemain < 0.22f) p.botHold = false; return; }
-                if (tRemain < 0.3f && (!p.parryOn || p.parryHit) && d < 3.6f) p.PressParry();
+                if (tRemain < 0.3f && (!p.parryOn || p.parryHit) && (d < 3.6f || (bossT && (d < 5.5f || threat.state == "charge")))) p.PressParry();   // 보스: 판정 4.6m, 장거리 돌진은 거리 무관
                 return;
             }
             // 기를 모으던 상대가 쓰러지거나 공격을 거두면 손을 뗌
@@ -135,7 +145,9 @@ namespace Ptc
             if (p.botHold) return;
             // 공격: 강화 평타가 있거나 적이 휘청이면 바로, 아니면 가끔
             atkT -= dt;
-            if (nd < 2.6f && atkT <= 0f && (p.empowered || near.stun > 0f || Random.value < 0.02f))
+            // 보스: 공격 뒤 숨 고르기 · 투척 뒤 · 어질어질할 때가 반격 기회
+            bool bossOpen = near is Boss bs && (bs.state == "recover" || bs.state == "aftercast");
+            if (nd < (near is Boss ? 3.6f : 2.6f) && atkT <= 0f && (p.empowered || near.stun > 0f || bossOpen || Random.value < 0.02f))
             {
                 p.PressAttack();
                 atkT = 0.33f;

@@ -94,7 +94,9 @@ namespace Ptc
             });
             lib["pickup"] = Make("pickup", 0.5f, t => { int i = Mathf.Min((int)(t / 0.07f), 3); float f = PICKUP_NOTES[i]; return Mathf.Sin(TAU * f * t) * Mathf.Exp(-(t - i * 0.07f) * 6f) * 0.3f; });
             lib["goal"] = Make("goal", 1.2f, t => { int i = Mathf.Min((int)(t / 0.11f), 5); float f = GOAL_NOTES[i]; float lt = t - i * 0.11f; float dec = i == 5 ? 3f : 9f; return (Mathf.Sin(TAU * f * t) + 0.3f * Mathf.Sin(TAU * f * 2f * t)) * Mathf.Exp(-lt * dec) * 0.28f; });
-            lib["break"] = Make("break", 0.8f, t => { float v = Noise() * Mathf.Exp(-t * 7f) * 0.4f; for (int i = 0; i < 4; i++) v += Mathf.Sin(TAU * BREAK_F[i] * t) * 0.12f * Mathf.Exp(-t * (6f + i * 3f)); return v + Mathf.Sin(TAU * 90f * t) * Mathf.Exp(-t * 12f) * 0.4f; });
+            lib["roar"] = Make("roar", 1.5f, Roar);
+            lib["stun"] = Make("stun", 1.1f, t => { int i = Mathf.Min((int)(t / 0.09f), 3); float f = STUN_NOTES[i]; float lt = t - i * 0.09f; return (Mathf.Sin(TAU * f * t) + 0.4f * Mathf.Sin(TAU * f * 1.5f * t)) * Mathf.Exp(-lt * (i < 3 ? 8f : 3f)) * 0.22f; });
+            lib["break"] =Make("break", 0.8f, t => { float v = Noise() * Mathf.Exp(-t * 7f) * 0.4f; for (int i = 0; i < 4; i++) v += Mathf.Sin(TAU * BREAK_F[i] * t) * 0.12f * Mathf.Exp(-t * (6f + i * 3f)); return v + Mathf.Sin(TAU * 90f * t) * Mathf.Exp(-t * 12f) * 0.4f; });
             lib["arrow"] = Make("arrow", 0.25f, t => Mathf.Sin(TAU * (240f - 60f * t) * t) * Mathf.Exp(-t * 18f) * 0.5f + Mathf.Sin(TAU * 960f * t) * Mathf.Exp(-t * 30f) * 0.15f + Noise() * Mathf.Exp(-t * 70f) * 0.3f);
             lib["nope"] = Make("nope", 0.2f, t => Lowpass(Mathf.Sign(Mathf.Sin(TAU * 150f * t)), 0.3f) * Mathf.Exp(-t * 8f) * 0.35f);
             lib["vanish"] = Make("vanish", 0.28f, t => { float k = t / _dur; float n = Noise(); float hp = n - Lowpass(n, 0.05f + 0.4f * k); return hp * k * k * 0.8f * (k < 0.92f ? 1f : (1f - k) / 0.08f); });
@@ -118,6 +120,21 @@ namespace Ptc
 
         const float TAU = Mathf.PI * 2f;
         static readonly float[] HEAL_NOTES = { 784f, 988f, 1175f, 1568f };
+        /// 보스 포효: 톱니파 으르렁 + 숨소리(필터 둘을 따로 둠)
+        float Roar(float t)
+        {
+            float k = t / _dur;
+            float env = Mathf.Min(t / 0.15f, 1f) * Mathf.Pow(1f - k, 1.4f);
+            float f = 72f + 26f * Mathf.Sin(TAU * 2.5f * t) + 30f * (1f - k);
+            float saw = ((f * t) % 1f) * 2f - 1f;
+            float growl = saw * (0.65f + 0.35f * Mathf.Sin(TAU * 31f * t));
+            _lpA += (growl - _lpA) * 0.2f;
+            _lpB += (Noise() - _lpB) * 0.18f;
+            return (_lpA * 0.75f + _lpB * 0.7f) * env * 0.9f;
+        }
+        float _lpA, _lpB;
+
+        static readonly float[] STUN_NOTES = { 1568f, 1319f, 1047f, 784f };
         static readonly float[] PICKUP_NOTES = { 1047f, 1319f, 1568f, 2093f }, GOAL_NOTES = { 523f, 659f, 784f, 1047f, 784f, 1047f }, BREAK_F = { 2900f, 3700f, 4600f, 5300f };
         float Noise() => (float)rng.NextDouble() * 2f - 1f;
         float Lowpass(float x, float k) { _lp += (x - _lp) * k; return _lp; }

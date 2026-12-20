@@ -136,6 +136,30 @@ namespace Ptc
             bannerSub.rectTransform.sizeDelta = new Vector2(1000, 30);
             bannerSub.rectTransform.anchoredPosition = new Vector2(0, -36);
 
+            // 위 가운데: 보스 체력(이름 + 얇은 막대, 60% 눈금 = 2페이즈)
+            bossRoot = Rect("boss", root, new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -44), new Vector2(720, 60));
+            bossRoot.pivot = new Vector2(0.5f, 1);
+            bossGroup = bossRoot.gameObject.AddComponent<CanvasGroup>();
+            bossName = Label(bossRoot, "", 22, new Color(1, 1, 1, 0.92f), TextAnchor.MiddleCenter, F_BOLD);
+            bossName.rectTransform.anchorMin = bossName.rectTransform.anchorMax = new Vector2(0.5f, 1);
+            bossName.rectTransform.sizeDelta = new Vector2(720, 28); bossName.rectTransform.anchoredPosition = new Vector2(0, -14);
+            var bb = Img("bg", bossRoot, new Color(0.08f, 0.06f, 0.12f, 0.85f));
+            var bbr = bb.rectTransform;
+            bbr.anchorMin = bbr.anchorMax = new Vector2(0.5f, 1); bbr.sizeDelta = new Vector2(720, 10); bbr.anchoredPosition = new Vector2(0, -38);
+            bossTrail = Img("trail", bbr, new Color(1f, 0.95f, 0.9f, 0.9f));
+            Stretch(bossTrail.rectTransform);
+            bossTrail.type = Image.Type.Filled; bossTrail.fillMethod = Image.FillMethod.Horizontal; bossTrail.sprite = WhiteSprite();
+            bossFill = Img("fill", bbr, G.C("b06cff"));
+            Stretch(bossFill.rectTransform);
+            bossFill.type = Image.Type.Filled; bossFill.fillMethod = Image.FillMethod.Horizontal; bossFill.sprite = WhiteSprite();
+            var tick = Img("tick", bbr, new Color(1, 1, 1, 0.55f));
+            tick.rectTransform.anchorMin = tick.rectTransform.anchorMax = new Vector2(0.6f, 0.5f);
+            tick.rectTransform.sizeDelta = new Vector2(2, 16);
+            bossStun = Label(bossRoot, "어질어질", 18, G.C("fff3a0"), TextAnchor.MiddleCenter, F_BOLD);
+            bossStun.rectTransform.anchorMin = bossStun.rectTransform.anchorMax = new Vector2(0.5f, 1);
+            bossStun.rectTransform.sizeDelta = new Vector2(200, 24); bossStun.rectTransform.anchoredPosition = new Vector2(0, -60);
+            bossGroup.alpha = 0f;
+
             // 쓰러짐
             var dead = Img("dead", root, new Color(0.04f, 0.03f, 0.07f, 0.72f));
             Stretch(dead.rectTransform);
@@ -154,6 +178,24 @@ namespace Ptc
         }
 
         Image fade;
+        RectTransform bossRoot;
+        CanvasGroup bossGroup;
+        Text bossName, bossStun;
+        Image bossFill, bossTrail;
+
+        /// 보스 막대: 보스가 살아 있는 동안 위에 뜨고, 쓰러지면 천천히 사라짐
+        void UpdateBossBar(float rd)
+        {
+            var b = m.boss;
+            bool on = b != null && !b.dead && m.prepDone;
+            bossGroup.alpha = Mathf.MoveTowards(bossGroup.alpha, on ? 1f : 0f, rd * (on ? 3f : 1.5f));
+            if (b == null) return;
+            bossName.text = Boss.TITLE;
+            bossFill.fillAmount = b.hpShown;
+            bossTrail.fillAmount = b.hpTrail;
+            bossFill.color = b.phase2 ? Color.Lerp(G.C("b06cff"), Boss.EYE_RAGE, 0.55f) : G.C("b06cff");
+            bossStun.gameObject.SetActive(b.stunVisible && b.stun > 0f);
+        }
 
         public void Fade(float to, float dur, System.Action done = null)
         {
@@ -335,10 +377,11 @@ namespace Ptc
                 if (a <= 0f && bannerT > 0.3f) bannerT = -1f;
             }
 
+            UpdateBossBar(rd);
             // 적 체력 막대
             foreach (var e in m.enemies)
             {
-                if (e == null) continue;
+                if (e == null || e is Boss) continue;
                 if (!bars.TryGetValue(e, out var b)) bars[e] = b = MakeBar();
                 var cam = Camera.main;
                 bool on = !e.dead && (e.alerted || e.hp < e.maxHp) && cam && (e.transform.position - cam.transform.position).sqrMagnitude < 26f * 26f

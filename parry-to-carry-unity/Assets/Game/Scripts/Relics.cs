@@ -21,7 +21,7 @@ namespace Ptc
         public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
         {
             { CRIT_SHIELD, new Info { name = "회심의 방패", type = "active", color = G.C("ff6a4a"), icon = "relic_shield",
-                desc = "차징 패링으로 노란 강공격도 받아칩니다. (고블린 회전베기 · 쌍칼 검기 · 궁수 마법 화살)" } },
+                desc = "차징 패링으로 노란 강공격도 받아칩니다. (고블린 회전베기 · 쌍칼 검기 · 궁수 마법 화살 · 녹타 회전 베기)" } },
             { CRYSTAL, new Info { name = "수정 파편", type = "passive", color = G.C("8affe0"), icon = "relic_crystal",
                 desc = "공격 한 번을 막는 방어막. 깨지면 10초 뒤 다시 생깁니다." } },
         };
