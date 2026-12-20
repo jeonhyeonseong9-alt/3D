@@ -160,6 +160,23 @@ namespace Ptc
             bossStun.rectTransform.sizeDelta = new Vector2(200, 24); bossStun.rectTransform.anchoredPosition = new Vector2(0, -60);
             bossGroup.alpha = 0f;
 
+            // 아래 가운데: 최종 공격 연타 게이지(금색) + 남은 시간(얇은 줄)
+            finRoot = Rect("finisher", root, new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 150), new Vector2(560, 70));
+            finGroup = finRoot.gameObject.AddComponent<CanvasGroup>();
+            var fl = Label(finRoot, "좌클릭 연타", 22, new Color(1, 1, 1, 0.9f), TextAnchor.MiddleCenter, F_BOLD);
+            fl.rectTransform.sizeDelta = new Vector2(560, 28); fl.rectTransform.anchoredPosition = new Vector2(0, 22);
+            var fb = Img("bg", finRoot, new Color(0.08f, 0.06f, 0.12f, 0.85f));
+            fb.rectTransform.sizeDelta = new Vector2(560, 14); fb.rectTransform.anchoredPosition = new Vector2(0, -4);
+            finFill = Img("fill", fb.rectTransform, Player.EMP_COL);
+            Stretch(finFill.rectTransform);
+            finFill.type = Image.Type.Filled; finFill.fillMethod = Image.FillMethod.Horizontal; finFill.sprite = WhiteSprite();
+            var tb = Img("time_bg", finRoot, new Color(0.08f, 0.06f, 0.12f, 0.6f));
+            tb.rectTransform.sizeDelta = new Vector2(560, 3); tb.rectTransform.anchoredPosition = new Vector2(0, -18);
+            finTime = Img("time", tb.rectTransform, new Color(1, 1, 1, 0.55f));
+            Stretch(finTime.rectTransform);
+            finTime.type = Image.Type.Filled; finTime.fillMethod = Image.FillMethod.Horizontal; finTime.sprite = WhiteSprite();
+            finRoot.gameObject.SetActive(false);
+
             // 쓰러짐
             var dead = Img("dead", root, new Color(0.04f, 0.03f, 0.07f, 0.72f));
             Stretch(dead.rectTransform);
@@ -182,6 +199,23 @@ namespace Ptc
         CanvasGroup bossGroup;
         Text bossName, bossStun;
         Image bossFill, bossTrail;
+        RectTransform finRoot;
+        CanvasGroup finGroup;
+        Image finFill, finTime;
+
+        public void ShowFinisher(bool on)
+        {
+            if (finRoot == null) return;
+            finRoot.gameObject.SetActive(on);
+            if (on) { finFill.fillAmount = 0f; finTime.fillAmount = 1f; }
+        }
+
+        public void SetFinisher(float gauge, float timeK)
+        {
+            finFill.fillAmount = gauge;
+            finTime.fillAmount = Mathf.Clamp01(timeK);
+            finFill.color = Color.Lerp(Player.EMP_COL, Color.white, gauge > 0.85f ? 0.4f * Mathf.Abs(Mathf.Sin(Time.unscaledTime * 18f)) : 0f);
+        }
 
         /// 보스 막대: 보스가 살아 있는 동안 위에 뜨고, 쓰러지면 천천히 사라짐
         void UpdateBossBar(float rd)
@@ -194,7 +228,7 @@ namespace Ptc
             bossFill.fillAmount = b.hpShown;
             bossTrail.fillAmount = b.hpTrail;
             bossFill.color = b.phase2 ? Color.Lerp(G.C("b06cff"), Boss.EYE_RAGE, 0.55f) : G.C("b06cff");
-            bossStun.gameObject.SetActive(b.stunVisible && b.stun > 0f);
+            bossStun.gameObject.SetActive(b.state == "groggy" || (b.stunVisible && b.stun > 0f));   // 최종 공격(쓰러짐) 동안에도 표시
         }
 
         public void Fade(float to, float dur, System.Action done = null)

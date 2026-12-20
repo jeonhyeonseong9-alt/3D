@@ -13,6 +13,66 @@ namespace Ptc
         Enemy chargeTarget, lastSeen;
         public static string Last = "";
 
+        float mashT;
+
+        /// 녹타 전용 장면(단검비 · 최종 단검비 · 최후의 발악 · 최종 공격). 이 장면이면 true(다른 행동 안 함).
+        bool BossSpecial(GameMain M, Player p)
+        {
+            // 최종 공격: 초당 약 8번 좌클릭(게이지 +0.1, 초당 0.3씩 빠짐 → 약 2초에 가득)
+            if (M.finisherOn)
+            {
+                p.botMove = Vector2.zero; p.botHold = false;
+                mashT -= Time.unscaledDeltaTime;
+                if (mashT <= 0f) { mashT = Random.Range(0.1f, 0.14f); p.PressAttack(); }
+                return true;
+            }
+            var b = M.boss;
+            if (b == null || b.dead) return false;
+            // 최후의 발악: 제자리에서 타격 직전에 패링(카메라는 게임이 녹타 쪽으로 돌려 줌)
+            if (b.InBarrage)
+            {
+                p.botMove = Vector2.zero; p.botHold = false;
+                float hr = b.HitIn;
+                if (hr < 0.24f && hr > 0.02f && (!p.parryOn || p.parryHit)) p.PressParry();
+                return true;
+            }
+            // 최종 단검비: 파란 경고가 뜨면 우클릭을 누르고 버팀 → 피날레 빨간 섬광 뒤 닿기 직전에 뗌
+            var f = M.finale;
+            if (f != null && !f.done)
+            {
+                p.botMove = Vector2.zero;
+                if (f.phase == "charge" || f.phase == "fire" || f.phase == "dome" || f.phase == "finale")
+                {
+                    float release = f.hitAt - 0.15f;
+                    if (f.t < release)
+                    {
+                        if (!p.botHold) { p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT finale hold"); }
+                    }
+                    else if (p.botHold) { p.botHold = false; Debug.Log($"PTC_BOT finale release charged={p.charged} left={f.hitAt - f.t:0.00}"); }
+                }
+                return true;
+            }
+            // 단검비: 노랑 = 닿기 직전에 구르기(회피 무적), 빨강 = 패링
+            DaggerRain next = null;
+            float tt = float.PositiveInfinity;
+            foreach (var r in M.rains)
+                if (r != null && r.TimeToHit < tt) { tt = r.TimeToHit; next = r; }
+            if (next != null || b.state == "rain")
+            {
+                // 고리는 따라오므로 도망칠 필요는 없음: 벽에 붙지 않게 투기장 가운데 쪽으로만 천천히
+                var toC = G.Flat(M.ArenaCenter - p.transform.position);
+                p.botMove = toC.magnitude > 2.5f && tt > 0.5f ? new Vector2(toC.x, toC.z).normalized * 0.6f : Vector2.zero;
+                p.botHold = false;
+                if (next != null)
+                {
+                    if (next.kind == "yellow") { if (tt < 0.12f && p.dodgeT <= 0f) p.PressDodge(p.Forward); }
+                    else if (tt < 0.25f && (!p.parryOn || p.parryHit)) p.PressParry();
+                }
+                return true;
+            }
+            return false;
+        }
+
         void Update()
         {
             var M = GameMain.I;
@@ -58,6 +118,7 @@ namespace Ptc
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
+            if (BossSpecial(M, p)) return;
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
             if (Projectiles(M, p) && threat == null) return;
             bool fighting = near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);

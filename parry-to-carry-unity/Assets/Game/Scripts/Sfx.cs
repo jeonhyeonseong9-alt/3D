@@ -96,7 +96,29 @@ namespace Ptc
             lib["goal"] = Make("goal", 1.2f, t => { int i = Mathf.Min((int)(t / 0.11f), 5); float f = GOAL_NOTES[i]; float lt = t - i * 0.11f; float dec = i == 5 ? 3f : 9f; return (Mathf.Sin(TAU * f * t) + 0.3f * Mathf.Sin(TAU * f * 2f * t)) * Mathf.Exp(-lt * dec) * 0.28f; });
             lib["roar"] = Make("roar", 1.5f, Roar);
             lib["stun"] = Make("stun", 1.1f, t => { int i = Mathf.Min((int)(t / 0.09f), 3); float f = STUN_NOTES[i]; float lt = t - i * 0.09f; return (Mathf.Sin(TAU * f * t) + 0.4f * Mathf.Sin(TAU * f * 1.5f * t)) * Mathf.Exp(-lt * (i < 3 ? 8f : 3f)) * 0.22f; });
-            lib["break"] =Make("break", 0.8f, t => { float v = Noise() * Mathf.Exp(-t * 7f) * 0.4f; for (int i = 0; i < 4; i++) v += Mathf.Sin(TAU * BREAK_F[i] * t) * 0.12f * Mathf.Exp(-t * (6f + i * 3f)); return v + Mathf.Sin(TAU * 90f * t) * Mathf.Exp(-t * 12f) * 0.4f; });
+            // 녹타 단검비 · 최종 단검비
+            lib["shing"] = Make("shing", 0.22f, t => { float v = Mathf.Sin(TAU * 3300f * t) * 0.22f * Mathf.Exp(-t * 16f) + Mathf.Sin(TAU * 4950f * t + Mathf.Sin(TAU * 31f * t) * 2f) * 0.16f * Mathf.Exp(-t * 20f); float n = Noise(); return v + (n - Lowpass(n, 0.35f)) * 0.35f * Mathf.Exp(-t * 45f) * Mathf.Min(t / 0.004f, 1f); });
+            lib["block"] = Make("block", 0.42f, t =>
+            {
+                float thump = Mathf.Sin(TAU * (150f - 160f * t) * t) * Mathf.Exp(-t * 22f) * 0.55f;
+                float n = Noise();
+                float crack = (n - Lowpass(n, 0.3f)) * Mathf.Exp(-t * 60f) * 0.8f;
+                float ring = Mathf.Sin(TAU * 2700f * t) * 0.2f * Mathf.Exp(-t * 10f) + Mathf.Sin(TAU * 4130f * t) * 0.14f * Mathf.Exp(-t * 14f) + Mathf.Sin(TAU * 1830f * t) * 0.12f * Mathf.Exp(-t * 8f);
+                return Mathf.Clamp(thump + crack + ring, -1f, 1f);
+            });
+            lib["volley"] = Make("volley", 1.6f, t =>
+            {
+                float k = t / _dur;
+                float boom = Mathf.Sin(TAU * (68f - 34f * Mathf.Min(t, 0.6f)) * t) * Mathf.Exp(-t * 3.2f) * 0.75f + Mathf.Sin(TAU * 41f * t) * Mathf.Exp(-t * 2.2f) * 0.35f;
+                float rush = Lowpass(Noise(), 0.05f + 0.25f * Mathf.Exp(-t * 4f)) * Mathf.Exp(-t * 3f) * 1.3f;
+                float blades = 0f;
+                for (int i = 0; i < 5; i++) blades += Mathf.Sin(TAU * (2200f + 730f * i) * t + Mathf.Sin(TAU * (17f + i * 5f) * t) * 3f) * 0.045f;
+                blades *= Mathf.Exp(-t * 5f);
+                float crack = Noise() * Mathf.Exp(-t * 40f) * 0.45f;
+                return Mathf.Clamp((boom + rush + blades + crack) * (1f - k * 0.3f), -1f, 1f);
+            });
+            lib["bell"] = Make("bell", 1.6f, t => { const float f = 523f; return Mathf.Sin(TAU * f * t) * 0.3f * Mathf.Exp(-t * 2f) + Mathf.Sin(TAU * f * 2f * t) * 0.2f * Mathf.Exp(-t * 3f) + Mathf.Sin(TAU * f * 2.76f * t) * 0.16f * Mathf.Exp(-t * 4.5f) + Mathf.Sin(TAU * f * 5.4f * t) * 0.1f * Mathf.Exp(-t * 8f) + Noise() * Mathf.Exp(-t * 80f) * 0.4f; });
+            lib["break"] = Make("break", 0.8f, t => { float v = Noise() * Mathf.Exp(-t * 7f) * 0.4f; for (int i = 0; i < 4; i++) v += Mathf.Sin(TAU * BREAK_F[i] * t) * 0.12f * Mathf.Exp(-t * (6f + i * 3f)); return v + Mathf.Sin(TAU * 90f * t) * Mathf.Exp(-t * 12f) * 0.4f; });
             lib["arrow"] = Make("arrow", 0.25f, t => Mathf.Sin(TAU * (240f - 60f * t) * t) * Mathf.Exp(-t * 18f) * 0.5f + Mathf.Sin(TAU * 960f * t) * Mathf.Exp(-t * 30f) * 0.15f + Noise() * Mathf.Exp(-t * 70f) * 0.3f);
             lib["nope"] = Make("nope", 0.2f, t => Lowpass(Mathf.Sign(Mathf.Sin(TAU * 150f * t)), 0.3f) * Mathf.Exp(-t * 8f) * 0.35f);
             lib["vanish"] = Make("vanish", 0.28f, t => { float k = t / _dur; float n = Noise(); float hp = n - Lowpass(n, 0.05f + 0.4f * k); return hp * k * k * 0.8f * (k < 0.92f ? 1f : (1f - k) / 0.08f); });

@@ -32,8 +32,7 @@ namespace Ptc
         public const int BOSS_EVERY = 6;
 
         /// 녹타의 공격 패턴. 가장 덜 쓴 패턴을 우선 골라 골고루 쓰고, 같은 패턴은 MAX_REPEAT번까지만 연속으로 씀.
-        /// ("rain" = 그림자 단검비는 라운드 6에서 더함)
-        static readonly string[] PATTERNS = { "offbeat", "short", "dash_stab", "stab", "spin", "charge", "throw" };
+        static readonly string[] PATTERNS = { "offbeat", "short", "dash_stab", "stab", "spin", "charge", "throw", "rain" };
         static readonly HashSet<string> MELEE_PATS = new HashSet<string> { "offbeat", "short", "dash_stab", "stab", "spin" };
         const int MAX_REPEAT = 2;
 
@@ -74,7 +73,10 @@ namespace Ptc
 
         public override Vector3 AimPoint => transform.position + Vector3.up * 1.6f;
         public override bool WantsToken => false;
-        public bool IsThreat => state == "wind" || state == "throw" || state == "charge";
+        public bool IsThreat => state == "wind" || state == "throw" || state == "charge" || state == "barrage";
+        public bool InBarrage => state == "barrage";
+        /// 난타 중 공중에 떠 있는 정도(0 = 땅, 1 = 내려찍기 전 높이). 카메라가 올려다볼 때 씀.
+        public float AirK => state == "barrage" ? Mathf.Clamp01(transform.position.y / AIR_H) : 0f;
         public override bool Telegraphing => IsThreat;
 
         /// 다음 타격까지 남은 시간(봇 · 화면 경고용). 단검 투척은 화살 쪽에서 다룸.
@@ -84,6 +86,7 @@ namespace Ptc
             {
                 if (state == "wind" && cur != null) return cur.w - t;
                 if (state == "charge" && blinkT <= 0f && !chargeHit) return chargeW + CHARGE_RUSH - t;
+                if (state == "barrage" && bi < plan.Count) return plan[bi].hit - bt;
                 return float.PositiveInfinity;
             }
         }
@@ -92,7 +95,7 @@ namespace Ptc
         {
             get
             {
-                if (state == "intro" || state == "roar" || state == "dying") return "hyper";
+                if (state == "intro" || state == "roar" || state == "dying" || state == "rain" || state == "barrage" || state == "groggy") return "hyper";
                 if (state == "retreat" || state == "charge" || state == "step" || dashT > 0f) return "super";
                 if (state == "wind" && cur != null && cur.move == "dash" && t > cur.w - 0.3f) return "super";
                 return "";
@@ -208,7 +211,8 @@ namespace Ptc
             if (hp <= 0)
             {
                 hp = 0;
-                FinalBlow();   // 라운드 6: 여기서 최후의 발악(난타)으로
+                if (finalReady) StartGroggy();   // 연타에 실패해 다시 일어선 뒤: 바로 연타 단계
+                else StartBarrage();             // 최후의 발악(패링 전용 난타)
             }
             else if (!phase2 && hp <= maxHp * PHASE2_K) StartRoar(true);
         }
@@ -289,7 +293,8 @@ namespace Ptc
 
         protected override void Tick(float dt)
         {
-            if (state == "dying") { Move(Vector3.zero); return; }
+            if (state == "dying" || state == "groggy") { Move(Vector3.zero); return; }
+            if (state == "barrage") { Barrage(dt); return; }
             if (!M.prepDone) { Move(Vector3.zero); return; }   // 플레이어가 준비방에서 나올 때까지 기다림(나오면 등장 포효)
             var p = M.player;
             var to = G.Flat(p.transform.position - transform.position);
@@ -331,6 +336,9 @@ namespace Ptc
                     if (t >= afterDur) AfterRanged();
                     break;
                 case "retreat": Retreat(dt); break;
+                case "rain": Rain(dt); break;
+                case "barrage": Barrage(dt); break;
+                case "groggy": Move(Vector3.zero); break;
                 case "charge": Charge(dt); break;
                 case "step":
                     t += dt;
@@ -473,6 +481,7 @@ namespace Ptc
                 case "charge": if (d > 4.6f) StartCharge(); else StartRetreat("charge"); break;
                 case "throw": if (d > RANGED_D) StartThrow(); else StartRetreat("throw"); break;
                 case "step": StartStep(true); break;
+                case "rain": StartRain(); break;   // 사라져서 쓰므로 거리와 상관없음
             }
         }
 
@@ -980,7 +989,550 @@ namespace Ptc
             Tw.Run(this, 1f, null, () => { if (state == "roar" || state == "intro" || state == "chase") { poseR = poseL = Vector3.zero; } });
         }
 
-        // ───────── 쓰러짐(라운드 6에서는 최후의 발악 · 좌클릭 연타 뒤에 부름)
+        // ───────── 그림자 단검비: 사라진 채 단검 고리 5번(앞 4번은 노랑 한 고리 · 빨강 두 고리, 5번째 = 최종 단검비)
+
+        const int RAIN_SETS = 5;
+        const float RAIN_GAP = 0.55f, RAIN_DOUBLE_GAP = 0.8f;
+        readonly List<string> rainPlan = new List<string>();
+        public readonly List<string> rainLog = new List<string>();
+        readonly List<MonoBehaviour> rainLive = new List<MonoBehaviour>();
+        int rainI;
+        float rainWait;
+
+        public void Cue(Vector3 pos, string k) => FlashCue(pos, k);
+
+        void StartRain()
+        {
+            ClearMarks();
+            ResetMotion();
+            seq.Clear();
+            state = "rain";
+            t = 0f;
+            rainLog.Clear();
+            Vanish();
+            // 보이지 않는 동안은 플레이어와 가장 먼 곳에 숨어 있음(부딪히지 않게)
+            var pp = M.player.transform.position;
+            var far = transform.position;
+            float best = -1f;
+            foreach (var c in M.D.FloorCells())
+            {
+                if (M.D.IsPrepCell(c)) continue;
+                var q = M.D.Center(c);
+                float dd = G.Flat(q - pp).magnitude;
+                if (dd > best) { best = dd; far = q; }
+            }
+            Teleport(far);
+            knock = Vector3.zero;
+            M.SetBossMood(true);
+            // 앞 4번은 일반(노랑) · 연속(빨강 두 번)을 무작위로(둘 다 한 번 이상), 5번째는 최종 단검비
+            rainPlan.Clear();
+            for (int i = 0; i < RAIN_SETS - 1; i++) rainPlan.Add(Random.value < 0.5f ? "single" : "double");
+            if (!rainPlan.Contains("single")) rainPlan[Random.Range(0, RAIN_SETS - 1)] = "single";
+            if (!rainPlan.Contains("double")) rainPlan[Random.Range(0, RAIN_SETS - 1)] = "double";
+            rainPlan.Add("finale");
+            rainI = 0;
+            rainLive.Clear();
+            rainWait = 0.6f;
+        }
+
+        void Rain(float dt)
+        {
+            t += dt;
+            Move(Vector3.zero);
+            rainLive.RemoveAll(r => r == null || (r is DaggerRain dr && dr.done) || (r is DaggerFinale df && df.done));
+            if (rainLive.Count > 0) return;
+            rainWait -= dt;
+            if (rainWait > 0f) return;
+            if (rainI >= rainPlan.Count)
+            {
+                // 5번 끝: 방이 다시 밝아지고 곁에 나타나 찌름
+                M.SetBossMood(false);
+                if (M.botOn) Debug.Log($"PTC_BOSS rain end plan={string.Join(",", rainLog)}");
+                state = "step";
+                t = 0f;
+                stepBehind = phase2 && Random.value < 0.5f;
+                return;
+            }
+            var k = rainPlan[rainI];
+            rainI++;
+            rainLog.Add(k);
+            float first = rainI == 1 ? 1.15f : 0.95f;
+            if (k == "finale") rainLive.Add(DaggerFinale.Spawn(this));
+            else if (k == "single") rainLive.Add(DaggerRain.Spawn(this, "yellow", first, 0));
+            else
+            {
+                rainLive.Add(DaggerRain.Spawn(this, "red", first, 0));
+                rainLive.Add(DaggerRain.Spawn(this, "red", first + RAIN_DOUBLE_GAP, 1));   // 두 번째 고리는 조금 더 높고 넓게
+            }
+            rainWait = RAIN_GAP;
+        }
+
+        // ───────── 최후의 발악(체력 0): 패링 전용 난타 17번 + 마지막 일격 → 쓰러짐 → 좌클릭 연타
+
+        const int BARRAGE_N = 17;
+        static readonly float[] BARRAGE_GAPS = { 0.7f, 0.85f, 1.0f, 1.3f }, VOLLEY_GAPS = { 0.65f, 0.8f, 0.95f };
+        const float BARRAGE_MIN_GAP = 0.65f, BARRAGE_FLARE = 0.5f, AIR_H = 2.8f, VOLLEY_FLIGHT = 0.42f, MOVE_T = 0.2f, FINAL_GAP = 1.5f, BARRAGE_PUSH_T = 0.45f;
+        static readonly string[] MOTIONS = { "dash", "dive", "pass", "blink", "arc", "volley" };
+        static readonly Vector2 TURN_SMALL = new Vector2(0.44f, 0.96f), TURN_BIG = new Vector2(2.1f, 2.88f);
+        class Hit { public float hit, ang; public string motion; public bool big, fake, fakeSfx; }
+        readonly List<Hit> plan = new List<Hit>();
+        int bi, appeared = -1;
+        float bt, arcA0, arcA1, diveSide = 1f;
+        public int barrageParried, barrageTotal, barrageHitsTaken;
+        public float camYawTarget;
+        bool finalReady, blinked, thrown;
+        Vector3 bFrom, bTo, bAfter, blinkPos, arcC, flyFrom, flyTo;
+        Transform fly;
+
+        void StartBarrage()
+        {
+            ClearMarks();
+            ResetMotion();
+            body.localScale = Vector3.one * SCALE;
+            knock = Vector3.zero;
+            seq.Clear();
+            stun = 0f; stunVisible = false;
+            SetGlow("", 0f);
+            state = "barrage";
+            kind = "red";
+            bt = 0f; bi = 0; appeared = -1;
+            barrageParried = 0; barrageHitsTaken = 0;
+            camYawTarget = M.camYaw;
+            BuildPlan();
+            barrageTotal = plan.Count;
+            cc.enabled = false;   // 난타 중에는 직접 자리를 정함(공중 포함)
+            var p = M.player;
+            p.parryOnly = true;
+            p.SetEmpowered(false);
+            M.SetBossMood(true);
+            M.hud.Banner("최후의 발악!", "녹타가 사방에서 달려듭니다. 패링에만 집중하세요!", EYE_RAGE, 1.6f);
+            // 포효의 반동으로 플레이어를 투기장 가운데로 밀쳐 냄(사방에서 오는 난타를 보기 쉽게).
+            // 밀려나는 방향이 포효와 맞도록, 녹타는 플레이어의 바깥쪽으로 순간이동해서 포효함.
+            var ctr = M.ArenaCenter;
+            var pp = G.Flat(p.transform.position);
+            var o = pp - G.Flat(ctr);
+            if (o.magnitude > 1f)
+            {
+                var dir = o.normalized;
+                var bp = ctr;
+                foreach (float k in new[] { 2.6f, 1.8f, 1.0f })
+                {
+                    var q = pp + dir * k;
+                    if (OnFloor(q) && OnFloor(q + dir * 0.9f)) { bp = q; break; }
+                }
+                if (bp != ctr)
+                {
+                    Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
+                    Sfx.Play("vanish", 1.2f, -3f);
+                    transform.position = new Vector3(bp.x, 0f, bp.z);
+                }
+                yaw = G.YawTo(-dir);   // 플레이어(가운데) 쪽을 봄
+                camYawTarget = G.YawTo(dir);   // 밀려나는 동안 카메라는 포효하는 녹타 쪽으로
+            }
+            if (M.botOn) Debug.Log($"PTC_BOSS barrage start hits={barrageTotal}");
+            RoarFx(1.2f);
+            Fx.Ring(transform.position + Vector3.up * 1.4f, G.C("d8b0ff"), 3f);
+            p.RoarBlown(ctr, transform.position);
+        }
+
+        /// 난타 계획: 간격 · 동작 · 방향을 매번 섞음.
+        /// 간격: 직전과 같은 간격 금지, 뒤로 갈수록 조금씩 빨라짐(최소 0.65초). 가장 긴 간격(멈칫)에는 찌르는 척하다 물러나는 페이크.
+        /// 동작: 직전과 같은 동작 금지. 단검 투척(volley)은 한 자리에서 세 번.
+        /// 방향: 대부분 직전 방향에서 25~55°씩, 아주 가끔(2~3번) 120~165°로 크게 틀어 뒤쪽에서 기습.
+        void BuildPlan()
+        {
+            plan.Clear();
+            float tt = 1.9f + BARRAGE_PUSH_T, lastGap = -1f;
+            string lastMotion = "";
+            var cf = G.Fwd(M.camYaw);
+            float ang = Mathf.Atan2(cf.z, cf.x);   // 첫 타는 화면 앞쪽에서
+            float turn = Random.value < 0.5f ? 1f : -1f;
+            var big = new List<int> { Random.Range(3, 6) };
+            big.Add(big[0] + Random.Range(4, 7));
+            if (Random.value < 0.5f) big.Add(big[1] + Random.Range(4, 6));
+            int volleys = 0, count = 0, nAtt = 0;
+            while (count < BARRAGE_N)
+            {
+                string motion = MOTIONS[Random.Range(0, MOTIONS.Length)];
+                while (motion == lastMotion || (motion == "volley" && (count > BARRAGE_N - 3 || nAtt == 0 || volleys >= 2)))
+                    motion = MOTIONS[Random.Range(0, MOTIONS.Length)];
+                float g = 0f;
+                if (count > 0)
+                {
+                    g = BARRAGE_GAPS[Random.Range(0, BARRAGE_GAPS.Length)];
+                    while (Mathf.Approximately(g, lastGap)) g = BARRAGE_GAPS[Random.Range(0, BARRAGE_GAPS.Length)];
+                    lastGap = g;
+                    float tempo = Mathf.Lerp(1f, 0.92f, (float)count / BARRAGE_N);
+                    tt += Mathf.Max(g * tempo, BARRAGE_MIN_GAP);
+                    ang += Turn(big.Contains(nAtt), turn);
+                    if (Random.value < 0.25f) turn = -turn;
+                }
+                bool fake = g >= 1.2f && (motion == "pass" || motion == "arc" || motion == "blink" || motion == "dive");
+                plan.Add(new Hit { hit = tt, motion = motion, ang = ang, big = big.Contains(nAtt), fake = fake });
+                count++; nAtt++;
+                if (motion == "volley")
+                {
+                    volleys++;
+                    float vgLast = -1f;
+                    for (int j = 0; j < 2; j++)
+                    {
+                        float vg = VOLLEY_GAPS[Random.Range(0, VOLLEY_GAPS.Length)];
+                        while (Mathf.Approximately(vg, vgLast)) vg = VOLLEY_GAPS[Random.Range(0, VOLLEY_GAPS.Length)];
+                        vgLast = vg;
+                        tt += vg;
+                        plan.Add(new Hit { hit = tt, motion = "volley" + (j + 2), ang = ang });
+                        count++;
+                    }
+                }
+                lastMotion = motion;
+            }
+            tt += FINAL_GAP;
+            ang += Turn(false, turn);
+            plan.Add(new Hit { hit = tt, motion = "final", ang = ang });
+        }
+
+        static float Turn(bool isBig, float dir) { var r = isBig ? TURN_BIG : TURN_SMALL; return dir * Random.Range(r.x, r.y); }
+        static bool IsVolley(string mv) => mv.StartsWith("volley");
+
+        void Barrage(float dt)
+        {
+            if (M.state != "play") return;
+            bt += dt;
+            if (bi >= plan.Count) return;
+            var s = plan[bi];
+            float H = s.hit;
+            var mv = s.motion;
+            float prevHit = bi > 0 ? plan[bi - 1].hit : 0f;
+            var p = M.player;
+            // 1) 나타나기: 직전 타격 0.08초 뒤(첫 타는 포효가 끝날 무렵). 연속 투척의 2 · 3번째는 그 자리 그대로.
+            bool follow = mv == "volley2" || mv == "volley3";
+            if (appeared != bi && bt >= (bi > 0 ? prevHit + 0.08f : 1.3f + BARRAGE_PUSH_T))
+            {
+                appeared = bi;
+                if (follow) VolleyReady(); else BarrageAppear(s);
+            }
+            var to = G.Flat(p.transform.position - transform.position);
+            if (to.magnitude > 0.05f) yaw = G.LerpAngle(yaw, G.YawTo(to), G.Damp(18f, dt));
+            // 2) 움직임(기다렸다가 타격 직전에 파고들기)
+            if (appeared == bi)
+            {
+                var np = BarragePos(mv, H, s);
+                // 잔상: 카메라 바로 앞(스쳐 지나가기 등)에서는 화면을 가리므로 남기지 않음
+                if (Vector3.Distance(np, transform.position) > 0.04f && Vector3.Distance(np, M.cam.transform.position) > 4.5f) Ghost(dt, 0.035f);
+                transform.position = np;
+            }
+            if (IsVolley(mv)) VolleyUpdate(H);
+            // 3) 섬광(타격 0.5초 전)
+            if (!flared && bt >= H - BARRAGE_FLARE)
+            {
+                flared = true;
+                FlashCue(IsVolley(mv) ? handR.position + Vector3.up * 0.8f : transform.position + Vector3.up * 2.2f, "red");
+            }
+            float wk = Mathf.Clamp01(1f - (H - bt) / 0.6f);
+            SetGlow("red", wk * 0.9f + (flared && (bt % 0.08f) < 0.04f ? 0.5f : 0f));
+            // 4) 타격
+            if (bt >= H) BarrageHit(s);
+        }
+
+        /// 동작별 위치(타격 순간 bTo에 닿도록)
+        Vector3 BarragePos(string mv, float H, Hit s)
+        {
+            switch (mv)
+            {
+                case "dash":
+                {
+                    // 멀리서 휙 다가와 한 번 멈칫했다가 다시 파고듦(박자를 흔듦)
+                    var mid = Vector3.Lerp(bFrom, bTo, 0.55f);
+                    if (bt < H - 0.66f) return bFrom;
+                    if (bt < H - 0.5f) { float k1 = (bt - (H - 0.66f)) / 0.16f; return Vector3.Lerp(bFrom, mid, 1f - (1f - k1) * (1f - k1)); }
+                    if (bt < H - 0.16f) return mid;
+                    float k2 = (bt - (H - 0.16f)) / 0.16f;
+                    return Vector3.Lerp(mid, bTo, k2 * k2);
+                }
+                case "blink":
+                {
+                    // 옆에 나타났다가 사라져 정면에 다시 나타나 찌름
+                    if (bt < H - 0.3f) return FakeOff(s, H, bFrom);
+                    if (!blinked)
+                    {
+                        blinked = true;
+                        Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
+                        Fx.Burst(blinkPos + Vector3.up * 1.2f, SMOKE, 18, 4f, 0.1f, 0.35f, 0f);
+                        Sfx.Play("vanish", 1.5f, -4f);
+                    }
+                    if (bt < H - 0.12f) return blinkPos;
+                    float kb = (bt - (H - 0.12f)) / 0.12f;
+                    return Vector3.Lerp(blinkPos, bTo, kb * kb);
+                }
+                case "volley":
+                case "volley2":
+                case "volley3":
+                    return bFrom;
+            }
+            float mt = mv == "arc" ? 0.34f : mv == "dive" ? 0.3f : mv == "final" ? 0.38f : MOVE_T;
+            if (bt < H - mt) return FakeOff(s, H, bFrom);
+            float k = Mathf.Clamp01((bt - (H - mt)) / mt);
+            if (mv == "arc")
+            {
+                // 플레이어 둘레를 휙 돌며 파고듦
+                float a = Mathf.Lerp(arcA0, arcA1, k);
+                return arcC + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * Mathf.Lerp(3.6f, 1.9f, k * k);
+            }
+            if (mv == "dive" || mv == "final") { lean = 0.55f; roll = -0.5f * diveSide; }   // 비스듬히 베며 내려옴
+            return Vector3.Lerp(bFrom, bTo, k * k);
+        }
+
+        /// 긴 간격(멈칫)일 때: 섬광 전에 한 번 찌르는 척 들어왔다가 물러남
+        Vector3 FakeOff(Hit s, float H, Vector3 bas)
+        {
+            if (!s.fake) return bas;
+            float t0 = H - 1.05f;
+            if (bt < t0 || bt > t0 + 0.32f) return bas;
+            float f = (bt - t0) / 0.32f;
+            if (!s.fakeSfx) { s.fakeSfx = true; Sfx.Play("swoosh", 0.8f, -5f); }
+            return bas + (bTo - bas) * 0.42f * Mathf.Sin(Mathf.PI * f);
+        }
+
+        /// 단검 투척: 레이저로 날아올 길을 보여 주다가 타격 0.42초 전에 던짐 → 타격 순간 플레이어에게 닿음
+        void VolleyReady()
+        {
+            flared = false;
+            thrown = false;
+            poseRate = 14f;
+            poseR = new Vector3(2.3f, 0, -0.6f);   // 단검을 어깨 뒤로
+            poseL = new Vector3(0.5f, 0, 0.5f);
+            if (lasers.Count == 0) lasers.Add(Telegraph.Make(Telegraph.Kind.Laser, RED));
+        }
+
+        void VolleyUpdate(float H)
+        {
+            var p = M.player;
+            var from = handR.position + Vector3.up * 0.3f;
+            float L = H - VOLLEY_FLIGHT;
+            if (!thrown && bt >= L)
+            {
+                thrown = true;
+                flyFrom = from;
+                flyTo = p.Chest;
+                fly = new GameObject("volleyDagger").transform;
+                Toon.AddMat(fly, Toon.Box(new Vector3(0.2f, 0.1f, 1.1f)), Toon.Mat(G.C("ffd0dc"), true, 2.2f), Vector3.zero, false);
+                var gl = fly.gameObject.AddComponent<Light>();
+                gl.type = LightType.Point; gl.color = RED; gl.intensity = 2.5f; gl.range = 2.5f; gl.shadows = LightShadows.None;
+                fly.position = from;
+                fly.rotation = Quaternion.LookRotation(flyTo - from);
+                poseRate = 30f;
+                poseR = new Vector3(-1.2f, 0, 0.3f);
+                Sfx.Play("arrow", 0.85f);
+            }
+            if (thrown && fly)
+            {
+                float k = Mathf.Clamp01((bt - L) / VOLLEY_FLIGHT);
+                fly.position = Vector3.Lerp(flyFrom, flyTo, k);
+                fly.Rotate(0, 0, 34f, Space.Self);
+                if ((bt % 0.03f) < Time.deltaTime) Fx.Burst(fly.position, new Color(1f, 0.45f, 0.55f), 2, 0.6f, 0.05f, 0.2f, 0f);
+            }
+            if (lasers.Count > 0 && lasers[0])
+            {
+                var c = p.Chest - from;
+                float a = thrown ? 0f : Mathf.Clamp(1f - (L - bt) / 0.7f, 0.25f, 1f);
+                if (flared && !thrown) a = (bt % 0.06f) < 0.03f ? 1f : 0.55f;
+                lasers[0].Laser(from, c, c.magnitude + 0.5f, a);
+            }
+        }
+
+        void BarrageAppear(Hit s)
+        {
+            var pp = G.Flat(M.player.transform.position);
+            var mv = s.motion;
+            lean = 0f; roll = 0f; twist = 0f;
+            float far = 2f, near = 1.9f;
+            switch (mv)
+            {
+                case "dash": case "pass": far = 6f; break;
+                case "dive": far = 4.6f; break;
+                case "blink": far = 3f; break;
+                case "arc": far = 3.6f; break;
+                case "volley": far = 7f; break;
+                case "final": far = 4.8f; near = 1.8f; break;
+            }
+            // 방이 막혀 있으면 45°씩 돌려 빈 쪽에서 나타남
+            float ang = s.ang;
+            for (int i = 0; i < 8; i++)
+            {
+                float a = ang + i * 0.785f * (i % 2 == 0 ? 1f : -1f);
+                var u = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                if (OnFloor(pp + u * (far + 0.8f)) && OnFloor(pp - u * 3.8f)) { ang = a; break; }
+            }
+            s.ang = ang;
+            var u2 = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
+            if (Vector3.Distance(transform.position, M.cam.transform.position) > 4.5f) Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
+            bFrom = pp + u2 * far;
+            bTo = pp + u2 * near;
+            bAfter = pp - u2 * 3.4f;
+            camYawTarget = G.YawTo(u2);   // 카메라는 공격이 들어오는 쪽(녹타)을 보도록 천천히 돌아감
+            switch (mv)
+            {
+                case "dive":
+                case "final":
+                    // 옆 위쪽에서 비스듬히 베며 내려옴
+                    diveSide = Random.value < 0.5f ? 1f : -1f;
+                    bFrom = pp + Quaternion.AngleAxis(0.55f * diveSide * Mathf.Rad2Deg, Vector3.up) * u2 * far;
+                    bFrom.y = mv == "dive" ? AIR_H : AIR_H + 0.6f;
+                    lean = -0.25f;   // 공중에서 몸을 젖힌 채 대기
+                    break;
+                case "arc":
+                    // 최종 방향에서 약 63° 비켜난 곳에서 시작해 둘레를 돌며 들어옴
+                    arcC = pp;
+                    arcA1 = ang;
+                    arcA0 = ang - 1.1f * (Random.value < 0.5f ? 1f : -1f);
+                    bFrom = pp + new Vector3(Mathf.Cos(arcA0), 0, Mathf.Sin(arcA0)) * far;
+                    break;
+                case "blink":
+                    // 옆(약 57°)에 나타났다가 정면으로 순간이동
+                    blinked = false;
+                    blinkPos = pp + u2 * 2.9f;
+                    bFrom = pp + Quaternion.AngleAxis((Random.value < 0.5f ? 1f : -1f) * Mathf.Rad2Deg, Vector3.up) * u2 * far;
+                    break;
+            }
+            transform.position = bFrom;
+            flared = false;
+            ghostT = 0f;
+            Sfx.Play("vanish", Random.Range(1f, 1.4f), -2f);
+            Fx.Burst(bFrom + Vector3.up * 1.4f, SMOKE, 20, 4f, 0.12f, 0.4f, 0f);
+            poseRate = 14f;
+            switch (mv)
+            {
+                case "dash": case "final": poseR = new Vector3(1.3f, 0, 0); poseL = new Vector3(1.3f, 0, 0); break;
+                case "pass": poseR = new Vector3(1.8f, 0, -0.5f); twist = 0.45f; break;
+                case "dive": poseR = new Vector3(2.7f, 0, -0.3f); poseL = new Vector3(2.7f, 0, 0.3f); break;
+                case "blink": poseR = new Vector3(1.2f, 0, 0); poseL = new Vector3(-0.8f, 0, 0.6f); twist = 0.3f; break;
+                case "arc": poseL = new Vector3(1.8f, 0, 0.5f); poseR = new Vector3(-0.9f, 0, -0.7f); twist = -0.45f; break;
+                case "volley": VolleyReady(); break;
+            }
+        }
+
+        void BarrageHit(Hit s)
+        {
+            var p = M.player;
+            var mv = s.motion;
+            bi++;
+            lean = 0f; roll = 0f;
+            flared = false;
+            SetGlow("", 0f);
+            bool vol = IsVolley(mv);
+            bool parried;
+            if (vol)
+            {
+                parried = p.TryParry(flyFrom);   // 단검이 플레이어에게 닿는 순간
+                if (fly)
+                {
+                    var f = fly;
+                    if (parried)
+                    {
+                        // 튕겨낸 단검은 녹타 쪽으로 날아가 부딪혀 사라짐
+                        var a = f.position; var b = AimPoint;
+                        Tw.Run(this, 0.16f, k => { if (f) f.position = Vector3.Lerp(a, b, k); }, () => { if (f) { Fx.Burst(f.position, G.C("ffe9a0"), 14, 5f, 0.06f); Destroy(f.gameObject); } });
+                    }
+                    else { Fx.Burst(f.position, new Color(1f, 0.4f, 0.5f), 14, 5f, 0.06f); Destroy(f.gameObject); }
+                }
+                fly = null;
+                if (mv == "volley3") ClearMarks();   // 투척이 끝나면 레이저 정리
+            }
+            else
+            {
+                poseRate = 40f;
+                poseR = new Vector3(-1.5f, 0, 0.6f);
+                if (mv == "dive" || mv == "blink" || mv == "final" || mv == "arc") poseL = new Vector3(-1.5f, 0, -0.6f);
+                twist = -twist;
+                Fx.SlashArc(transform.position + Vector3.up * 1.3f, yaw, new Color(1f, 0.4f, 0.5f), 3.4f, true, bi % 2 == 0 ? 1f : -1f);
+                Sfx.Play("slash_big", Random.Range(0.8f, 0.95f), -2f);
+                parried = G.Flat(p.transform.position - transform.position).magnitude < PARRY_REACH + 1f && p.TryParry(AimPoint);
+            }
+            if (parried) barrageParried++;
+            else
+            {
+                barrageHitsTaken++;
+                M.stats["barrage_hit"]++;
+                p.BarrageHurt(vol ? flyFrom : transform.position);
+            }
+            if (M.botOn) Debug.Log($"PTC_BARRAGE {bi}/{plan.Count} move={mv} parried={parried} parryOn={p.parryOn} hp={p.hp}");
+            if (M.state != "play") return;
+            if (mv == "pass")
+            {
+                // 스쳐 지나감: 플레이어를 뚫고 반대편으로
+                var a = transform.position; var b = bAfter;
+                Tw.Run(this, 0.07f, k => { if (state == "barrage") transform.position = Vector3.Lerp(a, b, 1f - (1f - k) * (1f - k)); });
+            }
+            else if (mv == "final") BarrageEnd();
+            else if (parried && !vol)
+            {
+                // 패링당하면 살짝 튕겨날 뿐(하이퍼아머: 곧바로 다음 공격)
+                var back = G.Flat(transform.position - p.transform.position);
+                if (back.magnitude > 0.05f)
+                {
+                    var a = transform.position; var b = a + back.normalized * 0.8f;
+                    Tw.Run(this, 0.08f, k => { if (state == "barrage" && appeared < bi) transform.position = Vector3.Lerp(a, b, 1f - (1f - k) * (1f - k)); });
+                }
+            }
+        }
+
+        void BarrageEnd()
+        {
+            M.Slowmo(1.6f);
+            M.AddShake(0.9f);
+            Fx.Ring(transform.position + Vector3.up * 0.2f, G.C("ffd27a"), 6f, true);
+            if (M.botOn) Debug.Log($"PTC_BOSS barrage end parried={barrageParried}/{barrageTotal} hits={barrageHitsTaken}");
+            StartGroggy();
+        }
+
+        /// 쓰러져 무릎 꿇음 → 최종 공격(연타)
+        void StartGroggy()
+        {
+            ClearMarks();
+            ResetMotion();
+            seq.Clear();
+            if (fly) { Destroy(fly.gameObject); fly = null; }
+            state = "groggy";
+            Teleport(transform.position);   // 땅으로(y = 0)
+            cc.enabled = true;
+            SetGlow("", 0f);
+            stun = 0f;
+            stunVisible = true;
+            poseRate = 6f;
+            poseR = new Vector3(-0.6f, 0, 0.9f);
+            poseL = new Vector3(-0.6f, 0, -0.9f);
+            twist = 0f;
+            Tw.Run(this, 0.3f, k => { if (state == "groggy") { lean = 0.35f * k; bodyY = -0.35f * k; } });
+            Sfx.Play("stun", 0.8f);
+            M.player.parryOnly = false;
+            M.FinisherStart();
+        }
+
+        /// 연타 한 번 맞음(게이지 g)
+        public void FinisherHit(float g)
+        {
+            Flash();
+            Sfx.Play("hit_enemy", Random.Range(0.8f, 1.1f), -2f);
+            Fx.Burst(AimPoint + new Vector3(Random.Range(-0.4f, 0.4f), Random.Range(-0.3f, 0.5f), 0), Player.EMP_COL, 14, 6f, 0.07f);
+            M.AddShake(0.12f + g * 0.15f);
+            M.Hitstop(0.025f);
+            var lp = body.localPosition; lp.x = Random.Range(-0.06f, 0.06f); body.localPosition = lp;
+        }
+
+        /// 연타 실패: 체력 15%로 다시 일어섬. 다음에 0이 되면 바로 연타 단계.
+        public void GetUp()
+        {
+            finalReady = true;
+            hp = Mathf.Max(Mathf.FloorToInt(maxHp * 0.15f), 1);
+            stunVisible = false;
+            lean = 0f; bodyY = 0f;
+            M.SetBossMood(false);
+            M.hud.Banner("녹타가 다시 일어섰다!", "한 번 더 쓰러뜨리면 다시 최후의 일격 기회!", EYE_RAGE, 1.6f);
+            if (M.botOn) Debug.Log($"PTC_BOSS get up hp={hp}");
+            StartRoar(false);
+        }
+
+        // ───────── 쓰러짐(최종 공격 연타를 채우면)
 
         public void FinalBlow()
         {

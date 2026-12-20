@@ -16,7 +16,10 @@ namespace Ptc
         public const float INNER_R = 1.6f, OUTER_R = 3.2f, LOITER_R = 6.5f;
         public const int ENGAGE_MAX = 3;
         const float CAM_ARM = 6.8f, BOSS_ARM = 8.4f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
-        float CamArm => IsBossFloor ? BOSS_ARM : CAM_ARM;   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
+        float CamArm => (IsBossFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
+        const float AIR_PITCH = -0.22f, BARRAGE_CAM_RATE = 5f;   // 공중의 녹타를 볼 때 기울기(덜 내려다봄) · 난타 중 카메라가 녹타 쪽으로 도는 빠르기
+        float camAir;
+        Vector3 camAirOff;
         const float SLOW_MIN = 0.58f, SLOW_IN = 0.07f, SLOW_HOLD = 0.1f, SLOW_TOTAL = 0.8f, CHAIN_WINDOW = 1.3f;
         static readonly float[] SLOW_CHAIN = { 1f, 0.45f, 0.2f };
         public const int CHAR_LAYER = 2;   // Ignore Raycast: 카메라 팔이 캐릭터에 걸리지 않게
@@ -37,7 +40,7 @@ namespace Ptc
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
 
         Transform camRig;
-        Camera cam;
+        public Camera cam;
         float arm = CAM_ARM, shake, fovKick, t;
         float meleeRest;
         // 시간 연출
@@ -55,7 +58,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -212,6 +215,13 @@ namespace Ptc
             tokens.Clear();
             foreach (var a in arrows.ToArray()) if (a) Destroy(a.gameObject);
             foreach (var w in waves.ToArray()) if (w) Destroy(w.gameObject);
+            foreach (var r in rains.ToArray()) if (r) Destroy(r.gameObject);
+            rains.Clear();
+            if (finale) Destroy(finale.gameObject);
+            finale = null;
+            finisherOn = false; hud.ShowFinisher(false);
+            player.parryOnly = false; player.finisher = false;
+            SetBossMood(false, true);
             arrows.Clear(); waves.Clear();
             foreach (var tg in FindObjectsByType<Telegraph>(FindObjectsInactive.Include)) Destroy(tg.gameObject);
             Fx.Clear();
@@ -315,6 +325,127 @@ namespace Ptc
             enemies.Add(boss);
         }
 
+        // ───────── 녹타 연출: 단검비 · 최후의 발악 · 최종 공격
+
+        public readonly List<DaggerRain> rains = new List<DaggerRain>();
+        public DaggerFinale finale;
+        float moodK, moodTo;   // 0 = 평소, 1 = 보스 연출(방이 어두워지고 카메라가 조금 멀어짐)
+        static readonly Color AMB = G.C("6a5c9e") * 0.62f, AMB_MOOD = G.C("6a5c9e") * 0.24f, FOG = G.C("1c1530"), FOG_MOOD = G.C("2a1240");
+
+        public Vector3 ArenaCenter
+        {
+            get
+            {
+                var rc = D.rooms[0].rect;
+                return D.Center(new Vector2Int(rc.x + rc.width / 2, rc.y + rc.height / 2));
+            }
+        }
+
+        /// 단검비 · 난타 분위기: 방이 어두워지고 카메라가 조금 멀어져 사방이 보이게
+        public void SetBossMood(bool on, bool instant = false)
+        {
+            moodTo = on ? 1f : 0f;
+            if (instant) moodK = moodTo;
+        }
+
+        void UpdateMood(float rd)
+        {
+            moodK = Mathf.MoveTowards(moodK, moodTo, rd / 0.6f);
+            float e = G.Smooth(moodK);
+            RenderSettings.ambientLight = Color.Lerp(AMB, AMB_MOOD, e);
+            RenderSettings.fogColor = Color.Lerp(FOG, FOG_MOOD, e);
+        }
+
+        /// 최종 단검비의 파란 단검을 막을 때마다: 작은 불꽃 · 묵직한 '챙' · 은은한 흔들림(박자 유지를 위해 멈칫 · 슬로우 없음)
+        public void OnRainBlock(Vector3 pos, int n, int total)
+        {
+            float k = Mathf.Clamp01((float)n / Mathf.Max(total, 1));
+            Sfx.Play("block", 0.95f + 0.4f * k + Random.Range(-0.03f, 0.03f), -2f);
+            if (n % 2 == 0) Sfx.Play("clash", Random.Range(1.15f, 1.3f) + 0.3f * k, -10f);
+            Fx.Flare(pos, Color.Lerp(new Color(1f, 0.9f, 0.6f), Player.SPIN_COL, 0.35f), 1.8f);
+            Fx.Burst(pos, G.C("ffe9a0"), 8, 8f, 0.06f, 0.35f);   // 50번 연달아 나오므로 적게(파티클이 하나씩 오브젝트라 많으면 끊김)
+            Fx.Burst(pos, Player.SPIN_COL, 4, 6f, 0.06f, 0.3f);
+            Fx.Ring(pos, G.C("ffd27a"), 1.3f);
+            hud.FlashParry(0.13f);
+            shake = Mathf.Max(shake, 0.4f + 0.15f * k);
+            FovKick(0.15f);
+        }
+
+        /// 피날레(반구 단검)를 막아 냄: 한꺼번에 튕겨 나가는 가장 큰 패링
+        public void OnFinaleParry(Vector3 pos)
+        {
+            Sfx.Play("bell", 1.25f, -2f);
+            Sfx.Play("clash", 0.75f);
+            Sfx.Play("break", 0.9f, -4f);
+            Fx.Flare(pos, Color.white, 11f);
+            Fx.Flare(pos + Vector3.up * 0.3f, Player.SPIN_COL, 8f);
+            Fx.Ring(pos, G.C("ffd27a"), 7.5f);
+            Fx.Ring(pos, Player.SPIN_COL, 5.5f);
+            var g = player.transform.position + Vector3.up * 0.12f;
+            Fx.Ring(g, G.C("ffe9a0"), 10f, true);
+            Fx.Burst(pos, G.C("ffe9a0"), 90, 16f, 0.09f, 1f);
+            Fx.Burst(pos, Player.SPIN_COL, 60, 12f, 0.08f, 0.9f);
+            hud.FlashParry(0.9f);
+            AddShake(0.9f);
+            FovKick(1.2f);
+            Hitstop(0.16f);
+            Slowmo(1.8f);
+            stats["finale_parry"] = stats.TryGetValue("finale_parry", out var c) ? c + 1 : 1;
+        }
+
+        public void OnFinaleHit(Vector3 pos)
+        {
+            Sfx.Play("smash", 0.6f, 2f);
+            Fx.Burst(pos, G.C("ff5a7a"), 60, 9f, 0.07f, 0.6f);
+            Fx.Ring(pos, Enemy.RED, 3f);
+            AddShake(0.7f);
+        }
+
+        // 최종 공격: 쓰러진 녹타에게 좌클릭을 빠르게 연타하면 게이지가 차고, 가득 차면 마무리 일격(4초, 초당 약 5.5번)
+        public const float FIN_TIME = 4f, FIN_PER_CLICK = 0.1f, FIN_DECAY = 0.3f;
+        public bool finisherOn;
+        public float finGauge, finLeft;
+
+        public void FinisherStart()
+        {
+            finisherOn = true;
+            finGauge = 0f;
+            finLeft = FIN_TIME;
+            player.finisher = true;
+            player.parryOnly = false;
+            hud.ShowFinisher(true);
+            hud.Banner("최후의 일격!", "좌클릭을 빠르게 연타하세요!", Player.EMP_COL, 1.2f);
+        }
+
+        public void FinisherClick()
+        {
+            if (!finisherOn || boss == null) return;
+            finGauge = Mathf.Min(finGauge + FIN_PER_CLICK, 1f);
+            player.FinisherSwing(boss.AimPoint);
+            boss.FinisherHit(finGauge);
+            if (finGauge >= 1f) FinisherEnd(true);
+        }
+
+        void UpdateFinisher(float rd)
+        {
+            if (!finisherOn) return;
+            if (state != "play" || boss == null) { FinisherEnd(false); return; }
+            finLeft -= rd;
+            finGauge = Mathf.Max(finGauge - FIN_DECAY * rd, 0f);
+            hud.SetFinisher(finGauge, finLeft / FIN_TIME);
+            if (finLeft <= 0f) FinisherEnd(false);
+        }
+
+        void FinisherEnd(bool ok)
+        {
+            finisherOn = false;
+            player.finisher = false;
+            hud.ShowFinisher(false);
+            if (botOn) Debug.Log($"PTC_BOSS finisher ok={ok} gauge={finGauge:0.00}");
+            if (boss == null || state != "play") return;
+            if (ok) boss.FinalBlow(); else boss.GetUp();
+        }
+
         /// 보스 격파: 잠깐 뒤 유물 카드(아직 없는 유물 중). 고르면 출구 앞에 상자가 나오고 문이 열림.
         public void OnBossDefeated(Boss b)
         {
@@ -410,6 +541,8 @@ namespace Ptc
             t += rd;
             HandleInput();
             UpdateTime();
+            UpdateMood(Mathf.Min(rd, 0.05f));
+            if (!Paused) UpdateFinisher(Mathf.Min(rd, 0.1f));
             if (level == null) return;
             if (introT > 0f) introT -= dt;
             if (state == "play" || state == "cleared")
@@ -497,8 +630,14 @@ namespace Ptc
         {
             float rd = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
             float dt = Time.deltaTime;
-            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * 1.1f, G.Damp(10f, dt));
-            camRig.rotation = Quaternion.Euler(-camPitch * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
+            // 녹타가 공중에 뜨면 카메라가 올려다보며(조금 위 · 앞으로) 녹타와 플레이어를 함께 담음
+            float air = boss != null && state == "play" ? boss.AirK : 0f;
+            if (air > 0f) { var hb = boss.transform.position - player.transform.position; camAirOff = new Vector3(hb.x * 0.25f, boss.transform.position.y * 0.85f, hb.z * 0.25f); }
+            camAir = Mathf.Lerp(camAir, air, G.Damp(7f, rd));
+            // 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
+            if (boss != null && boss.InBarrage && state == "play") camYaw = G.LerpAngle(camYaw, boss.camYawTarget, G.Damp(BARRAGE_CAM_RATE, rd));
+            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * 1.1f + camAirOff * camAir, G.Damp(10f, dt));
+            camRig.rotation = Quaternion.Euler(-Mathf.Lerp(camPitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 벽에 막히면 바로 줄이고, 풀리면 부드럽게 다시 늘림
             float free = CamArm;
             if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CamArm, WALL_MASK, QueryTriggerInteraction.Ignore))
@@ -701,6 +840,7 @@ namespace Ptc
             hud.FlashParry(parryChain > 0 ? 0.3f : 0.55f);
             AddShake(0.5f);
             FovKick(0.6f);
+            if (boss != null && boss.InBarrage) { stats["barrage_parry"]++; Hitstop(0.04f); return; }   // 난타: 박자 유지(슬로우 없음)
             Hitstop(parryChain == 0 ? 0.08f : 0.05f);
             Slowmo(SLOW_CHAIN[Mathf.Min(parryChain, SLOW_CHAIN.Length - 1)]);
         }

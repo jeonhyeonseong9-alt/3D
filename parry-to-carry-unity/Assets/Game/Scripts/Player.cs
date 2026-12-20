@@ -42,6 +42,10 @@ namespace Ptc
         Vector3 dodgeDir;
         public bool empowered;
         public bool camHide;
+        public bool parryOnly;   // 녹타 최후의 발악: 패링만(이동 · 공격 · 구르기 · 차징 없음)
+        public bool finisher;    // 최종 공격: 좌클릭 연타만
+        float finDir = 1f, blownT = -1f, blownDur, blownH;
+        Vector3 blownFrom, blownTo;
         float targetYaw, visYaw, visRotX, visRotZ, faceT;
         Vector3 push, lastPush, hv;
         float walkPhase, squash, time;
@@ -198,6 +202,7 @@ namespace Ptc
             sword.localRotation = G.R(REST_SWORD);
             poseT = -1f;
             shieldUp = false; shieldCd = 0f;
+            parryOnly = false; finisher = false; blownT = -1f;
             if (shieldT) shieldT.gameObject.SetActive(false);
         }
 
@@ -289,6 +294,7 @@ namespace Ptc
                 }
             }
             UpdateCharge(dt);
+            UpdateBlown(dt);
             if (atkT >= 0f)
             {
                 atkT += dt;
@@ -339,6 +345,7 @@ namespace Ptc
             Vector3 fwd = G.Fwd(yaw), right = new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw));
             Vector3 dir = right * inp.x + fwd * inp.y;
             if (inputEnabled && botMove != Vector2.zero) dir = Vector3.ClampMagnitude(dir + new Vector3(botMove.x, 0, botMove.y), 1f);
+            if (parryOnly || finisher || blownT >= 0f) dir = Vector3.zero;   // 난타 · 최종 공격 · 밀려나는 중에는 제자리
             if (live)
             {
                 var ms = Mouse.current;
@@ -379,7 +386,8 @@ namespace Ptc
             float spd = G.Flat(hv).magnitude;
             float k = Mathf.Clamp01(spd / SPEED);
             walkPhase += dt * (5f + spd * 1.8f);
-            vis.localPosition = new Vector3(0, Mathf.Abs(Mathf.Sin(walkPhase)) * 0.06f * k, 0);
+            float lift = blownT >= 0f ? Mathf.Sin(Mathf.PI * Mathf.Clamp01(blownT / blownDur)) * blownH : 0f;   // 포효에 밀려 붕 뜸
+            vis.localPosition = new Vector3(0, Mathf.Abs(Mathf.Sin(walkPhase)) * 0.06f * k + lift, 0);
             legL.localRotation = G.R(Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
             legR.localRotation = G.R(-Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
             tailL.localRotation = G.R(0.15f * k + Mathf.Sin(walkPhase * 0.5f) * 0.15f * k, 0, 0);
@@ -405,6 +413,8 @@ namespace Ptc
 
         public void PressAttack()
         {
+            if (finisher) { M.FinisherClick(); return; }
+            if (parryOnly) return;
             if (parryOn || staggerT > 0f || chargeT >= 0f || cwinT > 0f || hp <= 0) return;
             bool fast = false;
             if (dodgeT > 0f)
@@ -527,6 +537,7 @@ namespace Ptc
         /// pre = 이미 버튼을 누르고 있던 시간(시전은 누른 순간부터 시작된 것으로 침)
         public void PressParry(float pre = 0f)
         {
+            if (finisher) return;
             if (parryOn && parryHit) { }
             else if (parryOn || parryCd > 0f || dodgeT > 0f || staggerT > 0f) { parryBuffer = PARRY_BUFFER; return; }
             parryBuffer = 0f;
@@ -544,6 +555,8 @@ namespace Ptc
         /// 우클릭을 누름: CHARGE_T초 전에 떼면 그 순간 일반 패링, 더 누르고 있으면 차징(→ 떼면 차징 패링)
         public void HoldParry()
         {
+            if (finisher) return;
+            if (parryOnly) { PressParry(); return; }   // 난타 중엔 차징이 없으니 누르는 순간 바로
             chargeT = 0f;
             charged = false;
         }
@@ -580,6 +593,7 @@ namespace Ptc
             }
             var ms = Mouse.current;
             bool holding = botHold || (inputEnabled && !M.botOn && ms != null && ms.rightButton.isPressed);
+            if (holding && (parryOnly || finisher)) { EndCharge(); return; }   // 난타 · 최종 공격이 시작됨: 아무 패링도 나가지 않음
             if (holding && (staggerT > 0f || dodgeT > 0f))
             {
                 if (staggerT > 0f && chargeT > 0f)
@@ -662,9 +676,9 @@ namespace Ptc
             return true;
         }
 
-        public bool Hurt(Vector3 from, int dmg = 1)
+        public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
-            if (dodgeT > 0f || invuln > 0f || hp <= 0) return false;
+            if ((dodgeT > 0f && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
             hp = Mathf.Max(hp - dmg, 0);
             invuln = 0.8f;
@@ -683,7 +697,7 @@ namespace Ptc
 
         public void PressDodge(Vector3 dir)
         {
-            if (stamina < 1f || dodgeT > 0f || hp <= 0) return;
+            if (parryOnly || finisher || blownT >= 0f || stamina < 1f || dodgeT > 0f || hp <= 0) return;
             stamina -= 1f;
             var d = dir;
             if (d.magnitude < 0.1f) d = -Forward;
@@ -715,6 +729,98 @@ namespace Ptc
             swing.localRotation = Quaternion.SlerpUnclamped(poseSwFrom, poseSwTo, e);
             sword.localRotation = Quaternion.SlerpUnclamped(poseSdFrom, poseSdTo, e);
             if (k >= 1f) poseT = -1f;
+        }
+
+        // ───────── 녹타 전용(최종 단검비 · 최후의 발악 · 최종 공격)
+
+        /// 기를 다 모은 채 우클릭을 계속 누르고 있음(최종 단검비의 파란 단검을 계속 막아 냄)
+        public bool ChargeHeld => chargeT >= 0f && charged && staggerT <= 0f;
+
+        /// 파란 단검 하나를 막아 냄: 그쪽으로 칼을 돌려 튕김(기는 그대로 유지)
+        public void BlockBlue(Vector3 from)
+        {
+            Face(from);
+            squash = 0.08f;
+            SetBladeGlow(SPIN_COL, 6f);
+            M.stats["blue_block"]++;
+        }
+
+        /// 난타에 맞음: 하트 1개, 무적 시간 없음(다음 타도 패링해야 함)
+        public void BarrageHurt(Vector3 from)
+        {
+            if (hp <= 0) return;
+            if (ShieldBlock()) return;
+            hp = Mathf.Max(hp - 1, 0);
+            invuln = 0f;
+            var away = G.Flat(transform.position - from);
+            if (away.magnitude > 0.01f) push = away.normalized * 2f;
+            squash = 0.2f;
+            staggerT = 0.1f;
+            CancelAttack();
+            parryOn = false;
+            Pose(REST_SWING, REST_SWORD, 0.08f);
+            M.OnPlayerHurt(1);
+        }
+
+        const float BLOWN_RECOVER = 0.35f;
+
+        /// 포효 반동: 녹타의 포효에 밀려 투기장 가운데(to)로 붕 날아감. 그동안 조작 불가.
+        public void RoarBlown(Vector3 to, Vector3 src)
+        {
+            CancelAttack();
+            EndCharge();
+            parryOn = false; parryBuffer = 0f; atkBuffer = 0f; dodgeT = 0f;
+            hv = Vector3.zero; push = Vector3.zero; lastPush = Vector3.zero;
+            blownFrom = transform.position;
+            blownTo = new Vector3(to.x, 0f, to.z);
+            float d = G.Flat(blownTo - blownFrom).magnitude;
+            blownDur = d > 0.5f ? Mathf.Clamp(0.3f + d * 0.035f, 0.35f, 0.75f) : 0.3f;
+            blownH = Mathf.Clamp(d * 0.08f, 0.25f, 0.9f);
+            blownT = 0f;
+            staggerT = blownDur + BLOWN_RECOVER;
+            Face(src);
+            faceT = blownDur + BLOWN_RECOVER + 0.2f;
+            Pose(new Vector3(0, 1.1f, 0), new Vector3(-1.4f, 0f, 0.9f), 0.08f);   // 팔 · 검이 뒤로 휘날림
+            squash = -0.15f;
+            Sfx.Play("swoosh", 0.65f);
+            Sfx.Play("dash", 0.7f, -6f);
+        }
+
+        void UpdateBlown(float dt)
+        {
+            if (blownT < 0f) return;
+            blownT += dt;
+            float k = Mathf.Clamp01(blownT / blownDur);
+            float e = 1f - (1f - k) * (1f - k);
+            var p = Vector3.Lerp(blownFrom, blownTo, e);
+            cc.enabled = false;
+            transform.position = new Vector3(p.x, 0f, p.z);
+            cc.enabled = true;
+            hv = Vector3.zero; push = Vector3.zero; lastPush = Vector3.zero;
+            visRotX = -0.35f * Mathf.Sin(Mathf.PI * k);   // 뒤로 젖혀짐
+            vis.localPosition = new Vector3(0, Mathf.Sin(Mathf.PI * k) * blownH, 0);
+            if (k >= 1f)
+            {
+                blownT = -1f;
+                visRotX = 0f;
+                squash = 0.2f;
+                Fx.Burst(transform.position + Vector3.up * 0.1f, G.C("cfc3e6"), 18, 3f, 0.1f, 0.45f, 0f);
+                Sfx.Play("hit", 0.6f, -8f);
+                Pose(REST_SWING, REST_SWORD, 0.25f);
+            }
+        }
+
+        /// 최종 공격 연타 한 번: 좌우 번갈아 빠르게 벰(보스 쪽을 봄)
+        public void FinisherSwing(Vector3 target)
+        {
+            Face(target);
+            finDir = -finDir;
+            swing.localRotation = G.R(0, -1f * finDir, 0);
+            Pose(new Vector3(0, 1.1f * finDir, 0), new Vector3(-Mathf.PI / 2f + 0.2f, 0f, -Mathf.PI / 2f * finDir), 0.07f);
+            push += Forward * 0.6f;
+            squash = 0.08f;
+            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, EMP_COL, 2.6f, false, finDir);
+            Sfx.Play("slash", Random.Range(0.95f, 1.2f), -3f);
         }
 
         /// 쓰러짐: 앞으로 털썩 눕습니다.
