@@ -19,7 +19,7 @@ namespace Ptc
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
         public const float QUAKE_R = 8f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
         public const int QUAKE_DMG = 2;
-        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_STOP_PAD = 0.4f, PULL_ACCEL = 1.2f;
+        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_STOP_PAD = 0.3f, PULL_ACCEL = 1.2f;
         public const float RES_R = 10f, RES_WAVE_LEN = 8f, WIDE = 1.25f;
         public static readonly Vector2Int DMG_WAVE = new Vector2Int(8, 11), DMG_SHOCK = new Vector2Int(7, 9);
         public static readonly Vector2Int DMG_RES = new Vector2Int(13, 17), DMG_RES_WAVE = new Vector2Int(9, 11);
@@ -127,7 +127,7 @@ namespace Ptc
                     if (!e.alerted) e.Alert(0.1f, false);
                 }
                 if (d > PULL_KEEP_R) { caught.Remove(e); continue; }
-                // 멈추는 곳 = 좁혀진 포위 원(안쪽 3마리 2.3m, 나머지 3m, 궁수도 가까이). 조금 여유를 둬서 둘레에 선 적은 다시 안 끌림.
+                // 멈추는 곳 = 좁혀진 포위 원(안쪽 3마리 1.3m, 나머지 2m, 궁수도 가까이). 조금 여유를 둬서 둘레에 선 적은 다시 안 끌림.
                 float stop = (e.Melee && e.engaged ? GameMain.HUDDLE_OUTER : GameMain.HUDDLE_LOITER) + PULL_STOP_PAD;
                 if (d <= stop) continue;   // 둘레에 온 적은 자유롭게 공격(이미 공격 중이면 그대로)
                 if (e.Telegraphing || e.hasToken) e.Interrupt(0.15f);   // 끌려오는 적의 공격 준비는 취소

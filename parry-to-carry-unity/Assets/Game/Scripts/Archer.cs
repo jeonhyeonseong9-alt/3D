@@ -122,7 +122,7 @@ namespace Ptc
                     var v = side * strafe * 1.4f;
                     if (!M.HasLos(transform.position, p.transform.position))
                         v = M.NavDir(transform.position, p.transform.position) * 2.6f;   // 벽 너머면 보이는 곳까지 돌아옴
-                    else if (d < (M.huddle ? 2.6f : 6f)) v += BackoffDir(-dir) * 2.6f;   // 끌림(몹몰이) 중엔 가까이 있어도 안 물러남                   // 너무 가까우면 물러남(뒤가 막혔으면 옆으로)
+                    else if (d < (M.huddle ? 1.6f : 6f)) v += BackoffDir(-dir) * 2.6f;   // 끌림(몹몰이) 중엔 가까이 있어도 안 물러남                   // 너무 가까우면 물러남(뒤가 막혔으면 옆으로)
                     else if (d > 10f) v += M.NavDir(transform.position, p.transform.position) * 2.4f;
                     // 가려는 쪽이 막혔으면 옆걸음 방향을 바꿈(0.6초에 한 번까지 — 구석에서 떨지 않게)
                     flipCd -= dt;
