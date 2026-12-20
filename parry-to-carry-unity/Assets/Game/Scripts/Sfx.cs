@@ -16,7 +16,7 @@ namespace Ptc
         readonly System.Random rng = new System.Random(7);
         /// 슬로우 중 소리를 느리게(Godot AudioServer.playback_speed_scale)
         public static float speed = 1f;
-        public static float master = 0.8f;
+        public static float master = Settings.DEF_VOLUME;
 
         public static Sfx I
         {
@@ -140,15 +140,22 @@ namespace Ptc
             return c;
         }
 
-        public static void Play(string sound, float pitch = 1f, float volDb = 0f)
+        /// 일시정지(AudioListener.pause) 중에도 들리는 소리(설정 창 미리 듣기)
+        public static void PlayNow(string sound, float pitch = 1f, float volDb = 0f) => Play(sound, pitch, volDb, true);
+
+        public static void Play(string sound, float pitch = 1f, float volDb = 0f) => Play(sound, pitch, volDb, false);
+
+        static void Play(string sound, float pitch, float volDb, bool ignorePause)
         {
             var s = I;
+            if (s == null) return;
             if (!s.lib.TryGetValue(sound, out var clip)) return;
             AudioSource src = s.pool[0];
             foreach (var p in s.pool) if (!p.isPlaying) { src = p; break; }
             src.clip = clip;
             src.pitch = pitch * speed;
             src.volume = Mathf.Pow(10f, volDb / 20f) * master;
+            src.ignoreListenerPause = ignorePause;
             src.Play();
         }
     }

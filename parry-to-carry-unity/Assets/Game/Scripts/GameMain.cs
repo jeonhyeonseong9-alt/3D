@@ -27,7 +27,8 @@ namespace Ptc
         public float camYaw, camPitch = -0.62f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
         public bool botOn;
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
-        public float mouseSens = 1f;
+        public SettingsMenu menu;
+        public bool Paused => menu != null && menu.IsOpen;
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
 
         Transform camRig;
@@ -56,8 +57,10 @@ namespace Ptc
             player = pg.AddComponent<Player>();
             player.Build();
             SetupCamera();
+            Settings.Load();
             hud = new GameObject("Hud").AddComponent<Hud>();
             hud.Build(this);
+            menu = SettingsMenu.Create(this);
             gameObject.AddComponent<Bot>();
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ptcbot") >= 0) botOn = true;
             StartRun();
@@ -397,12 +400,12 @@ namespace Ptc
                 free = Mathf.Max(hit.distance, 0.4f);
             arm = free < arm ? free : Mathf.Lerp(arm, free, G.Damp(CAM_RETURN, rd));
             shake = Mathf.Max(shake - rd * 2.4f, 0f);
-            float s = shake * shake;
+            float s = shake * shake * Settings.shake;
             cam.transform.localPosition = new Vector3(Random.Range(-1f, 1f) * s * 0.3f, Random.Range(-1f, 1f) * s * 0.3f, -arm);
             // 카메라가 머리에 0.8m보다 가까우면(벽·기둥에 등을 댔을 때) 캐릭터를 감춰 화면을 가리지 않게
             player.camHide = Vector3.Distance(cam.transform.position, player.transform.position + Vector3.up * 1.1f) < 0.8f;
             fovKick = Mathf.Max(fovKick - rd * 3f, 0f);
-            cam.fieldOfView = 62f - fovKick * 9f;
+            cam.fieldOfView = Settings.fov - fovKick * 9f * Mathf.Max(Settings.shake, 0.3f);
         }
 
         void HandleInput()
@@ -410,7 +413,8 @@ namespace Ptc
             var kb = Keyboard.current;
             var ms = Mouse.current;
             if (botOn) return;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
+            if (kb != null && kb.escapeKey.wasPressedThisFrame) menu.Toggle();
+            if (Paused) return;
             if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && state != "dead")
             {
                 Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
@@ -418,8 +422,8 @@ namespace Ptc
             if (Cursor.lockState == CursorLockMode.Locked && ms != null)
             {
                 var d = ms.delta.ReadValue();
-                camYaw += d.x * 0.0035f * mouseSens;
-                camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * mouseSens, -1.25f, -0.15f);
+                camYaw += d.x * 0.0035f * Settings.sens;
+                camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, -0.15f);
             }
             if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") StartRun();
         }
@@ -661,6 +665,7 @@ namespace Ptc
 
         void UpdateTime()
         {
+            if (Paused) { Time.timeScale = 0f; return; }
             float sf = SlowFactor();
             float ts = sf;
             if (Time.realtimeSinceStartup < hsEnd) ts = Mathf.Min(ts, 0.02f);

@@ -98,7 +98,7 @@ namespace Ptc
             sr.sizeDelta = new Vector2(600, 30); sr.anchoredPosition = new Vector2(-36, -34);
 
             // 아래: 조작
-            hint = Label(root, "WASD 이동     좌클릭 베기     우클릭 패링 (길게 눌렀다 떼면 차징 패링)     Space 구르기     Esc 마우스 풀기",
+            hint = Label(root, "WASD 이동     좌클릭 베기     우클릭 패링 (길게 눌렀다 떼면 차징 패링)     Space 구르기     Esc 설정",
                 17, new Color(1, 1, 1, 0.5f), TextAnchor.LowerCenter, F_BODY);
             var hr = hint.rectTransform;
             hr.anchorMin = new Vector2(0, 0); hr.anchorMax = new Vector2(1, 0); hr.pivot = new Vector2(0.5f, 0);
@@ -290,7 +290,7 @@ namespace Ptc
             parryFill.fillAmount = pk;
             parryFill.color = p.ChargedActive || p.charged ? Player.SPIN_COL : (pk >= 1f ? G.C("ffd27a") : new Color(1f, 0.82f, 0.48f, 0.45f));
             stat.text = m.level ? $"{GameMain.FloorName(m.floor)}     남은 적 {m.Remaining}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}" : "";
-            clickHint.gameObject.SetActive(!m.botOn && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);
+            clickHint.gameObject.SetActive(!m.botOn && !m.Paused && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);
 
             flashA = Mathf.Max(flashA - rd * flashDecay, 0f);
             flash.color = new Color(flashCol.r, flashCol.g, flashCol.b, flashA);

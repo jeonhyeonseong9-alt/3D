@@ -41,7 +41,7 @@ namespace Ptc
             shootCd = Random.Range(0.8f, 2f);
             SetupBase(1.95f, 0.4f);
             var bone = G.C("f4efe6");
-            var cloak = G.C("3f8a86");   // 청록 망토: 보라 벽 · 초록 고블린과 한눈에 구별
+            var cloak = G.C("5a4a8a");
             Toon.Add(body, Toon.Cyl(0.22f, 0.4f, 0.75f, 18), cloak, G.P(0, 0.45f, 0));
             var ribs = Toon.Add(body, Toon.Sphere(0.2f, 14), bone, G.P(0, 0.72f, -0.17f), false);
             ribs.transform.localScale = new Vector3(1f, 0.8f, 0.4f);
