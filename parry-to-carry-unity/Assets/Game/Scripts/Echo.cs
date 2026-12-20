@@ -5,9 +5,9 @@ using UnityEngine.AI;
 namespace Ptc
 {
     /// 메아리 계열(기획서 「계열과 각인 · 메아리」).
-    /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 4m · 높이 2.2m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
+    /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1.4m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
     /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 12초 동안 그 자리에 반경 8m 지진, 0.3초마다 4)
-    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 동안 + 1초는 공격 못 함. 보스 제외)
+    ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 동안만 공격 못 함. 보스 제외)
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
     /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 반경 10m 충격파(13~17), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
     ///       3번째가 차징 패링이면 사방 8갈래 검기(각 9~11)를 더함.
@@ -15,7 +15,7 @@ namespace Ptc
     public static partial class Echo
     {
         public static readonly Color COL = G.C("6ad1ff"), COL_LIGHT = G.C("c8f0ff");
-        public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 4f, WAVE_H = 2.2f, FAN_DEG = 22f;
+        public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 1.4f, WAVE_H = 3.6f, FAN_DEG = 22f;
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
         public const float QUAKE_R = 8f, QUAKE_TIME = 12f, QUAKE_TICK = 0.3f;
         public const int QUAKE_DMG = 4;
@@ -104,7 +104,7 @@ namespace Ptc
         static readonly HashSet<Enemy> caught = new HashSet<Enemy>();
 
         /// 끌림: 차징이 다 모인 뒤(우클릭 0.6초) 쥐고 있는 동안 블랙홀처럼 끌어옴. 보스 제외.
-        /// 플레이어가 움직여도 계속 따라 끌려옴(초당 8m > 플레이어 걸음). 끌려오는 적은 공격 못 함(Enemy.PullStep → 1초).
+        /// 플레이어가 움직여도 계속 따라 끌려옴(초당 8m > 플레이어 걸음). 끌려오는 적은 공격 못 함(Enemy.PullStep, 놓으면 바로 풀림).
         public static void UpdatePull(Player p, float dt)
         {
             if (!On || !M.HasEngr(Lineage.E_PULL) || !p.ChargeHeld || p.hp <= 0) { caught.Clear(); return; }
@@ -132,7 +132,7 @@ namespace Ptc
         }
     }
 
-    /// 메아리 검기: 위에서 보면 반달(앞으로 불룩), 옆으로 4m · 높이 2.2m의 칼날이 날아가며 닿는 적을 모두 벰(관통). 벽에 닿으면 사라짐.
+    /// 메아리 검기: 위에서 보면 반달(앞으로 불룩), 옆으로 1.4m · 높이 3.6m의 칼날이 날아가며 닿는 적을 모두 벰(관통). 벽에 닿으면 사라짐.
     public class EchoWave : MonoBehaviour
     {
         Vector3 from, dir;
@@ -194,9 +194,9 @@ namespace Ptc
             mat = Toon.Unshaded(new Color(Echo.COL_LIGHT.r, Echo.COL_LIGHT.g, Echo.COL_LIGHT.b, 0.8f), Toon.Blend.Add);
             glow = Toon.Unshaded(new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0.45f), Toon.Blend.Add);
             var core = Toon.AddMat(blade, crescent, mat, Vector3.zero, false).transform;
-            core.localScale = new Vector3(Echo.WAVE_W * 0.5f, Echo.WAVE_H, 1.1f);
+            core.localScale = new Vector3(Echo.WAVE_W * 0.5f, Echo.WAVE_H, 0.7f);
             var halo = Toon.AddMat(blade, crescent, glow, new Vector3(0f, 0f, -0.2f), false).transform;
-            halo.localScale = new Vector3(Echo.WAVE_W * 0.55f, Echo.WAVE_H * 1.08f, 1.5f);
+            halo.localScale = new Vector3(Echo.WAVE_W * 0.55f, Echo.WAVE_H * 1.06f, 1f);
             blade.localScale = Vector3.one * 0.4f;
         }
 
@@ -213,8 +213,8 @@ namespace Ptc
             mat.SetColor("_BaseColor", new Color(Echo.COL_LIGHT.r, Echo.COL_LIGHT.g, Echo.COL_LIGHT.b, 0.8f * fade));
             glow.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0.45f * fade));
             if (Random.value < 0.6f)
-                Fx.Burst(transform.position + transform.right * Random.Range(-1.6f, 1.6f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
-            // 지나온 구간(prev ~ s)에 닿은 적(폭 4m)
+                Fx.Burst(transform.position + transform.right * Random.Range(-0.6f, 0.6f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
+            // 지나온 구간(prev ~ s)에 닿은 적(폭 1.4m)
             var a = from + dir * Mathf.Max(prev - 0.4f, 0f);
             var b = from + dir * (s + 0.6f);
             foreach (var e in M.enemies.ToArray())

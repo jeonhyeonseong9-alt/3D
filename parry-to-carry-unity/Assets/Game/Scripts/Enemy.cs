@@ -16,7 +16,7 @@ namespace Ptc
         public bool dead;
         public float radius = 0.5f, stun;
         public Vector3 knock;
-        public float noAtkT;            // 메아리 「끌림」: 끌려오는 동안 + 1초는 공격 못 함
+        public float noAtkT;            // 메아리 「끌림」: 끌려오는 동안만 공격 못 함
         public static bool Quiet;       // 지진처럼 잦은 약한 피해: 숫자 · 소리 · 밀림 없이
         public bool hasToken, alerted, engaged;
         public float hearT = -1f, reactT, benchT;
@@ -182,9 +182,9 @@ namespace Ptc
         public void PullStep(Vector3 d)
         {
             if (!cc.enabled || dead) return;
-            // 끌려오는 동안 + 1초는 공격 못 함: 준비 중이던 공격과 공격 순서(토큰)도 내려놓음
+            // 끌려오는 동안은 공격 못 함: 준비 중이던 공격과 공격 순서(토큰)도 내려놓음
             if (noAtkT <= 0f && (Telegraphing || hasToken)) Interrupt(0.15f);
-            noAtkT = 1f;
+            noAtkT = 0.1f;   // 끌리는 동안만(매 프레임 다시 채움), 놓으면 바로 풀림
             cc.Move(new Vector3(d.x, 0f, d.z));
             var p = transform.position; p.y = 0f; transform.position = p;
         }
