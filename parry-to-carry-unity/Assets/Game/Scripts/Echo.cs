@@ -6,7 +6,7 @@ namespace Ptc
 {
     /// 메아리 계열(기획서 「계열과 각인 · 메아리」).
     /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
-    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 7m 지진, 0.3초마다 2)
+    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 8m 지진, 0.3초마다 2)
     ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 계속 끌어옴. 끌려오는 그 순간만 새 공격 못 시작함, 이미 공격 중인 적은 안 끌림. 보스 제외)
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
     /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 반경 10m 충격파(13~17), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
@@ -17,9 +17,9 @@ namespace Ptc
         public static readonly Color COL = G.C("6ad1ff"), COL_LIGHT = G.C("c8f0ff");
         public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 1f, WAVE_H = 3.6f, FAN_DEG = 22f;
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
-        public const float QUAKE_R = 7f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
+        public const float QUAKE_R = 8f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
         public const int QUAKE_DMG = 2;
-        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_MIN = 1.5f;
+        public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_RING_PAD = 0.8f, PULL_RANGED_STOP = 6.6f;
         public const float RES_R = 10f, RES_WAVE_LEN = 8f, WIDE = 1.25f;
         public static readonly Vector2Int DMG_WAVE = new Vector2Int(8, 11), DMG_SHOCK = new Vector2Int(7, 9);
         public static readonly Vector2Int DMG_RES = new Vector2Int(13, 17), DMG_RES_WAVE = new Vector2Int(9, 11);
@@ -123,8 +123,10 @@ namespace Ptc
                     if (!e.alerted) e.Alert(0.1f, false);
                 }
                 if (d > PULL_KEEP_R) { caught.Remove(e); continue; }
-                float stop = PULL_MIN + e.radius;
-                if (d <= stop) continue;   // 다 끌려온 적은 자유롭게 공격할 수 있음
+                // 각자 서는 자리(포위 원)까지만 끌어옴. 더 안쪽으로 끌면 적이 자기 자리로 돌아가려다 계속 다시 끌려와서
+                // 「끌리는 중」이 끝나지 않아 공격 토큰을 못 받음(T-008 버그). 안쪽 포위 3마리는 3.2m 원, 나머지 근접은 6.5m 원, 궁수는 6m 밖.
+                float stop = !e.Melee ? PULL_RANGED_STOP : e.engaged ? GameMain.OUTER_R + PULL_RING_PAD : GameMain.LOITER_R + PULL_RING_PAD;
+                if (d <= stop) continue;   // 자기 자리에 온 적은 자유롭게 공격할 수 있음
                 e.PullStep(to / d * Mathf.Min(PULL_SPEED * dt, d - stop));
             }
             if (caught.Count > 0 && Random.value < dt * 12f) Fx.Converge(pp + Vector3.up * 0.9f, COL, 3f);
@@ -245,7 +247,7 @@ namespace Ptc
         void OnDestroy() { if (mat) Destroy(mat); if (glow) Destroy(glow); }
     }
 
-    /// 진동: 충격파 자리에 6초 동안 반경 7m 지진(0.3초마다 2). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
+    /// 진동: 충격파 자리에 6초 동안 반경 8m 지진(0.3초마다 2). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
     /// 잦은 약한 피해라 숫자 · 소리 · 밀림 없이(Enemy.Quiet) 적이 살짝 번쩍이기만 함.
     public class EchoQuake : MonoBehaviour
     {
