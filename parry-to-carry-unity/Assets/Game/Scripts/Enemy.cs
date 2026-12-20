@@ -16,6 +16,8 @@ namespace Ptc
         public bool dead;
         public float radius = 0.5f, stun;
         public Vector3 knock;
+        public float noAtkT;            // 메아리 「끌림」: 끌려오는 동안 + 1초는 공격 못 함
+        public static bool Quiet;       // 지진처럼 잦은 약한 피해: 숫자 · 소리 · 밀림 없이
         public bool hasToken, alerted, engaged;
         public float hearT = -1f, reactT, benchT;
         public float waitT;   // 공격 차례를 기다린 시간(오래 기다린 적이 먼저)
@@ -100,6 +102,7 @@ namespace Ptc
             if (ArmorNow == "hyper") return;
             hp -= dmg;
             if (!alerted) Alert(0.15f);
+            if (Quiet) { flash = Mathf.Max(flash, 0.35f); if (hp <= 0) Die(); return; }
             knock = G.Flat(dir).normalized * (big ? 5.5f : 3.5f);
             flash = 1f;
             Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f));
@@ -179,6 +182,9 @@ namespace Ptc
         public void PullStep(Vector3 d)
         {
             if (!cc.enabled || dead) return;
+            // 끌려오는 동안 + 1초는 공격 못 함: 준비 중이던 공격과 공격 순서(토큰)도 내려놓음
+            if (noAtkT <= 0f && (Telegraphing || hasToken)) Interrupt(0.15f);
+            noAtkT = 1f;
             cc.Move(new Vector3(d.x, 0f, d.z));
             var p = transform.position; p.y = 0f; transform.position = p;
         }
@@ -207,6 +213,7 @@ namespace Ptc
         {
             float dt = Time.deltaTime;
             if (dead || dt <= 0f) return;
+            if (noAtkT > 0f) noAtkT -= dt;
             transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
             if (Common(dt)) return;
             if (M.state != "play" && M.state != "cleared") { Move(Vector3.zero); return; }

@@ -85,7 +85,7 @@ namespace Ptc
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state}" : "")} hp={p.hp} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]} quake={M.stats["echo_quake"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state}" : "")} hp={p.hp} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
                 worstDt = 0f;
                 Debug.Log(Last);
             }

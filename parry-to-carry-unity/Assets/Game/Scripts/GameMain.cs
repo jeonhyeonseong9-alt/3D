@@ -58,7 +58,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -788,7 +788,7 @@ namespace Ptc
             bool meleeFree = MeleeHolders() < MELEE_TOKENS && meleeRest <= 0f;
             foreach (var e in enemies)
             {
-                if (e == null || e.dead || e.hasToken || !e.WantsToken) continue;
+                if (e == null || e.dead || e.hasToken || !e.WantsToken || e.noAtkT > 0f) continue;   // 끌림 당하는 중엔 공격 순서를 안 줌
                 if (e.Melee && !meleeFree) continue;   // 근접 적은 한 번에 한 마리씩
                 float s = TokenScore(e);
                 if (s < bs) { bs = s; best = e; }
@@ -825,7 +825,7 @@ namespace Ptc
         public bool TryRangedToken(Enemy e)
         {
             tokens.RemoveAll(x => x == null || x.dead || !x.hasToken);
-            if (tokens.Count >= ATTACK_TOKENS || tokenGap > 0f || e.hasToken) return false;
+            if (tokens.Count >= ATTACK_TOKENS || tokenGap > 0f || e.hasToken || e.noAtkT > 0f) return false;
             e.hasToken = true;
             e.waitT = 0f;
             tokens.Add(e);

@@ -200,8 +200,9 @@ namespace Ptc
         public override void TakeDamage(int dmg, Vector3 dir, bool big)
         {
             if (dead) return;
-            if (ArmorNow == "hyper") { ArmorPop(); return; }
+            if (ArmorNow == "hyper") { if (!Quiet) ArmorPop(); return; }
             hp -= dmg;
+            if (Quiet) { if (hp <= 0) { hp = 1; } else if (!phase2 && hp <= maxHp * PHASE2_K) StartRoar(true); return; }   // 지진 같은 약한 지속 피해로는 쓰러지지 않음(최후의 발악은 직접 친 공격으로)
             if (ArmorNow == "super") ArmorPop();
             else knock = G.Flat(dir).normalized * (big ? 1.2f : 0.5f);
             Flash();
