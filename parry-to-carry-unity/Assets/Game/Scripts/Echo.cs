@@ -93,8 +93,7 @@ namespace Ptc
             }
             // 바닥을 따라 퍼지는 파문(가장자리가 범위)
             var g = c + Vector3.up * 0.12f;
-            Fx.Ring(g, COL, r, true);
-            Fx.Ring(g, COL_LIGHT, r * 0.6f, true);
+            LinFx.EchoRipple(g, r);
             Fx.Burst(c + Vector3.up * 0.5f, COL, 16, r * 1.4f, 0.06f, 0.35f, 0f);
             M.AddShake(0.25f);
             return n;
@@ -111,8 +110,9 @@ namespace Ptc
         public static void UpdatePull(Player p, float dt)
         {
             M.huddle = false;
-            if (!On || !M.HasEngr(Lineage.E_PULL) || !p.ChargeHeld || p.hp <= 0) { caught.Clear(); return; }
+            if (!On || !M.HasEngr(Lineage.E_PULL) || !p.ChargeHeld || p.hp <= 0) { caught.Clear(); LinFx.Vortex(p.transform.position, false, dt); return; }
             M.huddle = true;
+            LinFx.Vortex(p.transform.position, true, dt);   // 발밑 소용돌이
             var pp = p.transform.position;
             caught.RemoveWhere(e => e == null || e.dead);
             foreach (var e in M.enemies)
@@ -144,12 +144,12 @@ namespace Ptc
     public class EchoWave : MonoBehaviour
     {
         Vector3 from, dir;
-        float len, t;
+        float len, t, ghostT;
         Vector2Int dmg;
         HashSet<Enemy> hitSet;
         Transform blade;
         Material mat, glow;
-        [System.NonSerialized] static Mesh crescent;
+        [System.NonSerialized] static Mesh crescent, crescentInk;
 
         static GameMain M => GameMain.I;
 
@@ -165,10 +165,11 @@ namespace Ptc
 
         /// 반달 칼날 메시(폭 2 · 높이 1 · 깊이 1 단위): 바깥 호(앞으로 불룩)와 안쪽 호 사이를 채운 윗면 + 바깥 벽.
         /// 양 끝은 낮고 가늘어지며, 가운데가 가장 높고 두꺼움.
-        static Mesh Crescent()
+        /// 만화 잉크 모드 정점 색: 앞 날(바깥 위)은 흰 날, 안쪽은 색, 아래는 옅어짐. ink = 전부 잉크(테두리용 사본).
+        static Mesh Crescent(bool ink = false)
         {
             const int N = 28;
-            var v = new List<Vector3>(); var tr = new List<int>();
+            var v = new List<Vector3>(); var tr = new List<int>(); var col = new List<Color>();
             for (int i = 0; i <= N; i++)
             {
                 float th = Mathf.Lerp(-Mathf.PI * 0.5f, Mathf.PI * 0.5f, (float)i / N);
@@ -177,6 +178,9 @@ namespace Ptc
                 v.Add(new Vector3(s, h, c));                 // 바깥 위
                 v.Add(new Vector3(s * 0.94f, h, c * 0.35f)); // 안쪽 위
                 v.Add(new Vector3(s, 0f, c));                // 바깥 아래
+                float end = Mathf.Clamp01(c * 3f);           // 양 끝은 옅게
+                if (ink) { col.Add(new Color(0, 0, 0, end)); col.Add(new Color(0, 0, 0, end)); col.Add(new Color(0, 0, 0, 0.6f * end)); }
+                else { col.Add(new Color(1, 0.75f, 0, end)); col.Add(new Color(1, 0, 0, 0.9f * end)); col.Add(new Color(1, 0f, 0, 0.55f * end)); }
             }
             for (int i = 0; i < N; i++)
             {
@@ -186,25 +190,26 @@ namespace Ptc
                 tr.AddRange(new[] { a + 2, b + 2, a, a, b + 2, b });          // 바깥 벽
                 tr.AddRange(new[] { a + 2, a, b + 2, a, b, b + 2 });          // 바깥 벽(뒷면)
             }
-            var m = new Mesh { name = "echoCrescent" };
-            m.SetVertices(v); m.SetTriangles(tr, 0); m.RecalculateBounds();
+            var m = new Mesh { name = ink ? "echoCrescentInk" : "echoCrescent" };
+            m.SetVertices(v); m.SetColors(col); m.SetTriangles(tr, 0); m.RecalculateBounds();
             return m;
         }
 
         void Build(float yaw)
         {
             if (!crescent) crescent = Crescent();
+            if (!crescentInk) crescentInk = Crescent(true);
             transform.position = from;
             transform.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
             blade = new GameObject("blade").transform;
             blade.SetParent(transform, false);
-            // 밝은 심 + 조금 큰 푸른 빛을 겹침
-            mat = Toon.Unshaded(new Color(Echo.COL_LIGHT.r, Echo.COL_LIGHT.g, Echo.COL_LIGHT.b, 0.8f), Toon.Blend.Add);
-            glow = Toon.Unshaded(new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0.45f), Toon.Blend.Add);
+            // 만화 검기: 흰 날 · 하늘색 몸 + 조금 크게 뒤에 깐 잉크 테두리
+            mat = Fx.InkMat(Echo.COL); mat.renderQueue = 3002;
+            glow = Fx.InkMat(Color.white); glow.renderQueue = 3001;
             var core = Toon.AddMat(blade, crescent, mat, Vector3.zero, false).transform;
             core.localScale = new Vector3(Echo.WAVE_W * 0.5f, Echo.WAVE_H, 0.7f);
-            var halo = Toon.AddMat(blade, crescent, glow, new Vector3(0f, 0f, -0.2f), false).transform;
-            halo.localScale = new Vector3(Echo.WAVE_W * 0.55f, Echo.WAVE_H * 1.06f, 1f);
+            var halo = Toon.AddMat(blade, crescentInk, glow, new Vector3(0f, -0.05f, -0.08f), false).transform;
+            halo.localScale = new Vector3(Echo.WAVE_W * 0.58f, Echo.WAVE_H * 1.07f, 0.82f);
             blade.localScale = Vector3.one * 0.4f;
         }
 
@@ -218,9 +223,12 @@ namespace Ptc
             float k = s / Mathf.Max(len, 0.01f);
             blade.localScale = Vector3.one * Mathf.Lerp(0.4f, 1f, Mathf.Min(t * 10f, 1f));   // 휘두르는 순간 확 커짐
             float fade = 1f - Mathf.Pow(k, 3f);
-            mat.SetColor("_BaseColor", new Color(Echo.COL_LIGHT.r, Echo.COL_LIGHT.g, Echo.COL_LIGHT.b, 0.8f * fade));
-            glow.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0.45f * fade));
-            if (Random.value < 0.6f)
+            mat.SetColor("_BaseColor", G.A(Echo.COL, fade));
+            glow.SetColor("_BaseColor", G.A(Color.white, fade));
+            // 지나간 자리에 옅은 잔상을 띄엄띄엄 남김(속도감)
+            ghostT -= dt;
+            if (ghostT <= 0f && s < len) { ghostT = 0.035f; LinFx.Ghost(crescent, blade.GetChild(0).position, blade.rotation, blade.GetChild(0).lossyScale); }
+            if (Random.value < 0.5f)
                 Fx.Burst(transform.position + transform.right * Random.Range(-0.4f, 0.4f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
             // 지나온 구간(prev ~ s)에 닿은 적(폭 1m)
             var a = from + dir * Mathf.Max(prev - 0.4f, 0f);
@@ -260,6 +268,7 @@ namespace Ptc
         float r, t, tick;
         int floor0;
         Material disc, rim;
+        Transform rimT, innerT;
 
         static GameMain M => GameMain.I;
 
@@ -278,9 +287,10 @@ namespace Ptc
         {
             disc = Toon.Unshaded(new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0f));
             Toon.AddMat(transform, Toon.Cyl(r, r, 0.02f, 48), disc, Vector3.zero, false);
-            rim = Toon.Unshaded(new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0f), Toon.Blend.Add);
-            var rt = Toon.AddMat(transform, Toon.Torus(r - 0.15f, r, 64, 6), rim, new Vector3(0, 0.03f, 0), false).transform;
-            rt.localScale = new Vector3(1f, 0.15f, 1f);
+            // 범위 테두리: 잉크 · 흰 줄 · 하늘색 띠의 얇은 고리 + 안쪽에 반대로 도는 끊긴 고리
+            rim = Fx.InkMat(G.A(Echo.COL, 0f));
+            rimT = Toon.AddMat(transform, LinFx.BandRing(r, 0.36f, 0), rim, new Vector3(0, 0.03f, 0), false).transform;
+            innerT = Toon.AddMat(transform, LinFx.BandRing(r * 0.62f, 0.22f, 3), rim, new Vector3(0, 0.035f, 0), false).transform;
         }
 
         void Update()
@@ -293,7 +303,10 @@ namespace Ptc
             float a = Mathf.Clamp01(t / 0.3f) * Mathf.Clamp01(left / 0.8f);   // 켜지고 꺼질 때 부드럽게
             float beat = 1f - Mathf.Clamp01(tick / Echo.QUAKE_TICK);           // 0.3초마다 한 번씩 울컥
             disc.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, (0.012f + 0.02f * beat) * a));
-            rim.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, (0.2f + 0.2f * beat) * a));
+            rim.SetColor("_BaseColor", G.A(Echo.COL, (0.55f + 0.35f * beat) * a));
+            rimT.localRotation = Quaternion.Euler(0, t * 12f, 0);
+            innerT.localRotation = Quaternion.Euler(0, -t * 30f, 0);
+            innerT.localScale = Vector3.one * (1f + 0.06f * beat);   // 박자마다 울컥
             tick += dt;
             if (tick >= Echo.QUAKE_TICK) { tick -= Echo.QUAKE_TICK; Hit(); }
             if (left <= 0f) Destroy(gameObject);
@@ -314,17 +327,19 @@ namespace Ptc
                 }
             }
             finally { Enemy.Quiet = false; }
-            // 땅에서 흙먼지가 조금씩 튐
-            for (int i = 0; i < 3; i++)
+            // 바닥에 금이 갔다 사라지고 돌 부스러기가 튐
+            for (int i = 0; i < 2; i++)
             {
                 var o = Random.insideUnitCircle * r * 0.9f;
-                Fx.Burst(c + new Vector3(o.x, 0.1f, o.y), G.C("8fb6d8"), 3, 2f, 0.06f, 0.35f, -6f);
+                LinFx.QuakeCrack(c + new Vector3(o.x, 0f, o.y));
             }
         }
 
         void OnDestroy()
         {
             if (cur == this) cur = null;
+            if (rimT) Destroy(rimT.GetComponent<MeshFilter>().sharedMesh);
+            if (innerT) Destroy(innerT.GetComponent<MeshFilter>().sharedMesh);
             if (disc) Destroy(disc);
             if (rim) Destroy(rim);
         }

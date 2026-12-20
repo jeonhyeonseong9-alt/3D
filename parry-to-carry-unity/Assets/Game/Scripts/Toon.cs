@@ -83,7 +83,7 @@ namespace Ptc
         public static Mesh Sphere(float r, int seg = 24)
         {
             string key = $"s{r}_{seg}";
-            if (cache.TryGetValue(key, out var m)) return m;
+            if (cache.TryGetValue(key, out var m) && m) return m;   // 플레이를 끝내면 메시가 지워지므로 살아 있을 때만
             int rings = Mathf.Max(seg / 2, 3);
             var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
             for (int i = 0; i <= rings; i++)
@@ -110,7 +110,7 @@ namespace Ptc
         public static Mesh Cyl(float top, float bottom, float h, int seg = 24)
         {
             string key = $"c{top}_{bottom}_{h}_{seg}";
-            if (cache.TryGetValue(key, out var m)) return m;
+            if (cache.TryGetValue(key, out var m) && m) return m;   // 플레이를 끝내면 메시가 지워지므로 살아 있을 때만
             var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
             float slope = (bottom - top) / h;
             for (int j = 0; j <= seg; j++)
@@ -153,7 +153,7 @@ namespace Ptc
         public static Mesh Box(Vector3 s)
         {
             string key = $"b{s.x}_{s.y}_{s.z}";
-            if (cache.TryGetValue(key, out var m)) return m;
+            if (cache.TryGetValue(key, out var m) && m) return m;   // 플레이를 끝내면 메시가 지워지므로 살아 있을 때만
             var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
             Vector3 h = s * 0.5f;
             void Face(Vector3 nrm, Vector3 u, Vector3 w)
@@ -178,7 +178,7 @@ namespace Ptc
         public static Mesh Torus(float inner, float outer, int rings = 40, int segs = 12)
         {
             string key = $"t{inner}_{outer}_{rings}_{segs}";
-            if (cache.TryGetValue(key, out var m)) return m;
+            if (cache.TryGetValue(key, out var m) && m) return m;   // 플레이를 끝내면 메시가 지워지므로 살아 있을 때만
             float R = (inner + outer) * 0.5f, r = (outer - inner) * 0.5f;
             var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
             for (int i = 0; i <= rings; i++)
@@ -206,7 +206,7 @@ namespace Ptc
         public static Mesh Capsule(float r, float h, int seg = 16)
         {
             string key = $"p{r}_{h}_{seg}";
-            if (cache.TryGetValue(key, out var m)) return m;
+            if (cache.TryGetValue(key, out var m) && m) return m;   // 플레이를 끝내면 메시가 지워지므로 살아 있을 때만
             int half = seg / 2;
             float mid = Mathf.Max(h * 0.5f - r, 0f);
             var v = new List<Vector3>(); var n = new List<Vector3>(); var t = new List<int>();
@@ -236,7 +236,7 @@ namespace Ptc
 
         public static Mesh Quad()
         {
-            if (cache.TryGetValue("quad", out var m)) return m;
+            if (cache.TryGetValue("quad", out var m) && m) return m;
             m = new Mesh { name = "quad" };
             m.vertices = new[] { new Vector3(-0.5f, -0.5f, 0), new Vector3(0.5f, -0.5f, 0), new Vector3(0.5f, 0.5f, 0), new Vector3(-0.5f, 0.5f, 0) };
             m.uv = new[] { new Vector2(0, 0), new Vector2(1, 0), new Vector2(1, 1), new Vector2(0, 1) };

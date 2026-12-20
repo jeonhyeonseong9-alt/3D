@@ -135,17 +135,23 @@ namespace Ptc
 
         public static void Ring(Vector3 pos, Color c, float size = 1.6f, bool flat = false)
         {
-            var m = Toon.Unshaded(c);
-            var r = Toon.AddMat(I.transform, Toon.Torus(0.84f, 1f, 40, 6), m, pos, false);
+            // 만화 고리: 안팎 잉크 테두리 + 흰 줄 + 색 띠, 반은 끊긴 고리. 퍼지면서 살짝 돌고 띠가 가늘어짐.
+            var m = InkMat(c);
+            var r = Toon.AddMat(I.transform, RingMesh(Random.value < 0.5f), m, pos, false);
             var t = r.transform;
-            if (!flat && Camera.main)
-                t.rotation = Quaternion.FromToRotation(Vector3.up, (Camera.main.transform.position - pos).normalized);
+            var face = !flat && Camera.main
+                ? Quaternion.FromToRotation(Vector3.up, (Camera.main.transform.position - pos).normalized)
+                : Quaternion.identity;
+            float spin = Random.Range(-90f, 90f), a0 = Random.Range(0f, 360f);
+            t.rotation = face * Quaternion.Euler(0, a0, 0);
             t.localScale = Vector3.one * 0.2f;
-            Tw.Run(r, 0.32f, k =>
+            Tw.Run(r, 0.34f, k =>
             {
-                t.localScale = Vector3.one * Mathf.Lerp(0.2f, size, G.EaseOutCubic(k));
-                m.SetColor("_BaseColor", G.A(c, c.a * (1f - k)));
-            }, () => Destroy(r.gameObject));
+                float s = Mathf.Lerp(0.2f, size, G.EaseOutCubic(k));
+                t.rotation = face * Quaternion.Euler(0, a0 + spin * k, 0);
+                t.localScale = new Vector3(s, 1f, s);
+                m.SetColor("_BaseColor", G.A(c, c.a * (1f - G.EaseInQuad(k))));
+            }, () => { Destroy(m); Destroy(r.gameObject); });
         }
 
         /// 검 휘두르기 궤적. yaw = Unity 좌표의 바라보는 방향(라디안).

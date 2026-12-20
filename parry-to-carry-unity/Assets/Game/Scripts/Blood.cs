@@ -39,6 +39,7 @@ namespace Ptc
             if (add <= 0) return;
             e.blood += add;
             e.bloodT = Life;
+            LinFx.BloodDrip(e.AimPoint, heavy ? 4 : 2);   // 혈흔이 묻을 때 핏방울
             M.stats["blood_add"] += add;
         }
 
@@ -51,8 +52,8 @@ namespace Ptc
             Deal(e, amt, dir, 1.15f);
             M.stats["blood_burst"]++;
             M.stats["blood_dmg"] += amt;
-            Fx.Burst(at, DARK, 22, 6f, 0.08f, 0.5f, -10f);
-            Fx.Burst(at, COL, 10, 4f, 0.06f, 0.35f, -6f);
+            LinFx.BloodSplat(at, 1.1f);   // 만화 핏방울 튀김 + 집중선 + 떨어지는 방울
+            Fx.Burst(at, COL, 12, 5f, 0.07f, 0.4f, -10f);
             Sfx.Play("smash", 1.35f, -5f);
             if (M.Resonance)
             {
@@ -64,7 +65,7 @@ namespace Ptc
                     Deal(o, half, G.Flat(o.transform.position - e.transform.position), 0.85f);
                     M.stats["blood_res"]++;
                 }
-                Fx.Ring(e.transform.position + Vector3.up * 0.12f, DARK, RES_R, true);
+                Fx.Ring(e.transform.position + Vector3.up * 0.12f, COL, RES_R, true);   // 혈폭: 바닥 고리(바깥 = 범위)
             }
             if (M.HasEngr(Lineage.B_REM))
             {
@@ -73,7 +74,7 @@ namespace Ptc
                 {
                     if (e == null || e.dead || !On) return;
                     Deal(e, rem, dir, 0.75f);
-                    Fx.Burst(e.AimPoint, DARK, 8, 3f, 0.06f, 0.35f, -8f);
+                    LinFx.BloodSplat(e.AimPoint, 0.6f);   // 잔혈: 작은 튀김
                     M.stats["blood_rem"]++;
                 }, REM_DELAY);
             }
@@ -96,6 +97,7 @@ namespace Ptc
             {
                 if (e == null || e.blood <= 0) continue;
                 e.bloodT -= dt;
+                if (Random.value < dt * (1.5f + e.blood * 0.08f)) LinFx.BloodDrip(e.AimPoint + Vector3.down * 0.2f, 1);   // 혈흔이 남은 적에게서 가끔 방울
                 if (e.bloodT <= 0f) { e.blood = 0; e.bloodT = 0f; }
             }
         }
