@@ -7,9 +7,15 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Fx : MonoBehaviour
     {
-        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav, delay, spin; public bool shrink; }
+        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav, delay, spin; public MeshRenderer burst; }
         static Fx _i;
         readonly List<Part> parts = new List<Part>();
+        const int MaxIdleBursts = 192;
+        readonly Stack<MeshRenderer> idleBursts = new Stack<MeshRenderer>(MaxIdleBursts);
+        Transform burstRoot;
+        Material burstMaterial;
+        MaterialPropertyBlock burstColor;
+        Mesh burstMesh;
         static Mesh _arc;
 
         public static Fx I
@@ -23,22 +29,49 @@ namespace Ptc
 
         public static void Burst(Vector3 pos, Color c, int amount = 24, float speed = 6f, float size = 0.07f, float life = 0.55f, float gravity = -12f)
         {
-            var mesh = Toon.Sphere(size, 6);
-            var mat = Toon.Unshaded(c);
+            if (amount <= 0) return;
+            var fx = I;
+            if (!fx.burstRoot)
+            {
+                fx.burstRoot = new GameObject("Burst").transform;
+                fx.burstRoot.SetParent(fx.transform, false);
+                fx.burstMesh = Toon.Sphere(1f, 6);
+                fx.burstMaterial = Toon.Unshaded(Color.white);
+                fx.burstColor = new MaterialPropertyBlock();
+            }
+            fx.burstColor.SetColor("_BaseColor", c);
             for (int i = 0; i < amount; i++)
             {
-                var r = Toon.AddMat(I.transform, mesh, mat, pos, false);
-                I.parts.Add(new Part
+                var r = fx.idleBursts.Count > 0
+                    ? fx.idleBursts.Pop()
+                    : Toon.AddMat(fx.burstRoot, fx.burstMesh, fx.burstMaterial, pos, false);
+                r.transform.localPosition = pos;
+                r.transform.localScale = Vector3.one * size;
+                r.SetPropertyBlock(fx.burstColor);
+                r.gameObject.SetActive(true);
+                fx.parts.Add(new Part
                 {
                     t = r.transform,
                     v = Random.onUnitSphere * Random.Range(speed * 0.4f, speed),
                     life = life,
-                    s0 = 1f,
+                    s0 = size,
                     damp = Random.Range(2f, 4f),
                     grav = gravity,
-                    shrink = true,
+                    burst = r,
                 });
             }
+        }
+
+        void ReturnBurst(MeshRenderer burst)
+        {
+            burst.gameObject.SetActive(false);
+            if (idleBursts.Count < MaxIdleBursts) idleBursts.Push(burst);
+            else Destroy(burst.gameObject);
+        }
+
+        void OnDestroy()
+        {
+            if (burstMaterial) Destroy(burstMaterial);
         }
 
         void Update()
@@ -50,12 +83,18 @@ namespace Ptc
                 if (p.t == null) { parts.RemoveAt(i); continue; }
                 if (p.delay > 0f) { p.delay -= dt; if (p.delay > 0f) { parts[i] = p; continue; } p.t.gameObject.SetActive(true); }
                 p.age += dt;
-                if (p.age >= p.life) { Destroy(p.t.gameObject); parts.RemoveAt(i); continue; }
+                if (p.age >= p.life)
+                {
+                    if (p.burst) ReturnBurst(p.burst);
+                    else Destroy(p.t.gameObject);
+                    parts.RemoveAt(i);
+                    continue;
+                }
                 float sp = p.v.magnitude;
                 if (sp > 0f) p.v = p.v / sp * Mathf.Max(sp - p.damp * dt, 0f);
                 p.v.y += p.grav * dt;
                 p.t.position += p.v * dt;
-                if (p.shrink) p.t.localScale = Vector3.one * (1f - p.age / p.life);
+                if (p.burst) p.t.localScale = Vector3.one * (p.s0 * (1f - p.age / p.life));
                 if (p.spin != 0f) p.t.Rotate(0f, p.spin * dt, 0f, Space.World);
                 parts[i] = p;
             }
@@ -163,7 +202,10 @@ namespace Ptc
         public static void Clear()
         {
             if (_i == null) return;
-            foreach (Transform c in _i.transform) Destroy(c.gameObject);
+            foreach (var p in _i.parts)
+                if (p.burst) _i.ReturnBurst(p.burst);
+            foreach (Transform c in _i.transform)
+                if (c != _i.burstRoot) Destroy(c.gameObject);
             _i.parts.Clear();
         }
 
