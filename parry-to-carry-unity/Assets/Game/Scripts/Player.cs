@@ -165,6 +165,15 @@ namespace Ptc
         public int DmgBig() => G.Roll(DMG_BIG);
         public int DmgSpin() => G.Roll(DMG_SPIN);
 
+        /// 층을 옮길 때: 캐릭터 컨트롤러를 잠깐 끄고 자리만 옮김
+        public void Teleport(Vector3 p)
+        {
+            cc.enabled = false;
+            transform.position = p;
+            cc.enabled = true;
+            push = Vector3.zero; hv = Vector3.zero;
+        }
+
         public void ResetState()
         {
             hp = MAX_HP; stamina = STAMINA_MAX;

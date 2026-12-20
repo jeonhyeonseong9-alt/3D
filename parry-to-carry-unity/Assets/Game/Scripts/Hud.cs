@@ -129,6 +129,18 @@ namespace Ptc
             var dt2 = Label(dead.rectTransform, "R  다시 시작", 24, Color.white, TextAnchor.MiddleCenter, F_BOLD);
             dt2.rectTransform.sizeDelta = new Vector2(900, 40); dt2.rectTransform.anchoredPosition = new Vector2(0, -70);
             HideDead();
+
+            // 층을 옮길 때 화면을 덮는 검은 막
+            fade = Img("fade", root, new Color(0.03f, 0.02f, 0.05f, 0f));
+            Stretch(fade.rectTransform);
+        }
+
+        Image fade;
+
+        public void Fade(float to, float dur, System.Action done = null)
+        {
+            float from = fade.color.a;
+            Tw.Run(this, dur, k => fade.color = new Color(0.03f, 0.02f, 0.05f, Mathf.Lerp(from, to, k)), done, 0f, true);
         }
 
         // ───────── 만들기 도우미
@@ -234,7 +246,7 @@ namespace Ptc
         {
             deadGroup.alpha = 0f;
             deadGroup.gameObject.SetActive(true);
-            deadStats.text = $"무리 {gm.wave}     처치 {gm.stats["kills"]}     패링 {gm.stats["parry"]}";
+            deadStats.text = $"{GameMain.FloorName(gm.floor)}까지 내려감     처치 {gm.stats["kills"]}     패링 {gm.stats["parry"]}";
             Tw.Run(this, 0.6f, k => deadGroup.alpha = k, null, 0.5f, true);
         }
 
@@ -277,8 +289,8 @@ namespace Ptc
             float pk = p.ParryReadyK();
             parryFill.fillAmount = pk;
             parryFill.color = p.ChargedActive || p.charged ? Player.SPIN_COL : (pk >= 1f ? G.C("ffd27a") : new Color(1f, 0.82f, 0.48f, 0.45f));
-            stat.text = $"무리 {m.wave}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}";
-            clickHint.gameObject.SetActive(!m.botOn && m.state == "play" && Cursor.lockState != CursorLockMode.Locked);
+            stat.text = m.level ? $"{GameMain.FloorName(m.floor)}     남은 적 {m.Remaining}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}" : "";
+            clickHint.gameObject.SetActive(!m.botOn && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);
 
             flashA = Mathf.Max(flashA - rd * flashDecay, 0f);
             flash.color = new Color(flashCol.r, flashCol.g, flashCol.b, flashA);
@@ -297,7 +309,10 @@ namespace Ptc
             {
                 if (e == null) continue;
                 if (!bars.TryGetValue(e, out var b)) bars[e] = b = MakeBar();
-                bool on = !e.dead && ToScreen(e.transform.position + Vector3.up * 1.75f, out var lp);
+                var cam = Camera.main;
+                bool on = !e.dead && (e.alerted || e.hp < e.maxHp) && cam && (e.transform.position - cam.transform.position).sqrMagnitude < 26f * 26f
+                    && !Physics.Linecast(cam.transform.position, e.transform.position + Vector3.up * 1.75f, 1, QueryTriggerInteraction.Ignore)
+                    && ToScreen(e.transform.position + Vector3.up * 1.75f, out var lp);
                 b.r.gameObject.SetActive(on);
                 if (!on) continue;
                 ToScreen(e.transform.position + Vector3.up * 1.75f, out lp);

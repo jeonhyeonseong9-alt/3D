@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 using UnityEngine.InputSystem;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
@@ -12,11 +13,11 @@ namespace Ptc
     public partial class GameMain : MonoBehaviour
     {
         public static GameMain I;
-        public const float INNER_R = 1.6f, OUTER_R = 3.2f;
+        public const float INNER_R = 1.6f, OUTER_R = 3.2f, LOITER_R = 6.5f;
+        public const int ENGAGE_MAX = 3;
         const float CAM_ARM = 6.8f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
         const float SLOW_MIN = 0.58f, SLOW_IN = 0.07f, SLOW_HOLD = 0.1f, SLOW_TOTAL = 0.8f, CHAIN_WINDOW = 1.3f;
         static readonly float[] SLOW_CHAIN = { 1f, 0.45f, 0.2f };
-        const float ROOM = 14f;   // 방 반지름(가로세로 28m)
         public const int CHAR_LAYER = 2;   // Ignore Raycast: 카메라 팔이 캐릭터에 걸리지 않게
 
         public Player player;
@@ -28,14 +29,12 @@ namespace Ptc
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
         public float mouseSens = 1f;
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
-        public int wave;
 
         Transform camRig;
         Camera cam;
         float arm = CAM_ARM, shake, fovKick, t;
         Goblin melee;
-        float meleeRest, waveT = -1f;
-        readonly List<Light> torches = new List<Light>();
+        float meleeRest;
         // 시간 연출
         float hsEnd, slowStart = -1f, slowMin = SLOW_MIN, slowTotal = SLOW_TOTAL, slowFrom = 1f, lastParry = -10f;
         int parryChain;
@@ -53,7 +52,7 @@ namespace Ptc
             Application.targetFrameRate = 120;
             foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin" }) stats[k] = 0;
             SetupEnv();
-            BuildRoom();
+            Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
             player = pg.AddComponent<Player>();
             player.Build();
@@ -86,58 +85,6 @@ namespace Ptc
             moon.shadowStrength = 0.85f;
         }
 
-        void BuildRoom()
-        {
-            var root = new GameObject("Room").transform;
-            // 바닥: 2m 돌 타일(살짝 다른 두 색) + 틈새
-            var under = Toon.Add(root, Toon.Box(new Vector3(ROOM * 2f + 2f, 0.2f, ROOM * 2f + 2f)), G.C("1d1828"), new Vector3(0, -0.12f, 0), false);
-            under.gameObject.AddComponent<BoxCollider>();
-            var tileA = Toon.Mat(G.C("463c5e"), false); var tileB = Toon.Mat(G.C("3e3554"), false);
-            for (int x = -7; x <= 7; x++)
-                for (int z = -7; z <= 7; z++)
-                {
-                    var tile = Toon.AddMat(root, Toon.Box(new Vector3(1.92f, 0.1f, 1.92f)), ((x + z) & 1) == 0 ? tileA : tileB, new Vector3(x * 2f, -0.05f, z * 2f));
-                    tile.shadowCastingMode = ShadowCastingMode.Off;
-                }
-            // 벽
-            var wallMat = Toon.Mat(G.C("5a4d78"), true, 0f, 0.04f);
-            var capMat = Toon.Mat(G.C("6e5f93"), true, 0f, 0.04f);
-            const float H = 3.6f;
-            void Wall(Vector3 c, Vector3 s)
-            {
-                var w = Toon.AddMat(root, Toon.Box(s), wallMat, c);
-                w.gameObject.AddComponent<BoxCollider>();
-                Toon.AddMat(w.transform, Toon.Box(new Vector3(s.x + 0.2f, 0.25f, s.z + 0.2f)), capMat, new Vector3(0, s.y * 0.5f, 0));
-            }
-            Wall(new Vector3(0, H / 2, ROOM + 0.5f), new Vector3(ROOM * 2f + 2f, H, 1f));
-            Wall(new Vector3(0, H / 2, -ROOM - 0.5f), new Vector3(ROOM * 2f + 2f, H, 1f));
-            Wall(new Vector3(ROOM + 0.5f, H / 2, 0), new Vector3(1f, H, ROOM * 2f));
-            Wall(new Vector3(-ROOM - 0.5f, H / 2, 0), new Vector3(1f, H, ROOM * 2f));
-            // 기둥 4개
-            var pillarMat = Toon.Mat(G.C("62548a"), true, 0f, 0.04f);
-            foreach (var p in new[] { new Vector3(8f, 0, 8f), new Vector3(-8f, 0, 8f), new Vector3(8f, 0, -8f), new Vector3(-8f, 0, -8f) })
-            {
-                var pl = Toon.AddMat(root, Toon.Cyl(0.6f, 0.7f, H, 12), pillarMat, p + Vector3.up * H / 2);
-                var col = pl.gameObject.AddComponent<CapsuleCollider>();
-                col.radius = 0.7f; col.height = H;
-                Toon.AddMat(pl.transform, Toon.Box(new Vector3(1.7f, 0.3f, 1.7f)), capMat, new Vector3(0, -H / 2 + 0.15f, 0));
-            }
-            // 횃불(벽마다 둘)
-            foreach (var (pos, nrm) in new[] {
-                (new Vector3(-5.5f, 2.2f, ROOM), Vector3.back), (new Vector3(5.5f, 2.2f, ROOM), Vector3.back),
-                (new Vector3(-5.5f, 2.2f, -ROOM), Vector3.forward), (new Vector3(5.5f, 2.2f, -ROOM), Vector3.forward),
-                (new Vector3(ROOM, 2.2f, -5.5f), Vector3.left), (new Vector3(ROOM, 2.2f, 5.5f), Vector3.left),
-                (new Vector3(-ROOM, 2.2f, -5.5f), Vector3.right), (new Vector3(-ROOM, 2.2f, 5.5f), Vector3.right) })
-            {
-                var tr = Toon.Node(root, "torch", pos + nrm * 0.15f).transform;
-                Toon.Add(tr, Toon.Cyl(0.06f, 0.04f, 0.5f, 8), G.C("8a5a3c"), Vector3.zero);
-                Toon.Add(tr, Toon.Sphere(0.13f, 10), G.C("ffb35a"), new Vector3(0, 0.33f, 0), false, 3f);
-                var lg = Toon.Node(tr, "light", new Vector3(0, 0.5f, 0) + nrm * 0.5f);
-                var l = lg.AddComponent<Light>();
-                l.type = LightType.Point; l.color = G.C("ff9a3c"); l.range = 9f; l.intensity = 1.7f; l.shadows = LightShadows.None;
-                torches.Add(l);
-            }
-        }
 
         void SetupCamera()
         {
@@ -183,46 +130,130 @@ namespace Ptc
 
         // ───────── 판 진행
 
-        public void StartRun()
+        // ───────── 판 진행: 층 → 준비방 → 적 정리 → 출구 → 다음 층 (Godot 판 main.gd 흐름, 기획서 규칙)
+
+        public const int FLOORS_PER_STAGE = 6;
+        public int floor = 1;
+        public Level level;
+        public Dungeon D => level ? level.D : null;
+        public bool prepDone;
+        float introT;
+        bool moving;   // 층을 옮기는 중(화면 어두워짐)
+
+        public static int StageOf(int f) => (f - 1) / FLOORS_PER_STAGE + 1;
+        public static int SubOf(int f) => (f - 1) % FLOORS_PER_STAGE + 1;
+        public static string FloorName(int f) => $"{StageOf(f)}-{SubOf(f)}";
+        /// 난이도 깊이: 층마다 2씩(Godot depth_of = 2f - 1)
+        public static int DepthOf(int f) => 2 * f - 1;
+        public static int RoomsFor(int f) => Mathf.Clamp(2 + (DepthOf(f) - 1) / 2, 2, 6);
+        public static int EnemiesFor(int f) => Mathf.Min(5 + (int)(DepthOf(f) * 1.5f), 22);
+        public int Remaining { get { int n = 0; foreach (var e in enemies) if (e && !e.dead) n++; return n; } }
+
+        public void StartRun(int startFloor = 1)
+        {
+            foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
+            player.ResetState();
+            hud.HideDead();
+            floor = startFloor;
+            EnterFloor();
+        }
+
+        void EnterFloor()
         {
             foreach (var e in enemies) if (e) Destroy(e.gameObject);
             enemies.Clear();
             melee = null;
-            foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
-            wave = 0;
-            player.transform.position = Vector3.zero;
-            player.ResetState();
+            slotTarget.Clear();
+            Fx.Clear();
+            if (level) { level.gameObject.SetActive(false); Destroy(level.gameObject); }
+            var rng = new Rng(Random.Range(1, int.MaxValue));
+            var d = new Dungeon();
+            d.Generate(rng, "", RoomsFor(floor));
+            level = Level.Build(d, rng);
+            Physics.SyncTransforms();
+            player.Teleport(level.startPos);
             player.inputEnabled = true;
+            camYaw = 0f; camPitch = -0.62f;
+            camRig.position = player.transform.position + Vector3.up * 1.1f;
+            prepDone = false;
+            SpawnEnemies(rng);
             state = "play";
             ResetTime();
-            hud.HideDead();
-            waveT = 0.6f;
+            introT = 1f;
+            hud.Banner(FloorName(floor), floor == 1 ? "준비방에서 나가면 문이 닫혀요" : "", G.C("ffd27a"), 1.6f);
+            Sfx.Play("door", 1.1f, -4f);
         }
 
-        void SpawnWave()
+        /// 적 배치: 시작 방 밖의 방들에 고르게(방 크기에 비례), 출구·준비방 근처는 피함
+        void SpawnEnemies(Rng rng)
         {
-            wave++;
-            int n = Mathf.Min(2 + wave, 5);
-            for (int i = 0; i < n; i++)
+            int n = EnemiesFor(floor);
+            int depth = DepthOf(floor);
+            var cells = new List<Vector2Int>();
+            var spawn = D.Center(D.spawnCell);
+            foreach (var c in D.FloorCells())
             {
-                Vector3 pos = Vector3.zero;
-                for (int tries = 0; tries < 30; tries++)
-                {
-                    pos = new Vector3(Random.Range(-ROOM + 1.5f, ROOM - 1.5f), 0, Random.Range(-ROOM + 1.5f, ROOM - 1.5f));
-                    if ((pos - player.transform.position).magnitude > 6.5f && Mathf.Abs(Mathf.Abs(pos.x) - 8f) + Mathf.Abs(Mathf.Abs(pos.z) - 8f) > 2f && pos.magnitude < 10f) break;
-                }
+                if (D.IsChestCell(c) || D.IsPrepCell(c) || D.IsCorridor(c)) continue;
+                if (D.RoomAt(c) == D.startRoom) continue;
+                if (D.Openness(c) < 9) continue;
+                var p = D.Center(c);
+                if ((p - spawn).magnitude < 10f || (p - level.gatePos).magnitude < 4f) continue;
+                cells.Add(c);
+            }
+            if (cells.Count == 0)   // 방이 하나뿐인 층: 시작 방 안쪽 깊은 곳
+                foreach (var c in D.FloorCells())
+                    if (!D.IsPrepCell(c) && !D.IsChestCell(c) && (D.Center(c) - spawn).magnitude > 8f) cells.Add(c);
+            rng.Shuffle(cells);
+            var used = new List<Vector3>();
+            foreach (var c in cells)
+            {
+                if (enemies.Count >= n) break;
+                var pos = D.Center(c) + new Vector3(rng.Range(-0.5f, 0.5f), 0, rng.Range(-0.5f, 0.5f));
+                bool ok = true;
+                foreach (var u in used) if ((u - pos).sqrMagnitude < 2.5f * 2.5f) { ok = false; break; }
+                if (!ok) continue;
+                pos = OnNav(pos, pos);
+                used.Add(pos);
                 var g = new GameObject("Goblin") { layer = CHAR_LAYER };
                 g.transform.position = pos;
                 var gb = g.AddComponent<Goblin>();
-                gb.Build(Mathf.Min(wave - 1, 6));
-                gb.FaceInstant(player.transform.position);
-                gb.reactT = 0.55f + i * 0.15f;
-                gb.atkCd = 0.8f + i * 0.5f;
+                gb.Build(depth);
+                gb.FaceInstant(pos + new Vector3(rng.Range(-1f, 1f), 0, rng.Range(-1f, 1f)));
+                gb.SetHome(pos);
+                gb.atkCd = rng.Range(0.6f, 1.6f);
                 enemies.Add(gb);
-                Fx.Ring(pos + Vector3.up * 0.1f, G.C("b9a6ff"), 1.4f, true);
             }
-            hud.Banner(wave == 1 ? "고블린 무리" : $"무리 {wave}", "패링으로 받아치세요", G.C("ffd27a"));
-            Sfx.Play("warn", 0.7f, -6f);
+        }
+
+        void ClosePrep()
+        {
+            if (prepDone) return;
+            prepDone = true;
+            D.CloseDoor();
+            level.ClosePrep();
+            Sfx.Play("door", 1.3f, -2f);
+        }
+
+        void RoomCleared()
+        {
+            state = "cleared";
+            level.OpenGate();
+            if (player.hp < Player.MAX_HP) { player.hp++; Sfx.Play("heal", 1f, -4f); }
+            hud.Banner("방 정리!", "출구가 열렸어요", G.C("ff9a4a"), 1.6f);
+        }
+
+        void NextFloor()
+        {
+            if (moving) return;
+            moving = true;
+            player.inputEnabled = false;
+            Sfx.Play("door", 0.9f);
+            hud.Fade(1f, 0.35f, () =>
+            {
+                floor++;
+                EnterFloor();
+                hud.Fade(0f, 0.45f, () => moving = false);
+            });
         }
 
         void Update()
@@ -232,19 +263,86 @@ namespace Ptc
             t += rd;
             HandleInput();
             UpdateTime();
-            if (state == "play")
+            if (level == null) return;
+            if (introT > 0f) introT -= dt;
+            if (state == "play" || state == "cleared")
             {
                 enemies.RemoveAll(e => e == null);
                 UpdateTokens(dt);
                 UpdateSlots();
-                if (waveT > 0f)
+                var pp = player.transform.position;
+                // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘
+                if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();
+                if (state == "play" && prepDone && Remaining == 0) RoomCleared();
+                if (state == "cleared" && !moving && G.Flat(pp - level.gatePos).magnitude < 1.4f) NextFloor();
+            }
+        }
+
+        // ───────── 길찾기 · 시야 (Unity NavMesh + 물리 광선)
+
+        NavMeshPath _navPath;
+        NavMeshPath navPath => _navPath ??= new NavMeshPath();   // 생성자(필드 초기화)에서 만들면 쓸 수 없는 객체가 됨
+        const int WALL_MASK = 1 << 0;
+
+        /// from에서 to로 가려면 지금 어느 쪽으로 걸어야 하는지(벽을 돌아가는 길). 길이 1인 수평 벡터.
+        public Vector3 NavDir(Vector3 from, Vector3 to, int areas = Level.ENEMY_AREAS)
+        {
+            var straight = G.Flat(to - from);
+            if (straight.sqrMagnitude < 0.0001f) return Vector3.zero;
+            if (NavMesh.SamplePosition(from, out var a, 1.5f, areas) && !NavMesh.Raycast(a.position, to, out _, areas)) return straight.normalized;
+            if (NavMesh.SamplePosition(from, out a, 1.5f, areas) && NavMesh.SamplePosition(to, out var b, 3f, areas)
+                && NavMesh.CalculatePath(a.position, b.position, areas, navPath) && navPath.corners.Length > 1)
+            {
+                var c = navPath.corners;
+                for (int i = 1; i < c.Length; i++)
                 {
-                    waveT -= dt;
-                    if (waveT <= 0f) SpawnWave();
+                    var d = G.Flat(c[i] - from);
+                    if (d.sqrMagnitude > 0.09f) return d.normalized;
                 }
             }
-            for (int i = 0; i < torches.Count; i++)
-                torches[i].intensity = 1.7f + Mathf.Sin(t * 9f + i * 1.7f) * 0.15f + Mathf.Sin(t * 23f + i) * 0.1f;
+            return straight.normalized;
+        }
+
+        /// p를 적이 설 수 있는 가장 가까운 자리로(없으면 fallback)
+        public Vector3 OnNav(Vector3 p, Vector3 fallback)
+        {
+            if (NavMesh.SamplePosition(p, out var h, 3f, Level.ENEMY_AREAS)) { var q = h.position; q.y = 0f; return q; }
+            return fallback;
+        }
+
+        public float PathLen(Vector3 a, Vector3 b)
+        {
+            if (!NavMesh.CalculatePath(OnNav(a, a), OnNav(b, b), NavMesh.AllAreas, navPath) || navPath.status != NavMeshPathStatus.PathComplete) return 1e9f;
+            float s = 0f; var c = navPath.corners;
+            for (int i = 1; i < c.Length; i++) s += Vector3.Distance(c[i - 1], c[i]);
+            return s;
+        }
+
+        public bool HasLos(Vector3 a, Vector3 b) => !Physics.Linecast(a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, WALL_MASK, QueryTriggerInteraction.Ignore);
+
+        const float SIGHT_R = 17.5f, SIGHT_COS = 0.34f, HEAR_R = 3.5f;
+
+        /// 적이 플레이어를 볼 수 있나: 준비방을 나온 뒤에만, 앞쪽 시야각 안 + 벽에 안 가림(가까우면 소리로 앎)
+        public bool CanSeePlayer(Goblin g)
+        {
+            if (!prepDone || introT > 0f || player.hp <= 0) return false;
+            var to = G.Flat(player.transform.position - g.transform.position);
+            float d = to.magnitude;
+            if (d > SIGHT_R) return false;
+            if (d > HEAR_R && Vector3.Dot(g.Fwd, to / Mathf.Max(d, 0.001f)) < SIGHT_COS) return false;
+            return HasLos(g.transform.position, player.transform.position);
+        }
+
+        /// 한 마리가 알아채면 길로 12m 안의 동료가 0.5~1초 뒤에 따라 깨어남
+        public void OnEnemyAlert(Goblin src)
+        {
+            Sfx.Play("warn", 1.4f, -14f);
+            foreach (var e in enemies)
+            {
+                if (e == src || e.dead || e.alerted || e.hearT > 0f) continue;
+                if ((e.transform.position - src.transform.position).magnitude > 12f) continue;
+                if (PathLen(e.transform.position, src.transform.position) <= 12f) e.hearT = Random.Range(0.5f, 1f);
+            }
         }
 
         void LateUpdate()
@@ -255,7 +353,7 @@ namespace Ptc
             camRig.rotation = Quaternion.Euler(-camPitch * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 벽에 막히면 바로 줄이고, 풀리면 부드럽게 다시 늘림
             float free = CAM_ARM;
-            if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CAM_ARM, ~(1 << CHAR_LAYER), QueryTriggerInteraction.Ignore))
+            if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CAM_ARM, WALL_MASK, QueryTriggerInteraction.Ignore))
                 free = Mathf.Max(hit.distance, 0.4f);
             arm = free < arm ? free : Mathf.Lerp(arm, free, G.Damp(CAM_RETURN, rd));
             shake = Mathf.Max(shake - rd * 2.4f, 0f);
@@ -273,7 +371,7 @@ namespace Ptc
             var ms = Mouse.current;
             if (botOn) return;
             if (kb != null && kb.escapeKey.wasPressedThisFrame) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
-            if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && state == "play")
+            if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && state != "dead")
             {
                 Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false;
             }
@@ -312,11 +410,16 @@ namespace Ptc
         /// 기다리는 적들을 플레이어 둘레에 고르게 나눠 세움(지금 서 있는 순서를 지키며 가장 덜 움직이게)
         void UpdateSlots()
         {
-            var list = new List<(Goblin g, float a)>();
             var pp = player.transform.position;
-            foreach (var e in enemies)
+            // 알아챈 적 중 가까운 3마리만 안쪽 포위(공격 순서를 받음), 나머지는 6.5m 밖에서 서성임
+            var near = new List<Goblin>();
+            foreach (var e in enemies) if (!e.dead && e.alerted) near.Add(e);
+            near.Sort((a, b) => (a.transform.position - pp).sqrMagnitude.CompareTo((b.transform.position - pp).sqrMagnitude));
+            for (int i = 0; i < near.Count; i++) near[i].engaged = i < ENGAGE_MAX || near[i].hasToken;
+            var list = new List<(Goblin g, float a)>();
+            foreach (var e in near)
             {
-                if (e.dead || e.hasToken) continue;
+                if (e.hasToken) continue;
                 var d = e.transform.position - pp;
                 list.Add((e, Mathf.Atan2(d.z, d.x)));
             }
@@ -344,10 +447,8 @@ namespace Ptc
                 var d = G.Flat(g.transform.position - pp);
                 a = Mathf.Atan2(d.z, d.x);
             }
-            var p = pp + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * OUTER_R;
-            p.x = Mathf.Clamp(p.x, -ROOM + 0.8f, ROOM - 0.8f);
-            p.z = Mathf.Clamp(p.z, -ROOM + 0.8f, ROOM - 0.8f);
-            return p;
+            var p = pp + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (g.engaged ? OUTER_R : LOITER_R);
+            return OnNav(p, g.transform.position);
         }
 
         public Vector3 Separation(Goblin g)
@@ -439,10 +540,6 @@ namespace Ptc
         {
             stats["kills"]++;
             AddShake(0.25f);
-            if (state != "play") return;
-            foreach (var e in enemies) if (e && !e.dead) return;
-            waveT = 1.8f;
-            hud.Banner("무리 처치", "", G.C("9fe8a8"), 1.2f);
         }
 
         public void AddShake(float v) => shake = Mathf.Min(shake + v, 1f);

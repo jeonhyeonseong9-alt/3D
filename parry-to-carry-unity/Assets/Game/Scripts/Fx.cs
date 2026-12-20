@@ -7,7 +7,7 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Fx : MonoBehaviour
     {
-        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav; }
+        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav, delay, spin; public bool shrink; }
         static Fx _i;
         readonly List<Part> parts = new List<Part>();
         static Mesh _arc;
@@ -36,6 +36,7 @@ namespace Ptc
                     s0 = 1f,
                     damp = Random.Range(2f, 4f),
                     grav = gravity,
+                    shrink = true,
                 });
             }
         }
@@ -47,13 +48,15 @@ namespace Ptc
             {
                 var p = parts[i];
                 if (p.t == null) { parts.RemoveAt(i); continue; }
+                if (p.delay > 0f) { p.delay -= dt; if (p.delay > 0f) { parts[i] = p; continue; } p.t.gameObject.SetActive(true); }
                 p.age += dt;
                 if (p.age >= p.life) { Destroy(p.t.gameObject); parts.RemoveAt(i); continue; }
                 float sp = p.v.magnitude;
                 if (sp > 0f) p.v = p.v / sp * Mathf.Max(sp - p.damp * dt, 0f);
                 p.v.y += p.grav * dt;
                 p.t.position += p.v * dt;
-                p.t.localScale = Vector3.one * (1f - p.age / p.life);
+                if (p.shrink) p.t.localScale = Vector3.one * (1f - p.age / p.life);
+                if (p.spin != 0f) p.t.Rotate(0f, p.spin * dt, 0f, Space.World);
                 parts[i] = p;
             }
         }
@@ -154,6 +157,83 @@ namespace Ptc
                 t.position = Vector3.Lerp(from, center, G.EaseInQuad(k));
                 t.localScale = Vector3.one * Mathf.Lerp(s0, 0.3f, k);
             }, () => Destroy(r.gameObject));
+        }
+
+        /// 연출을 모두 지움(방을 새로 만들 때)
+        public static void Clear()
+        {
+            if (_i == null) return;
+            foreach (Transform c in _i.transform) Destroy(c.gameObject);
+            _i.parts.Clear();
+        }
+
+        /// 월드에 뜨는 글자(Godot Fx3D.label). 부모는 부르는 쪽에서 정함.
+        public static Label3 Label(string text, Color c, int size = 96) => Label3.Make(text, c, size);
+
+        /// 떠오르는 글자(대미지 숫자 등)
+        public static void PopText(Vector3 pos, string text, Color c, float k = 1f)
+        {
+            var l = Label3.Make(text, c, 96);
+            l.transform.SetParent(I.transform, false);
+            l.transform.position = pos;
+            var t = l.transform;
+            t.localScale = Vector3.one * 0.3f * k;
+            Tw.Run(l, 0.12f, e => t.localScale = Vector3.one * Mathf.LerpUnclamped(0.3f * k, k, G.EaseOutBack(e)), () =>
+            {
+                var p0 = t.position;
+                Tw.Run(l, 0.55f, e =>
+                {
+                    t.position = p0 + Vector3.up * 0.9f * e;
+                    float s = e * 0.55f;
+                    l.Alpha = 1f - Mathf.Clamp01((s - 0.2f) / 0.4f);
+                }, () => Destroy(l.gameObject));
+            });
+        }
+
+        static readonly Color[] CONFETTI = { G.C("ff7eb6"), G.C("ffd84a"), G.C("5ad1ff"), G.C("7be07b"), G.C("b48cff") };
+
+        /// 색종이(유물을 얻었을 때)
+        public static void Confetti(Vector3 pos, int amount = 90)
+        {
+            var mesh = Toon.Box(new Vector3(0.18f, 0.02f, 0.11f));
+            var mats = new Material[CONFETTI.Length];
+            for (int i = 0; i < mats.Length; i++) mats[i] = Toon.Unshaded(CONFETTI[i]);
+            for (int i = 0; i < amount; i++)
+            {
+                var r = Toon.AddMat(I.transform, mesh, mats[Random.Range(0, mats.Length)], pos, false);
+                r.transform.rotation = Quaternion.Euler(Random.Range(0f, 360f), Random.Range(0f, 360f), Random.Range(0f, 360f));
+                r.gameObject.SetActive(false);
+                // 위쪽 55° 원뿔 안으로
+                var d = Quaternion.Euler(Random.Range(-55f, 55f), Random.Range(0f, 360f), 0f) * Vector3.up;
+                d = Quaternion.AngleAxis(Random.Range(0f, 360f), Vector3.up) * Quaternion.AngleAxis(Random.Range(0f, 55f), Vector3.right) * Vector3.up;
+                I.parts.Add(new Part
+                {
+                    t = r.transform,
+                    v = d * Random.Range(6f, 12f),
+                    life = 2.2f,
+                    damp = Random.Range(1.5f, 3f),
+                    grav = -9f,
+                    delay = Random.Range(0f, 0.22f),
+                    spin = Random.Range(-400f, 400f),
+                });
+            }
+        }
+
+        /// 잔상: 고속 이동한 자리에 반투명한 실루엣이 잠깐 남음(보스 그림자 걸음, 쌍칼 고블린 뒤로 빠지기)
+        public static void Afterimage(Vector3 pos, float s, Color? color = null, float life = 0.4f)
+        {
+            var c = color ?? new Color(0.55f, 0.3f, 1f);
+            var n = new GameObject("afterimage").transform;
+            n.SetParent(I.transform, false);
+            n.position = pos;
+            var m = Toon.Unshaded(new Color(c.r, c.g, c.b, 0.45f), Toon.Blend.Add);
+            Toon.AddMat(n, Toon.Cyl(0.25f * s, 0.6f * s, 1f * s, 16), m, new Vector3(0, 0.5f * s, 0), false);
+            Toon.AddMat(n, Toon.Sphere(0.45f * s, 14), m, new Vector3(0, 1.2f * s, 0), false);
+            Tw.Run(n, life, k =>
+            {
+                m.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.45f * (1f - k)));
+                n.localScale = Vector3.Lerp(Vector3.one, new Vector3(1.15f, 1f, 1.15f), k);
+            }, () => Destroy(n.gameObject));
         }
     }
 }

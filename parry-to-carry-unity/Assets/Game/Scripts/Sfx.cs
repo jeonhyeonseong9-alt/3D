@@ -85,6 +85,19 @@ namespace Ptc
             float[] fs = { 2380f, 3710f, 3752f, 5190f, 6940f, 8830f };
             float[] amps = { 0.2f, 0.19f, 0.13f, 0.13f, 0.09f, 0.06f };
             float[] decs = { 6f, 7.5f, 7.5f, 11f, 16f, 24f };
+            lib["click"] = Make("click", 0.06f, t => Mathf.Sin(TAU * 1800f * t) * Mathf.Exp(-t * 60f) * 0.4f);
+            lib["door"] = Make("door", 1f, t =>
+            {
+                float v = Lowpass(Noise(), 0.04f) * 2.2f * Mathf.Min(t * 8f, 1f) * Mathf.Exp(-t * 2.5f);
+                if (t > 0.8f) v += Mathf.Sin(TAU * 180f * t) * Mathf.Exp(-(t - 0.8f) * 25f) * 0.4f;
+                return v;
+            });
+            lib["heal"] = Make("heal", 0.6f, t =>
+            {
+                int i = Mathf.Min((int)(t / 0.08f), 3);
+                float f = HEAL_NOTES[i];
+                return Mathf.Sin(TAU * f * t) * Mathf.Exp(-(t - i * 0.08f) * 5f) * 0.25f;
+            });
             lib["clash"] = Make("clash", 0.8f, t =>
             {
                 float v = 0f;
@@ -98,6 +111,7 @@ namespace Ptc
         }
 
         const float TAU = Mathf.PI * 2f;
+        static readonly float[] HEAL_NOTES = { 784f, 988f, 1175f, 1568f };
         float Noise() => (float)rng.NextDouble() * 2f - 1f;
         float Lowpass(float x, float k) { _lp += (x - _lp) * k; return _lp; }
 

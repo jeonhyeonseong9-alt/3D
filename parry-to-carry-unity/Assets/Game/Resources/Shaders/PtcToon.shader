@@ -8,6 +8,8 @@ Shader "Ptc/Toon"
         _OutlineColor ("Outline", Color) = (0.165,0.129,0.22,1)
         _Outline ("Outline Width", Float) = 0.03
         _Alpha ("Fade", Range(0,1)) = 1
+        _BaseMap ("Texture", 2D) = "white" {}
+        _TriScale ("Triplanar Scale (xyz, w=on)", Vector) = (0,0,0,0)
     }
     SubShader
     {
@@ -21,7 +23,18 @@ Shader "Ptc/Toon"
             half4 _OutlineColor;
             float _Outline;
             half _Alpha;
+            float4 _TriScale;
         CBUFFER_END
+        TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
+
+        // 카메라가 머리에 붙으면 캐릭터를 반투명하게(점 무늬로 걸러 내는 방식: 정렬 문제 없음)
+        void DitherClip(float4 cs, half a)
+        {
+            if (a >= 0.999h) return;
+            uint2 q = uint2(cs.xy) % 4;
+            const float B[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+            clip(a - (B[q.y * 4 + q.x] + 0.5) / 16.0);
+        }
         ENDHLSL
 
         Pass
@@ -59,7 +72,18 @@ Shader "Ptc/Toon"
             {
                 float3 n = normalize(i.n);
                 float3 vdir = normalize(GetWorldSpaceViewDir(i.ws));
+                DitherClip(i.cs, _Alpha);
                 half3 baseC = _BaseColor.rgb;
+                if (_TriScale.w > 0.5)
+                {
+                    // 돌바닥·돌벽: 월드 좌표 3면 투영(Godot uv1_world_triplanar)
+                    float3 p = i.ws * _TriScale.xyz;
+                    float3 w = abs(n); w /= (w.x + w.y + w.z);
+                    half3 tx = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.zy).rgb;
+                    half3 ty = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.xz).rgb;
+                    half3 tz = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.xy).rgb;
+                    baseC *= tx * w.x + ty * w.y + tz * w.z;
+                }
                 half3 amb = SampleSH(n) * baseC;
                 Light ml = GetMainLight(TransformWorldToShadowCoord(i.ws));
                 half nl = saturate(dot(n, ml.direction));
@@ -119,6 +143,7 @@ Shader "Ptc/Toon"
             half4 frag (V i) : SV_Target
             {
                 clip(_Outline - 0.0001);
+                DitherClip(i.cs, _Alpha);
                 return half4(MixFog(_OutlineColor.rgb, i.fog), 1);
             }
             ENDHLSL

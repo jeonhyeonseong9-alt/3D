@@ -25,6 +25,9 @@ namespace Ptc
         public bool stunVisible;
         public float hpShown = 1f, hpTrail = 1f, trailHold;
         public float flash;
+        public bool alerted, engaged;   // alerted: 플레이어를 알아챔. engaged: 포위 안쪽 3마리(공격 순서를 받을 수 있음)
+        public float hearT = -1f;
+        Vector3 home, idleTo; float idleT;
         float hop, sway, speed = 3f, sparkT, waitT;
         bool flared;
         float yaw;   // Unity 좌표 바라보는 방향
@@ -120,6 +123,7 @@ namespace Ptc
         {
             if (dead) return;
             hp -= dmg;
+            if (!alerted) Alert();
             trailHold = 0.35f;
             knock = G.Flat(dir).normalized * (big ? 5.5f : 3.5f);
             flash = 1f;
@@ -144,7 +148,7 @@ namespace Ptc
             ChargeOff();
         }
 
-        public bool WantsToken => !dead && reactT <= 0f && stun <= 0f && state == "wait" && atkCd <= 0f;
+        public bool WantsToken => !dead && alerted && engaged && reactT <= 0f && stun <= 0f && state == "wait" && atkCd <= 0f;
 
         public void GrantToken() { hasToken = true; waitT = 0f; state = "approach"; t = 0f; }
 
@@ -217,7 +221,8 @@ namespace Ptc
                 Move(Vector3.zero);
                 return;
             }
-            if (M.state != "play") { Move(Vector3.zero); return; }
+            if (M.state != "play" && M.state != "cleared") { Move(Vector3.zero); return; }
+            if (!alerted) { Sentry(dt); return; }
             if (reactT > 0f) { reactT -= dt; FaceTo(M.player.transform.position, dt); Move(Vector3.zero); return; }
             var p = M.player;
             var to = G.Flat(p.transform.position - transform.position);
@@ -241,7 +246,7 @@ namespace Ptc
                     if (off.magnitude > 0.15f)
                     {
                         float sp = off.magnitude > 1.5f ? speed : 2.3f;
-                        v = off.normalized * Mathf.Min(sp, off.magnitude * 5f);
+                        v = M.NavDir(transform.position, target) * Mathf.Min(sp, off.magnitude * 5f);
                     }
                     if (d < GameMain.INNER_R + 0.5f) v += -to.normalized * 2f;
                     v += M.Separation(this) * 1.5f;
@@ -255,7 +260,7 @@ namespace Ptc
                     t += dt;
                     var target = p.transform.position - to.normalized * GameMain.INNER_R;
                     var off = G.Flat(target - transform.position);
-                    var v = off.magnitude > 0.2f ? off.normalized * speed * 1.3f : Vector3.zero;
+                    var v = off.magnitude > 0.2f ? M.NavDir(transform.position, target) * speed * 1.3f : Vector3.zero;
                     WalkAnim(v, dt);
                     Move(v);
                     if (d < 2.3f) StartWind();
@@ -298,6 +303,44 @@ namespace Ptc
                     break;
                 }
             }
+        }
+
+        // ───────── 보초: 플레이어를 보기 전까지 제자리 근처를 어슬렁거림(Godot enemy.gd sentry)
+
+        public void SetHome(Vector3 p) { home = p; idleTo = p; idleT = Random.Range(0.5f, 2.5f); }
+
+        void Sentry(float dt)
+        {
+            if (hearT > 0f) { hearT -= dt; if (hearT <= 0f) { Alert(); return; } }
+            if (M.CanSeePlayer(this)) { Alert(); return; }
+            idleT -= dt;
+            if (idleT <= 0f)
+            {
+                idleT = Random.Range(1.5f, 3.5f);
+                var c = home + new Vector3(Random.Range(-2f, 2f), 0, Random.Range(-2f, 2f));
+                idleTo = M.OnNav(c, home);
+            }
+            var off = G.Flat(idleTo - transform.position);
+            var v = off.magnitude > 0.3f ? M.NavDir(transform.position, idleTo) * 1.1f : Vector3.zero;
+            if (v != Vector3.zero) FaceTo(transform.position + v, dt, 4f);
+            WalkAnim(v, dt);
+            Move(v);
+        }
+
+        /// 플레이어를 알아챔: 머리 위에 "!" + 잠깐 멈칫한 뒤 움직임. 가까운 동료도 소리를 듣고 깨어남.
+        public void Alert()
+        {
+            if (alerted || dead) return;
+            alerted = true;
+            hearT = -1f;
+            reactT = REACT_T;
+            var l = Label3.Make("!", G.C("ff5a5a"), 150);
+            l.transform.SetParent(transform, false);
+            l.transform.localPosition = Vector3.up * 2.5f;
+            var lt = l.transform;
+            Tw.Run(l, 0.18f, k => lt.localScale = Vector3.one * Mathf.LerpUnclamped(0.3f, 1f, G.EaseOutBack(k)), () =>
+                Tw.Run(l, 0.35f, k => l.Alpha = 1f - k, () => Destroy(l.gameObject), 0.5f));
+            M.OnEnemyAlert(this);
         }
 
         void WalkAnim(Vector3 v, float dt)

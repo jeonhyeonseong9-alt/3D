@@ -8,7 +8,7 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Bot : MonoBehaviour
     {
-        float logT, atkT;
+        float logT, atkT, deadT;
         int redSeen;
         Goblin chargeTarget, lastSeen;
         public static string Last = "";
@@ -23,10 +23,23 @@ namespace Ptc
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT wave={M.wave} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} hp={p.hp} state={M.state} fps={1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f) * Time.timeScale:0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} hp={p.hp} state={M.state} fps={1f / Mathf.Max(Time.smoothDeltaTime, 0.0001f) * Time.timeScale:0}";
                 Debug.Log(Last);
             }
-            if (M.state != "play") { p.botMove = Vector2.zero; p.botHold = false; return; }
+            if (M.state == "dead")
+            {
+                p.botMove = Vector2.zero; p.botHold = false;
+                deadT += Time.unscaledDeltaTime;
+                if (deadT > 3f) { deadT = 0f; Debug.Log("PTC_BOT restart"); M.StartRun(); }
+                return;
+            }
+            deadT = 0f;
+            if (M.level == null) return;
+            var pp = p.transform.position;
+            // 길 찾아 걷기: 준비방 → 문 밖, 적이 남았으면 가장 가까운 적, 다 잡았으면 출구
+            Vector3? walkTo = null;
+            if (!M.prepDone) walkTo = M.level.doorPos + Vector3.forward * 3f;
+            else if (M.state == "cleared") walkTo = M.level.gatePos;
             // 가장 가까운 적 / 공격 준비 중인 적
             Goblin near = null, threat = null, approacher = null;
             float nd = 1e9f, tRemain = 1e9f;
@@ -42,6 +55,16 @@ namespace Ptc
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
+            bool fighting = near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);
+            if (walkTo == null && near != null && !fighting) walkTo = near.transform.position;
+            if (walkTo != null && threat == null)
+            {
+                var dir = M.NavDir(pp, walkTo.Value, UnityEngine.AI.NavMesh.AllAreas);
+                p.botMove = new Vector2(dir.x, dir.z);
+                M.camYaw = G.LerpAngle(M.camYaw, G.YawTo(dir), G.Damp(3f, Time.unscaledDeltaTime));
+                if (p.botHold) p.botHold = false;
+                return;
+            }
             if (near == null) { p.botMove = Vector2.zero; return; }
             // 카메라를 적 쪽으로 천천히 돌림(사람이 마우스로 보는 것처럼)
             var look = threat ? threat : near;
@@ -54,9 +77,8 @@ namespace Ptc
             if (nd > 2.6f) mv = to.normalized;
             else if (nd < 1.6f) mv = -to.normalized;
             mv += Vector3.Cross(Vector3.up, to.normalized) * 0.35f;
-            // 방 가운데에서 너무 멀어지면 돌아옴(벽에 붙으면 카메라가 막힘)
-            var home = -G.Flat(p.transform.position);
-            if (home.magnitude > 4f) mv += home.normalized * Mathf.Min((home.magnitude - 4f) * 0.4f, 1f);
+            // 벽에 붙지 않게 살짝 밀어냄(벽에 붙으면 카메라가 막힘)
+            mv += M.D.WallPush(pp, 1.6f) * 0.8f;
             p.botMove = new Vector2(mv.x, mv.z) * 0.8f;
 
             // 세 번에 한 번은 차징 패링: 다음에 들어올 적이 정해지기 직전부터 기를 모았다가(0.6초) 맞기 직전에 뗌
