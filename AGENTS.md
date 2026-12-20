@@ -29,6 +29,9 @@
 
 ## 실행 · 테스트 (이 PC의 Unity 에디터가 열려 있어야 함)
 
+- **Unity 열기**: 저장소 루트의 `open-unity.bat` 실행(이미 열려 있으면 다시 열지 않음). 이 PC에는 Unity Hub가 없어서 `Unity.exe`를 그냥 실행하면 프로젝트 없이 바로 꺼집니다. 처음 열면 컴파일까지 1~2분 → `console status`의 `compiling:false`를 확인한 뒤 테스트.
+- `EDITOR_NOT_READY`가 나오면: 에디터가 꺼졌거나 아직 여는 중, 또는 에이전트 샌드박스가 로컬 연결을 막는 경우(샌드박스 밖 실행 승인 필요).
+
 Unity CLI: `export PATH="$HOME/AppData/Local/Unity/bin:$PATH"` 뒤 `parry-to-carry-unity/`에서
 
 - 컴파일: `unity command script recompile` → `unity command script recompile_status`
