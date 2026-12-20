@@ -122,7 +122,7 @@ namespace Ptc
                     if (outv.magnitude > 0.01f && engaged)
                     {
                         float feint = Mathf.Sin(sway * 1.7f + hop) * 0.45f;
-                        target = p.transform.position + outv.normalized * Mathf.Max(outv.magnitude + feint, M.FeintMin);
+                        target = p.transform.position + outv.normalized * Mathf.Max(outv.magnitude + feint, GameMain.INNER_R + 0.7f);
                     }
                     var off = G.Flat(target - transform.position);
                     var v = Vector3.zero;
@@ -132,7 +132,7 @@ namespace Ptc
                         if (!engaged) sp = Mathf.Min(sp, speed * 0.55f);   // 바깥 원의 적은 천천히 서성임
                         v = M.NavDir(transform.position, target) * Mathf.Min(sp, off.magnitude * 5f);
                     }
-                    if (d < M.TooClose || (!engaged && d < M.OuterR + 0.6f)) v += -to.normalized * 2f;
+                    if (d < GameMain.INNER_R + 0.5f || (!engaged && d < M.OuterR + 0.6f)) v += -to.normalized * 2f;
                     v += M.Separation(this) * 1.5f;
                     v += M.D.WallPush(transform.position, radius + 0.6f) * 1.4f;
                     WaitExtra(dt, d);
