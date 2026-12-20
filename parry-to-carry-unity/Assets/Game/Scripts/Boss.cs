@@ -1432,7 +1432,7 @@ namespace Ptc
                     {
                         // 튕겨낸 단검은 녹타 쪽으로 날아가 부딪혀 사라짐
                         var a = f.position; var b = AimPoint;
-                        Tw.Run(this, 0.16f, k => { if (f) f.position = Vector3.Lerp(a, b, k); }, () => { if (f) { Fx.Burst(f.position, G.C("ffe9a0"), 14, 5f, 0.06f); Destroy(f.gameObject); } });
+                        Tw.Run(this, 0.16f, k => { if (f) f.position = Vector3.Lerp(a, b, k); }, () => { if (f) { Fx.Burst(f.position, Fx.C_YELLOW, 14, 5f, 0.06f); Destroy(f.gameObject); } });
                     }
                     else { Fx.Burst(f.position, new Color(1f, 0.4f, 0.5f), 14, 5f, 0.06f); Destroy(f.gameObject); }
                 }
@@ -1481,7 +1481,7 @@ namespace Ptc
         {
             M.Slowmo(1.6f);
             M.AddShake(0.9f);
-            Fx.Ring(transform.position + Vector3.up * 0.2f, G.C("ffd27a"), 6f, true);
+            Fx.Ring(transform.position + Vector3.up * 0.2f, Fx.C_YELLOW, 6f, true);
             if (M.botOn) Debug.Log($"PTC_BOSS barrage end parried={barrageParried}/{barrageTotal} hits={barrageHitsTaken}");
             StartGroggy();
         }
@@ -1552,7 +1552,7 @@ namespace Ptc
             Sfx.Play("break", 0.7f);
             Sfx.Play("clash", 0.8f);
             Fx.Flare(AimPoint, Player.EMP_COL, 9f);
-            Fx.Burst(AimPoint, G.C("ffe9a0"), 120, 14f, 0.1f, 0.9f);
+            Fx.Burst(AimPoint, Fx.C_YELLOW, 120, 14f, 0.1f, 0.9f);
             Fx.Burst(AimPoint, G.C("b06cff"), 60, 9f, 0.12f, 1f);
             Fx.Ring(transform.position + Vector3.up * 0.2f, Player.EMP_COL, 8f, true);
             // 무릎을 꿇듯 기울었다가 사라짐

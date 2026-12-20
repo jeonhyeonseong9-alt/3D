@@ -87,16 +87,16 @@ namespace Ptc
             foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
                 if (l.type == LightType.Directional) l.gameObject.SetActive(false);
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = G.C("6a5c9e") * 0.62f;
+            RenderSettings.ambientLight = AMB;
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = G.C("1c1530");
-            RenderSettings.fogDensity = 0.025f;
+            RenderSettings.fogColor = FOG;
+            RenderSettings.fogDensity = 0.016f;
             var moon = new GameObject("Moon").AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.transform.rotation = Quaternion.Euler(62f, 28f, 0f);
-            moon.color = G.C("a9b4ff");
-            moon.intensity = 0.5f;
+            moon.color = G.C("d4dcff");
+            moon.intensity = 0.75f;
             moon.shadows = LightShadows.Soft;
             moon.shadowStrength = 0.85f;
         }
@@ -297,7 +297,7 @@ namespace Ptc
             player.hp = Mathf.Min(player.hp + 2, Player.MAX_HP);
             stats["chests"]++;
             Sfx.Play("heal");
-            Fx.Burst(top, G.C("ff7a9a"), 24, 4f, 0.08f);
+            Fx.Burst(top, Fx.C_PINK, 24, 4f, 0.08f);
             hud.Banner("회복 물약", "하트 +2", G.C("ff7a9a"), 0.9f);
         }
 
@@ -445,7 +445,7 @@ namespace Ptc
         public readonly List<DaggerRain> rains = new List<DaggerRain>();
         public DaggerFinale finale;
         float moodK, moodTo;   // 0 = 평소, 1 = 보스 연출(방이 어두워지고 카메라가 조금 멀어짐)
-        static readonly Color AMB = G.C("6a5c9e") * 0.62f, AMB_MOOD = G.C("6a5c9e") * 0.24f, FOG = G.C("1c1530"), FOG_MOOD = G.C("2a1240");
+        static readonly Color AMB = G.C("9384d6") * 0.8f, AMB_MOOD = G.C("6a5c9e") * 0.3f, FOG = G.C("3a2a62"), FOG_MOOD = G.C("2a1240");
 
         public Vector3 ArenaCenter
         {
@@ -478,9 +478,9 @@ namespace Ptc
             Sfx.Play("block", 0.95f + 0.4f * k + Random.Range(-0.03f, 0.03f), -2f);
             if (n % 2 == 0) Sfx.Play("clash", Random.Range(1.15f, 1.3f) + 0.3f * k, -10f);
             Fx.Flare(pos, Color.Lerp(new Color(1f, 0.9f, 0.6f), Player.SPIN_COL, 0.35f), 1.8f);
-            Fx.Burst(pos, G.C("ffe9a0"), 8, 8f, 0.06f, 0.35f);   // 50번 연달아 나오므로 적게(파티클이 하나씩 오브젝트라 많으면 끊김)
+            Fx.Burst(pos, Fx.C_YELLOW, 8, 8f, 0.06f, 0.35f);   // 50번 연달아 나오므로 적게(파티클이 하나씩 오브젝트라 많으면 끊김)
             Fx.Burst(pos, Player.SPIN_COL, 4, 6f, 0.06f, 0.3f);
-            Fx.Ring(pos, G.C("ffd27a"), 1.3f);
+            Fx.Ring(pos, Fx.C_YELLOW, 1.3f);
             hud.FlashParry(0.13f);
             shake = Mathf.Max(shake, 0.4f + 0.15f * k);
             FovKick(0.15f);
@@ -494,11 +494,11 @@ namespace Ptc
             Sfx.Play("break", 0.9f, -4f);
             Fx.Flare(pos, Color.white, 11f);
             Fx.Flare(pos + Vector3.up * 0.3f, Player.SPIN_COL, 8f);
-            Fx.Ring(pos, G.C("ffd27a"), 7.5f);
+            Fx.Ring(pos, Fx.C_YELLOW, 7.5f);
             Fx.Ring(pos, Player.SPIN_COL, 5.5f);
             var g = player.transform.position + Vector3.up * 0.12f;
-            Fx.Ring(g, G.C("ffe9a0"), 10f, true);
-            Fx.Burst(pos, G.C("ffe9a0"), 90, 16f, 0.09f, 1f);
+            Fx.Ring(g, Fx.C_YELLOW, 10f, true);
+            Fx.Burst(pos, Fx.C_YELLOW, 90, 16f, 0.09f, 1f);
             Fx.Burst(pos, Player.SPIN_COL, 60, 12f, 0.08f, 0.9f);
             hud.FlashParry(0.9f);
             AddShake(0.9f);
@@ -940,11 +940,11 @@ namespace Ptc
             if (charged) stats["parry_charged"]++;
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
             Fx.Flare(pos, new Color(1f, 0.85f, 0.45f), 5.5f);
-            Fx.Burst(pos, G.C("ffe9a0"), 70, 11f, 0.07f, 0.7f);
-            Fx.Burst(pos, G.C("ff6b6b"), 30, 7f, 0.05f, 0.5f);
-            Fx.Ring(pos, G.C("ffd27a"), 3.2f);
+            Fx.Burst(pos, Fx.C_YELLOW, 70, 11f, 0.07f, 0.7f);
+            Fx.Burst(pos, Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
+            Fx.Ring(pos, Fx.C_YELLOW, 3.2f);
             Fx.Ring(pos, Color.white, 2f);
-            Fx.Ring(player.transform.position + Vector3.up * 0.1f, G.C("ffe9a0"), 3.6f, true);
+            Fx.Ring(player.transform.position + Vector3.up * 0.1f, Fx.C_YELLOW, 3.6f, true);
             if (charged)
             {
                 Fx.Ring(pos, Player.SPIN_COL, 4.2f);

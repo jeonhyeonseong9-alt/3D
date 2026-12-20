@@ -11,6 +11,7 @@ Shader "Ptc/Toon"
         _BaseMap ("Texture", 2D) = "white" {}
         _TriScale ("Triplanar Scale (xyz, w=on)", Vector) = (0,0,0,0)
         _Spec ("Comic Highlight (캐릭터 1, 배경 0)", Range(0,1)) = 1
+        _Scratch ("Scratch Wall (벽돌 + 긁어낸 선)", Range(0,1)) = 0
     }
     SubShader
     {
@@ -26,6 +27,7 @@ Shader "Ptc/Toon"
             half _Alpha;
             float4 _TriScale;
             half _Spec;
+            half _Scratch;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
 
@@ -80,13 +82,52 @@ Shader "Ptc/Toon"
                 return o;
             }
 
-            // 빛 → 밝기: 밝은 면은 평평하게, 경계는 망점이 점점 커지며 그림자로, 뒷면은 한 번 더 진한 망점
+            // 빛 → 밝기: 밝은 면 · 그림자 면은 평평하게, 둘이 만나는 좁은 띠에만 망점(만화 인쇄)
             half Shade(float4 cs, half x)
             {
-                half t1 = saturate((0.62h - x) / 0.5h);
-                half t2 = saturate((0.1h - x) / 0.1h);
+                half t1 = saturate((0.5h - x) / 0.22h);
                 half k = 1.0h - 0.45h * Halftone(cs, t1, 0.0);
-                return k - 0.55h * Halftone(cs, t2, 0.5);
+                return x < 0.02h ? 0.3h : k;
+            }
+
+            float Hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
+
+            // 스크래치 기법 벽: 벽돌(어두운 줄눈) 위에 짧은 선을 긁어낸 것처럼. 빛을 많이 받는 곳일수록 선이 촘촘하고 밝음.
+            half3 ScratchWall(half3 c, half3 baseC, float3 ws, float3 n)
+            {
+                float2 uv = abs(n.x) > abs(n.z) ? ws.zy : ws.xy;
+                if (abs(n.y) > 0.6) uv = ws.xz;
+                const float BW = 1.0, BH = 0.5;
+                float row = floor(uv.y / BH);
+                float2 b = float2(uv.x / BW + row * 0.5, uv.y / BH);
+                float2 cell = floor(b), f = frac(b);
+                float h = Hash21(cell);
+                float2 e = min(f, 1.0 - f) * float2(BW, BH);
+                float edge = min(e.x, e.y);
+                float aa = max(fwidth(edge), 1e-4);
+                half mortar = (half)(1.0 - smoothstep(0.022 - aa, 0.022 + aa, edge));
+                // 빛의 양(바탕색 대비 밝기)
+                half lum = saturate(Luminance(c) / max(Luminance(baseC), 0.04h) * 0.8h);
+                half3 o = c * (0.7h + 0.25h * (half)h);   // 벽돌마다 조금씩 다른 밝기, 바탕은 어둡게
+                // 긁은 선: 벽돌마다 방향이 다른(±35°) 평행선을 짧게 끊어서
+                float ang = (h > 0.5 ? 0.62 : -0.62) + (h - 0.5) * 0.5;
+                float2 d = float2(cos(ang), sin(ang));
+                float2 q = float2(dot(uv, d), dot(uv, float2(-d.y, d.x)));
+                const float SP = 0.05, SEG = 0.2;
+                float lid = floor(q.y / SP);
+                float lf = frac(q.y / SP);
+                float sx = q.x / SEG + Hash21(float2(lid, h * 17.0)) * 7.0;
+                float sid = floor(sx), sf = frac(sx);
+                float hs = Hash21(float2(lid, sid) + cell * 3.17);
+                half dens = saturate(lum * 1.1h - 0.15h);
+                float w = 0.22 * sin(sf * 3.14159);   // 끝이 가늘어지는 획
+                float dl = abs(lf - 0.5) * 2.0;
+                float aa2 = max(fwidth(dl), 1e-4);
+                half stroke = (half)((1.0 - smoothstep(w - aa2, w + aa2, dl)) * step(hs, dens) * step(0.12, sf) * step(sf, 0.88));
+                stroke *= (half)(1.0 - step(edge, 0.05));   // 줄눈 근처는 비움
+                half3 scr = c * 1.55h + baseC * 0.12h;
+                o = lerp(o, scr, stroke);
+                return lerp(o, half3(0.1h, 0.08h, 0.14h), mortar);
             }
 
             half4 frag (V i) : SV_Target
@@ -127,11 +168,12 @@ Shader "Ptc/Toon"
                     Light l = GetAdditionalLight(lightIndex, i.ws, half4(1,1,1,1));
                     half a = l.distanceAttenuation * l.shadowAttenuation;
                     half k = saturate(dot(n, l.direction)) * a;
-                    // 횃불 빛: 가까운 곳은 평평하게 밝고, 멀어질수록 망점으로 빠짐(만화 인쇄 느낌)
-                    half b = k > 0.38h ? 1.0h : (1.0h - Halftone(i.cs, saturate((0.38h - k) / 0.36h), 0.25));
+                    // 횃불 빛: 가까운 곳은 평평하게 밝고, 빛 웅덩이 가장자리 띠에만 망점, 그 밖은 빛 없음
+                    half b = k > 0.3h ? 1.0h : (k > 0.1h ? 1.0h - Halftone(i.cs, saturate((0.3h - k) / 0.2h), 0.25) : 0.0h);
                     c += baseC * l.color * b * min(a * 4.0h, 1.0h);
                 LIGHT_LOOP_END
                 #endif
+                if (_Scratch > 0.5h) c = ScratchWall(c, baseC, i.ws, n);
                 half fres = 1.0h - saturate(dot(n, vdir));
                 // 배경: 예전처럼 부드러운 림. 캐릭터: 딱 끊긴 림 + 하이라이트 점(만화 광택)
                 c += baseC * pow(fres, 3.0h) * 0.35h * (0.4h + 0.6h * lit) * (1.0h - _Spec);

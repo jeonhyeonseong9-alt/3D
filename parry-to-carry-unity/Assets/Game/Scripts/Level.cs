@@ -12,7 +12,7 @@ namespace Ptc
     public partial class Level : MonoBehaviour
     {
         public const float WALL_H = 3.6f, ROOM_H = 8f;
-        const float TORCH_I = 1.3f;
+        const float TORCH_I = 1.5f;
         public const int PREP_AREA = 3;   // 준비방: 적은 못 들어가는 길찾기 구역
         public const int ENEMY_AREAS = NavMesh.AllAreas & ~(1 << PREP_AREA);
         public const int BARS_LAYER = 1;  // TransparentFX: 사람은 막고 카메라 팔은 통과
@@ -26,8 +26,8 @@ namespace Ptc
         NavMeshDataInstance nav;
         float t;
 
-        static readonly Color FLOOR_A = G.C("463c5e"), FLOOR_B = G.C("3e3554"), UNDER = G.C("1d1828");
-        static readonly Color WALL = G.C("5a4d78"), WALL_UP = G.C("3a3150"), CAP = G.C("6e5f93"), IRON = G.C("6e6a80"), FRAME = G.C("3e3650");
+        static readonly Color FLOOR_A = G.C("7563b4"), FLOOR_B = G.C("6a58a6"), UNDER = G.C("2b2240");
+        static readonly Color WALL = G.C("a067c0"), WALL_UP = G.C("5a4688"), CAP = G.C("f0b54a"), IRON = G.C("7f8cb0"), FRAME = G.C("2f8f9a");
 
         // ───────── 메시 합치기
 
@@ -74,6 +74,7 @@ namespace Ptc
             lv.BuildGate();
             lv.BuildTorches(rng);
             lv.BuildChestRoom();
+            lv.BuildProps(rng);
             lv.BakeNav();
             lv.startPos = d.Center(d.startCell);
             return lv;
@@ -141,8 +142,10 @@ namespace Ptc
                     Solid(c + Vector3.up * ROOM_H * 0.5f, new Vector3(len, ROOM_H, Dungeon.C), 0, "wall");
                 }
             }
-            Bake(low, Toon.EnvMat(WALL, true, 0f, 0.04f), "walls");
-            Bake(up, Toon.EnvMat(WALL_UP, false), "wallsUp", false);
+            var wl = Toon.EnvMat(WALL, true, 0f, 0.04f); wl.SetFloat("_Scratch", 1f);
+            var wu = Toon.EnvMat(WALL_UP, false); wu.SetFloat("_Scratch", 1f);
+            Bake(low, wl, "walls");
+            Bake(up, wu, "wallsUp", false);
             Bake(cap, Toon.EnvMat(CAP, false), "wallCaps", false);
         }
 
@@ -290,7 +293,7 @@ namespace Ptc
             MakeChest(pos, Vector3.back);
             var tr = chest;
             Tw.Run(this, 0.35f, k => tr.localScale = Vector3.one * Mathf.Lerp(0.1f, 1f, G.EaseOutBack(k)));
-            Fx.Burst(pos + Vector3.up * 0.5f, G.C("ffe9a0"), 30, 5f, 0.08f);
+            Fx.Burst(pos + Vector3.up * 0.5f, Fx.C_YELLOW, 30, 5f, 0.08f);
             Sfx.Play("pop", 0.8f);
         }
 
@@ -390,7 +393,7 @@ namespace Ptc
             rend.sharedMaterial = _ember;
             var l = Toon.Node(tn, "light", flamePos + new Vector3(0, 0.2f, 1f)).AddComponent<Light>();
             // URP 점광원은 가까이에서 훨씬 밝아져 벽에 주황 얼룩이 생김 → Godot보다 벽에서 더 떼고 조금 어둡게
-            l.type = LightType.Point; l.color = G.C("ff9a3c"); l.range = 8.5f; l.intensity = TORCH_I; l.shadows = LightShadows.None;
+            l.type = LightType.Point; l.color = G.C("ff9a3c"); l.range = 9.5f; l.intensity = TORCH_I; l.shadows = LightShadows.None;
             torches.Add(l);
         }
 

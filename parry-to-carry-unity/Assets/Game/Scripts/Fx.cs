@@ -7,7 +7,7 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Fx : MonoBehaviour
     {
-        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav, delay, spin; public MeshRenderer burst; }
+        struct Part { public Transform t; public Vector3 v; public float age, life, s0, damp, grav, delay, spin; public MeshRenderer burst; public byte kind; }
         static Fx _i;
         readonly List<Part> parts = new List<Part>();
         const int MaxIdleBursts = 192;
@@ -16,7 +16,6 @@ namespace Ptc
         Material burstMaterial;
         MaterialPropertyBlock burstColor;
         Mesh burstMesh;
-        static Mesh _arc;
 
         public static Fx I
         {
@@ -27,39 +26,55 @@ namespace Ptc
             }
         }
 
+        /// 파편 한 번: 마름모 조각(날아가는 쪽으로 늘어남) · 잉크 테두리 별(돌며 반짝) · 동그란 알갱이를 섞고,
+        /// 색도 대부분 주어진 색에 흰색 · 어울리는 반대 색을 조금씩 섞음(만화 이펙트)
         public static void Burst(Vector3 pos, Color c, int amount = 24, float speed = 6f, float size = 0.07f, float life = 0.55f, float gravity = -12f)
         {
             if (amount <= 0) return;
+            for (int i = 0; i < amount; i++)
+            {
+                float r = Random.value;
+                byte kind = r < 0.45f ? K_SHARD : r < 0.75f ? K_DOT : K_STAR;
+                if (kind == K_STAR && i % 2 == 1) kind = K_SHARD;   // 별은 너무 많지 않게
+                Spawn(kind, pos, Random.onUnitSphere * Random.Range(speed * 0.4f, speed), PickColor(c), size, life * (kind == K_STAR ? 0.8f : 1f), gravity * (kind == K_STAR ? 0.3f : 1f));
+            }
+        }
+
+        /// 이펙트 조각 하나(풀에서 꺼내 씀)
+        static void Spawn(byte kind, Vector3 pos, Vector3 vel, Color col, float size, float life, float gravity, float damp = -1f)
+        {
             var fx = I;
             if (!fx.burstRoot)
             {
                 fx.burstRoot = new GameObject("Burst").transform;
                 fx.burstRoot.SetParent(fx.transform, false);
-                fx.burstMesh = Toon.Sphere(1f, 6);
-                fx.burstMaterial = Toon.Unshaded(Color.white);
+                fx.burstMesh = DotMesh();
+                fx.burstMaterial = InkMat(Color.white);
                 fx.burstColor = new MaterialPropertyBlock();
             }
-            fx.burstColor.SetColor("_BaseColor", c);
-            for (int i = 0; i < amount; i++)
+            var rend = fx.idleBursts.Count > 0
+                ? fx.idleBursts.Pop()
+                : Toon.AddMat(fx.burstRoot, fx.burstMesh, fx.burstMaterial, pos, false);
+            rend.GetComponent<MeshFilter>().sharedMesh = kind == K_SHARD ? ShardMesh() : kind == K_STAR ? StarMesh() : DotMesh();
+            rend.transform.localPosition = pos;
+            rend.transform.localRotation = Quaternion.identity;
+            float s = size * (kind == K_STAR ? 2.4f : kind == K_SHARD ? 1.15f : 1f);
+            rend.transform.localScale = Vector3.one * s;
+            fx.burstColor.SetColor("_BaseColor", col);
+            rend.SetPropertyBlock(fx.burstColor);
+            rend.gameObject.SetActive(true);
+            fx.parts.Add(new Part
             {
-                var r = fx.idleBursts.Count > 0
-                    ? fx.idleBursts.Pop()
-                    : Toon.AddMat(fx.burstRoot, fx.burstMesh, fx.burstMaterial, pos, false);
-                r.transform.localPosition = pos;
-                r.transform.localScale = Vector3.one * size;
-                r.SetPropertyBlock(fx.burstColor);
-                r.gameObject.SetActive(true);
-                fx.parts.Add(new Part
-                {
-                    t = r.transform,
-                    v = Random.onUnitSphere * Random.Range(speed * 0.4f, speed),
-                    life = life,
-                    s0 = size,
-                    damp = Random.Range(2f, 4f),
-                    grav = gravity,
-                    burst = r,
-                });
-            }
+                t = rend.transform,
+                v = vel,
+                life = life,
+                s0 = s,
+                damp = damp >= 0f ? damp : Random.Range(2f, 4f),
+                grav = gravity,
+                burst = rend,
+                kind = kind,
+                spin = kind == K_STAR ? Random.Range(-520f, 520f) : 0f,
+            });
         }
 
         void ReturnBurst(MeshRenderer burst)
@@ -77,6 +92,7 @@ namespace Ptc
         void Update()
         {
             float dt = Time.deltaTime;
+            var cam = Camera.main;
             for (int i = parts.Count - 1; i >= 0; i--)
             {
                 var p = parts[i];
@@ -94,8 +110,25 @@ namespace Ptc
                 if (sp > 0f) p.v = p.v / sp * Mathf.Max(sp - p.damp * dt, 0f);
                 p.v.y += p.grav * dt;
                 p.t.position += p.v * dt;
-                if (p.burst) p.t.localScale = Vector3.one * (p.s0 * (1f - p.age / p.life));
-                if (p.spin != 0f) p.t.Rotate(0f, p.spin * dt, 0f, Space.World);
+                if (p.burst)
+                {
+                    float lk = 1f - p.age / p.life;
+                    if (p.kind == K_SHARD)
+                    {
+                        float vs = p.v.magnitude;
+                        if (vs > 0.05f) p.t.rotation = Quaternion.LookRotation(p.v / vs);
+                        float st = Mathf.Clamp(1f + vs * 0.22f, 1f, 3.2f);
+                        p.t.localScale = new Vector3(p.s0 * lk, p.s0 * lk, p.s0 * st * Mathf.Sqrt(lk));
+                    }
+                    else if (p.kind == K_STAR)
+                    {
+                        if (cam) p.t.rotation = cam.transform.rotation * Quaternion.Euler(0, 0, p.spin * p.age);
+                        float pop = p.age < 0.07f ? Mathf.Lerp(0.3f, 1.25f, p.age / 0.07f) : 1.25f * lk;
+                        p.t.localScale = Vector3.one * p.s0 * pop;
+                    }
+                    else p.t.localScale = Vector3.one * (p.s0 * lk);
+                }
+                else if (p.spin != 0f) p.t.Rotate(0f, p.spin * dt, 0f, Space.World);
                 parts[i] = p;
             }
         }
@@ -115,39 +148,24 @@ namespace Ptc
             }, () => Destroy(r.gameObject));
         }
 
-        static Mesh ArcMesh()
-        {
-            if (_arc) return _arc;
-            var v = new List<Vector3>(); var col = new List<Color>(); var tri = new List<int>();
-            int n = 24;
-            for (int i = 0; i < n; i++)
-            {
-                float a0 = Mathf.Lerp(-1.5f, 1.5f, (float)i / n), a1 = Mathf.Lerp(-1.5f, 1.5f, (float)(i + 1) / n);
-                var c0 = new Color(1, 1, 1, (float)i / n); var c1 = new Color(1, 1, 1, (float)(i + 1) / n);
-                var in0 = G.P(Mathf.Sin(a0) * 0.45f, 0, -Mathf.Cos(a0) * 0.45f);
-                var out0 = G.P(Mathf.Sin(a0), 0, -Mathf.Cos(a0));
-                var in1 = G.P(Mathf.Sin(a1) * 0.45f, 0, -Mathf.Cos(a1) * 0.45f);
-                var out1 = G.P(Mathf.Sin(a1), 0, -Mathf.Cos(a1));
-                foreach (var (p, cc) in new[] { (in0, c0), (out0, c0), (out1, c1), (in0, c0), (out1, c1), (in1, c1) })
-                {
-                    tri.Add(v.Count); v.Add(p); col.Add(cc);
-                }
-            }
-            _arc = new Mesh { name = "arc" };
-            _arc.SetVertices(v); _arc.SetColors(col); _arc.SetTriangles(tri, 0);
-            _arc.RecalculateNormals(); _arc.RecalculateBounds();
-            return _arc;
-        }
-
         /// 검 휘두르기 궤적. yaw = Unity 좌표의 바라보는 방향(라디안).
         public static void SlashArc(Vector3 pos, float yaw, Color c, float radius, bool big, float dir = 1f)
         {
-            var m = Toon.Unshaded(c, Toon.Blend.Add);
-            var r = Toon.AddMat(I.transform, ArcMesh(), m, pos, false);
+            var m = InkMat(c);
+            var r = Toon.AddMat(I.transform, ArcMesh2(), m, pos, false);
             var t = r.transform;
             float gy = -yaw;   // Godot 각도로 계산한 뒤 변환
             float tilt = big ? 0.12f : 0f;
             float dur = big ? 0.3f : 0.24f;
+            // 궤적을 따라 반짝이는 별 몇 개
+            var rot0 = G.R(tilt, -yaw + 0.25f * dir, -0.15f * dir);
+            for (int i = 0; i < (big ? 4 : 2); i++)
+            {
+                float a = Random.Range(-1.2f, 1.2f);
+                var lp = new Vector3(Mathf.Sin(a) * dir, 0, -Mathf.Cos(a)) * radius * 0.97f;
+                var wp = pos + rot0 * lp;
+                Spawn(K_STAR, wp, (wp - pos).normalized * Random.Range(1f, 2.5f), Random.value < 0.5f ? C_WHITE : Accent(c), big ? 0.08f : 0.06f, 0.3f, 0f, 3f);
+            }
             Tw.Run(r, dur, k =>
             {
                 float ry = Mathf.Lerp(gy - 0.35f * dir, gy + 0.25f * dir, G.EaseOutQuad(k));
@@ -185,16 +203,18 @@ namespace Ptc
         /// 기 모으기: 주변에서 빛 알갱이가 중심으로 빨려 들어옵니다.
         public static void Converge(Vector3 center, Color c, float radius = 2.2f)
         {
-            var m = Toon.Unshaded(c, Toon.Blend.Add);
-            var r = Toon.AddMat(I.transform, Toon.Sphere(0.06f, 6), m, center, false);
+            // 빨려 드는 마름모 조각(가운데로 갈수록 길게 늘어남)
+            var m = InkMat(Random.value < 0.25f ? C_WHITE : c);
+            var r = Toon.AddMat(I.transform, ShardMesh(), m, center, false);
             var t = r.transform;
             var dir = new Vector3(Random.Range(-1f, 1f), Random.Range(-0.2f, 1f), Random.Range(-1f, 1f)).normalized;
             var from = center + dir * radius;
-            float s0 = Random.Range(0.8f, 1.6f);
+            float s0 = Random.Range(0.05f, 0.09f);
+            t.rotation = Quaternion.LookRotation(-dir);
             Tw.Run(r, 0.32f, k =>
             {
                 t.position = Vector3.Lerp(from, center, G.EaseInQuad(k));
-                t.localScale = Vector3.one * Mathf.Lerp(s0, 0.3f, k);
+                t.localScale = new Vector3(s0, s0, s0 * Mathf.Lerp(1.5f, 4.5f, k)) * Mathf.Lerp(1f, 0.4f, k * k);
             }, () => Destroy(r.gameObject));
         }
 
@@ -268,12 +288,22 @@ namespace Ptc
             var n = new GameObject("afterimage").transform;
             n.SetParent(I.transform, false);
             n.position = pos;
-            var m = Toon.Unshaded(new Color(c.r, c.g, c.b, 0.45f), Toon.Blend.Add);
-            Toon.AddMat(n, Toon.Cyl(0.25f * s, 0.6f * s, 1f * s, 16), m, new Vector3(0, 0.5f * s, 0), false);
-            Toon.AddMat(n, Toon.Sphere(0.45f * s, 14), m, new Vector3(0, 1.2f * s, 0), false);
+            // 만화 잔상: 색 실루엣 + 그 뒤로 조금 밀린 반대 색 실루엣(판 어긋남)
+            var m = InkMat(new Color(c.r, c.g, c.b, 0.5f));
+            var ac = Accent(c);
+            var m2 = InkMat(new Color(ac.r, ac.g, ac.b, 0.4f));
+            var cyl = Tinted(Toon.Cyl(0.25f * s, 0.6f * s, 1f * s, 16));
+            var sph = Tinted(Toon.Sphere(0.45f * s, 14));
+            var cm = Camera.main;
+            var off = cm ? cm.transform.right * 0.12f + cm.transform.forward * 0.05f : Vector3.zero;
+            Toon.AddMat(n, cyl, m2, new Vector3(0, 0.5f * s, 0) + off, false);
+            Toon.AddMat(n, sph, m2, new Vector3(0, 1.2f * s, 0) + off, false);
+            Toon.AddMat(n, cyl, m, new Vector3(0, 0.5f * s, 0), false);
+            Toon.AddMat(n, sph, m, new Vector3(0, 1.2f * s, 0), false);
             Tw.Run(n, life, k =>
             {
-                m.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.45f * (1f - k)));
+                m.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.5f * (1f - k)));
+                m2.SetColor("_BaseColor", new Color(ac.r, ac.g, ac.b, 0.4f * (1f - k)));
                 n.localScale = Vector3.Lerp(Vector3.one, new Vector3(1.15f, 1f, 1.15f), k);
             }, () => Destroy(n.gameObject));
         }

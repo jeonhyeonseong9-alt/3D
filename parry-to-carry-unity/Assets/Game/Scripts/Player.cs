@@ -55,6 +55,7 @@ namespace Ptc
         Transform swing, sword, legL, legR, tailL, tailR, cape;
         Material bladeMat;
         Transform chargeRing;
+        TrailRenderer trailInk, trailCol;   // 회피 궤적(잉크 테두리 + 흰 → 하늘 → 분홍)
         Material ringMat;
         // 자세 트윈(뒤로 살짝 넘어갔다 돌아오는 Back 곡선)
         Quaternion poseSwFrom, poseSwTo, poseSdFrom, poseSdTo;
@@ -83,8 +84,36 @@ namespace Ptc
             shieldT = Toon.AddMat(transform, Toon.Sphere(0.85f, 24), shieldMat, new Vector3(0, 0.75f, 0), false).transform;
             shieldT.gameObject.SetActive(false);
             chargeRing.gameObject.SetActive(false);
+            BuildTrail();
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
+        }
+
+        /// 회피 궤적: 허리 높이에서 몸 뒤로 늘어지는 띠 두 겹(뒤에 잉크, 앞에 색). 회피 중에만 그림.
+        void BuildTrail()
+        {
+            TrailRenderer Make(string name, float width, Gradient g, int queue)
+            {
+                var tr = Toon.Node(transform, name, new Vector3(0, 0.75f, 0)).AddComponent<TrailRenderer>();
+                tr.time = 0.24f; tr.minVertexDistance = 0.06f; tr.emitting = false;
+                tr.widthMultiplier = width;
+                tr.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.7f, 0.55f), new Keyframe(1f, 0f));
+                tr.colorGradient = g;
+                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                tr.numCapVertices = 3;
+                var m = Toon.Unshaded(Color.white);
+                m.renderQueue = queue;
+                tr.sharedMaterial = m;
+                return tr;
+            }
+            var ink = new Gradient();
+            ink.SetKeys(new[] { new GradientColorKey(G.C("2a2138"), 0f), new GradientColorKey(G.C("2a2138"), 1f) },
+                new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0.6f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            var col = new Gradient();
+            col.SetKeys(new[] { new GradientColorKey(Fx.C_WHITE, 0f), new GradientColorKey(Fx.C_CYAN, 0.35f), new GradientColorKey(Fx.C_PINK, 1f) },
+                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.6f), new GradientAlphaKey(0f, 1f) });
+            trailInk = Make("dodgeTrailInk", 0.95f, ink, 2990);
+            trailCol = Make("dodgeTrail", 0.72f, col, 2995);
         }
 
         Transform Add(Transform p, Mesh m, Color c, Vector3 pos, bool outline = true) => Toon.Add(p, m, c, pos, outline).transform;
@@ -179,6 +208,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
+            if (trailCol) { trailCol.Clear(); trailInk.Clear(); }
         }
 
         /// 큰 몸(보스)에 밀려남
@@ -355,6 +385,7 @@ namespace Ptc
             }
 
             Vector3 h = hv - lastPush;
+            if (trailCol) trailCol.emitting = trailInk.emitting = dodgeT > 0f;   // 회피 중에만 궤적
             if (dodgeT > 0f)
             {
                 dodgeT -= dt;
@@ -510,7 +541,7 @@ namespace Ptc
                 Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 hit = true;
             }
-            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : G.C("cfe3ff"), reach, big, atkDir);
+            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : Fx.C_CYAN, reach, big, atkDir);
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (hit) M.OnPlayerHitEnemy(big);
         }
@@ -714,7 +745,9 @@ namespace Ptc
             squash = -0.15f;
             Pose(REST_SWING, REST_SWORD, 0.1f);
             Sfx.Play("dash");
-            Fx.Burst(transform.position + Vector3.up * 0.3f, G.C("cfe3ff"), 12, 3f, 0.1f, 0.4f, 0f);
+            Fx.Burst(transform.position + Vector3.up * 0.3f, Fx.C_CYAN, 10, 3f, 0.08f, 0.4f, 0f);
+            Fx.Ring(transform.position + Vector3.up * 0.06f, Fx.C_WHITE, 1.4f, true);   // 박차고 나간 자리의 먼지 고리
+            Fx.Afterimage(transform.position, 0.85f, Fx.C_CYAN, 0.3f);
         }
 
         void Pose(Vector3 sw, Vector3 sd, float dur)
@@ -811,7 +844,7 @@ namespace Ptc
                 blownT = -1f;
                 visRotX = 0f;
                 squash = 0.2f;
-                Fx.Burst(transform.position + Vector3.up * 0.1f, G.C("cfc3e6"), 18, 3f, 0.1f, 0.45f, 0f);
+                Fx.Burst(transform.position + Vector3.up * 0.1f, Fx.C_WHITE, 18, 3f, 0.1f, 0.45f, 0f);
                 Sfx.Play("hit", 0.6f, -8f);
                 Pose(REST_SWING, REST_SWORD, 0.25f);
             }

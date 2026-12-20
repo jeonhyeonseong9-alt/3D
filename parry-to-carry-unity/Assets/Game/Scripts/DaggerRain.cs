@@ -202,7 +202,7 @@ namespace Ptc
             {
                 // 패링: 단검이 칼에 튕겨 나감
                 Sfx.Play("clash", Random.Range(1.5f, 1.9f), -9f);
-                Fx.Burst(d.position, G.C("fff4c0"), 6, 5f, 0.05f, 0.25f);
+                Fx.Burst(d.position, Fx.C_WHITE, 6, 5f, 0.05f, 0.25f);
                 var o = G.Flat(d.position - p.Chest);
                 o = o.magnitude > 0.01f ? o.normalized : Vector3.right;
                 var a = d.position; var b = a + o * 2.5f + Vector3.up * 2.2f; var r0 = d.rotation;
