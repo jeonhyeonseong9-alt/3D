@@ -32,6 +32,14 @@ namespace Ptc
             return m;
         }
 
+        /// 배경(바닥 · 벽 · 문틀)용: 만화 광택(딱 끊긴 림 · 하이라이트) 없이 망점 음영만
+        public static Material EnvMat(Color c, bool outline = true, float emission = 0f, float grow = 0.03f)
+        {
+            var m = Mat(c, outline, emission, grow);
+            m.SetFloat("_Spec", 0f);
+            return m;
+        }
+
         public enum Blend { Alpha, Add }
 
         public static Material Unshaded(Color c, Blend b = Blend.Alpha, bool depthTest = true)

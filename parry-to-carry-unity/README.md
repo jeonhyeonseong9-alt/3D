@@ -128,6 +128,14 @@ Godot 판(`../parry-to-carry/`)을 Unity로 다시 만드는 중인 판입니다
 
 **공명 「혈폭」**(각인 3개): 축적 비율 +25%. 터질 때 반경 3m 안 다른 적도 그 절반을 받음(그 적의 혈흔은 안 터짐, 연쇄 없음).
 
+### 만화풍 화면
+
+- **망점 음영**(`PtcToon`): 밝은 면은 평평하고, 빛이 약해지는 경계부터 화면에 45° 기울어진 점(720p 기준 한 칸 7px)이 점점 커지며 그림자가 됨. 뒷면은 한 번 더 진한 점. 횃불 빛도 가까운 곳은 평평하게 밝고 멀어질수록 점으로 빠짐.
+- **캐릭터 광택**: 딱 끊긴 림과 하이라이트 점. 바닥 · 벽 · 문틀(`Toon.EnvMat`)에는 없음.
+- **잉크 테두리**: 카메라에서 멀어질수록 조금 굵어져(6m 기준, 0.75~2.4배) 화면에서 굵기가 비슷함.
+- **패링 글자**(`Comic.cs`): 맞부딪친 자리 조금 위 · 옆에 기울어진 「PARRY!」(차징 패링 「PARRY!!」, 아래쪽이 하늘색)가 크게 박혔다가 0.6초 뒤 옆으로 늘어나며 사라짐. 진분홍(차징은 파랑) 그림자가 아래 오른쪽으로 밀려 있음. 새 글자가 뜨면 앞 글자는 지움. 보스 난타 중에는 작고 짧게. 실제 시간 기준이라 히트스톱 · 슬로우에도 같은 빠르기.
+- **집중선**: 같은 자리에서 쐐기 16개가 0.2초 동안 뻗어 나가며 옅어짐.
+
 ## 파일
 
 - `Assets/Game/Scripts/`
@@ -135,8 +143,8 @@ Godot 판(`../parry-to-carry/`)을 Unity로 다시 만드는 중인 판입니다
   - `Dungeon`: 층 칸 배치 생성기(Godot 판을 옮김) · `Level`: 칸 배치로 바닥 · 벽 · 준비방 · 출구 · 횃불 · NavMesh 만들기
   - `Enemy`(적 공통: 체력 · 피격 · 경직 · 아머 · 보초 · 경계 · 토큰), `Goblin`, `TwinGoblin`, `Archer`, `Boss`(녹타), `DaggerRain`(단검비 고리), `DaggerFinale`(최종 단검비), `Arrow`(화살), `SwordWave`(검기), `Telegraph`(레이저 · 바닥 띠 · 바닥 원 예고)
   - `Player`, `Hud`, `Fx`(효과), `Label3`(월드 글자, TextMeshPro), `Sfx`(합성 효과음), `Toon`(메시 · 재질), `Tw`(트윈), `G`(Godot 숫자 변환), `Bot`(자동 테스트 봇)
-  - `Relics`(유물 · 체력 흰 줄), `Lineage`(계열 · 각인 자료), `Echo`(메아리 능력 · 검기), `Blood`(혈인 혈흔), `RelicPick`(카드 고르기 창: 보스 유물 · 출발 계열 · 상자 각인), `SettingsMenu`(설정 창), `UI/UiKit`(UI 도구)
-- `Assets/Game/Resources/Shaders/`: `PtcToon`(툰 + 테두리 + 그림자 + 돌 무늬 + 카메라 근접 반투명), `PtcFx`, `PtcFlare`, `PtcHull`(슈퍼아머 테두리), `PtcHpBar`
+  - `Relics`(유물 · 체력 흰 줄), `Lineage`(계열 · 각인 자료), `Echo`(메아리 능력 · 검기), `Comic`(패링 「PARRY!」 글자 · 집중선), `Blood`(혈인 혈흔), `RelicPick`(카드 고르기 창: 보스 유물 · 출발 계열 · 상자 각인), `SettingsMenu`(설정 창), `UI/UiKit`(UI 도구)
+- `Assets/Game/Resources/Shaders/`: `PtcToon`(코믹: 셀 음영 + 망점 그림자 + 캐릭터 림 · 하이라이트 + 거리 보정 잉크 테두리 + 그림자 + 돌 무늬 + 카메라 근접 반투명. 배경 재질은 `Toon.EnvMat`로 `_Spec 0`), `PtcFx`, `PtcFlare`, `PtcHull`(슈퍼아머 테두리), `PtcHpBar`
 - `Assets/Game/Resources/Icons/`: Godot 판 SVG 아이콘을 PNG로 구운 것
 - `Assets/Game/Resources/Fonts/`: Pretendard, 검은고딕(Black Han Sans), 각 OFL 라이선스
 - `Assets/TextMesh Pro/`: TextMeshPro 기본 자원(uGUI 패키지에 들어 있는 것을 가져옴)

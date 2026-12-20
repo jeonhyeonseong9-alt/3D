@@ -98,13 +98,13 @@ namespace Ptc
                     var c = D.Center(new Vector2Int(x, y)) + Vector3.down * 0.05f;
                     (((x + y) & 1) == 0 ? a : b).Add(unit, c, tile);
                 }
-            Bake(a, Toon.Mat(FLOOR_A, false), "floorA").shadowCastingMode = ShadowCastingMode.Off;
-            Bake(b, Toon.Mat(FLOOR_B, false), "floorB").shadowCastingMode = ShadowCastingMode.Off;
+            Bake(a, Toon.EnvMat(FLOOR_A, false), "floorA").shadowCastingMode = ShadowCastingMode.Off;
+            Bake(b, Toon.EnvMat(FLOOR_B, false), "floorB").shadowCastingMode = ShadowCastingMode.Off;
             // 틈새(어두운 판) + 바닥 충돌
             var gb = GridBounds();
             var under = new Batch();
             under.Add(unit, gb.center + Vector3.down * 0.12f, new Vector3(gb.size.x + 4f, 0.2f, gb.size.z + 4f));
-            Bake(under, Toon.Mat(UNDER, false), "under", false);
+            Bake(under, Toon.EnvMat(UNDER, false), "under", false);
             Solid(gb.center + Vector3.down * 0.12f, new Vector3(gb.size.x + 4f, 0.2f, gb.size.z + 4f), 0, "ground");
         }
 
@@ -141,9 +141,9 @@ namespace Ptc
                     Solid(c + Vector3.up * ROOM_H * 0.5f, new Vector3(len, ROOM_H, Dungeon.C), 0, "wall");
                 }
             }
-            Bake(low, Toon.Mat(WALL, true, 0f, 0.04f), "walls");
-            Bake(up, Toon.Mat(WALL_UP, false), "wallsUp", false);
-            Bake(cap, Toon.Mat(CAP, false), "wallCaps", false);
+            Bake(low, Toon.EnvMat(WALL, true, 0f, 0.04f), "walls");
+            Bake(up, Toon.EnvMat(WALL_UP, false), "wallsUp", false);
+            Bake(cap, Toon.EnvMat(CAP, false), "wallCaps", false);
         }
 
         /// 준비방: 북쪽 문(창살이 위에 숨어 있다가 나가면 쾅 내려옴) + 붉은 깔개
@@ -152,23 +152,23 @@ namespace Ptc
             if (D.doorCell.x < 0) return;
             var dc = D.Center(D.doorCell);
             doorPos = dc;
-            var frame = Toon.Mat(FRAME, true, 0f, 0.04f);
-            var lintel = Toon.AddMat(transform, Toon.Box(new Vector3(Dungeon.C, ROOM_H - 3f, Dungeon.C)), Toon.Mat(WALL_UP, false), dc + Vector3.up * (3f + (ROOM_H - 3f) * 0.5f), false);
+            var frame = Toon.EnvMat(FRAME, true, 0f, 0.04f);
+            var lintel = Toon.AddMat(transform, Toon.Box(new Vector3(Dungeon.C, ROOM_H - 3f, Dungeon.C)), Toon.EnvMat(WALL_UP, false), dc + Vector3.up * (3f + (ROOM_H - 3f) * 0.5f), false);
             Toon.AddMat(transform, Toon.Box(new Vector3(Dungeon.C + 0.1f, 0.3f, Dungeon.C + 0.2f)), frame, dc + Vector3.up * 3f);
             foreach (float sx in new[] { -1f, 1f })
                 Toon.AddMat(transform, Toon.Box(new Vector3(0.3f, 3f, 0.5f)), frame, dc + new Vector3(sx * 0.85f, 1.5f, 0f));
             prepBars = new GameObject("prepBars").transform;
             prepBars.SetParent(transform, false);
             prepBars.position = dc + Vector3.up * 3f;
-            var iron = Toon.Mat(IRON, true, 0f, 0.025f);
+            var iron = Toon.EnvMat(IRON, true, 0f, 0.025f);
             for (int i = 0; i < 5; i++) Toon.AddMat(prepBars, Toon.Cyl(0.07f, 0.07f, 2.9f, 8), iron, new Vector3(-0.64f + i * 0.32f, 1.45f, 0f));
             Toon.AddMat(prepBars, Toon.Box(new Vector3(1.7f, 0.14f, 0.14f)), iron, new Vector3(0, 2.3f, 0));
             Toon.AddMat(prepBars, Toon.Box(new Vector3(1.7f, 0.14f, 0.14f)), iron, new Vector3(0, 0.6f, 0));
             prepCol = Solid(dc + Vector3.up * 1.5f, new Vector3(Dungeon.C, 3f, 0.4f), BARS_LAYER, "prepBarsCol");
             prepCol.enabled = false;
             var rugPos = D.Center(D.startCell) + Vector3.up * 0.005f;
-            Toon.AddMat(transform, Toon.Box(new Vector3(3.5f, 0.01f, 5.3f)), Toon.Mat(G.C("c99a3a"), false), rugPos, false);
-            Toon.AddMat(transform, Toon.Box(new Vector3(3.2f, 0.01f, 5f)), Toon.Mat(G.C("7a2f3f"), false), rugPos + Vector3.up * 0.006f, false);
+            Toon.AddMat(transform, Toon.Box(new Vector3(3.5f, 0.01f, 5.3f)), Toon.EnvMat(G.C("c99a3a"), false), rugPos, false);
+            Toon.AddMat(transform, Toon.Box(new Vector3(3.2f, 0.01f, 5f)), Toon.EnvMat(G.C("7a2f3f"), false), rugPos + Vector3.up * 0.006f, false);
         }
 
         public void ClosePrep()
@@ -194,13 +194,13 @@ namespace Ptc
             var g = new GameObject("gate").transform;
             g.SetParent(transform, false);
             g.position = face + Vector3.back * 0.55f;
-            var frame = Toon.Mat(FRAME, true, 0f, 0.04f);
+            var frame = Toon.EnvMat(FRAME, true, 0f, 0.04f);
             foreach (float sx in new[] { -1f, 1f })
                 Toon.AddMat(g, Toon.Box(new Vector3(0.4f, 3f, 1.2f)), frame, new Vector3(1.6f * sx, 1.5f, 0));
             Toon.AddMat(g, Toon.Box(new Vector3(3.6f, 0.4f, 1.2f)), frame, new Vector3(0, 3.1f, 0));
             gateBars = new GameObject("bars").transform;
             gateBars.SetParent(g, false);
-            var iron = Toon.Mat(IRON, true, 0f, 0.025f);
+            var iron = Toon.EnvMat(IRON, true, 0f, 0.025f);
             for (int i = 0; i < 7; i++) Toon.AddMat(gateBars, Toon.Cyl(0.06f, 0.06f, 2.8f, 8), iron, new Vector3(-1.2f + i * 0.4f, 1.4f, 0.05f));
             Toon.AddMat(gateBars, Toon.Box(new Vector3(2.9f, 0.12f, 0.12f)), iron, new Vector3(0, 2.2f, 0.05f));
             var portal = Toon.AddMat(g, Toon.Box(new Vector3(2.8f, 2.8f, 0.02f)), Toon.Unshaded(G.C("3fd2ff")), new Vector3(0, 1.4f, 0.45f), false);
@@ -238,9 +238,9 @@ namespace Ptc
             }
             if (front.sqrMagnitude < 0.01f) front = Vector3.forward;
             // 깔개(금테 + 보라)
-            var trim = Toon.Add(transform, Toon.Box(new Vector3(4.6f, 0.02f, 4.6f)), G.C("c99a3a"), mid + Vector3.up * 0.01f, false);
+            var trim = Toon.AddMat(transform, Toon.Box(new Vector3(4.6f, 0.02f, 4.6f)), Toon.EnvMat(G.C("c99a3a"), false), mid + Vector3.up * 0.01f, false);
             trim.transform.rotation = Quaternion.LookRotation(front);
-            var rug = Toon.Add(transform, Toon.Box(new Vector3(4.2f, 0.02f, 4.2f)), G.C("3d2a6a"), mid + Vector3.up * 0.02f, false);
+            var rug = Toon.AddMat(transform, Toon.Box(new Vector3(4.2f, 0.02f, 4.2f)), Toon.EnvMat(G.C("3d2a6a"), false), mid + Vector3.up * 0.02f, false);
             rug.transform.rotation = Quaternion.LookRotation(front);
             // 양옆 벽 횃불
             var across = new Vector3(front.z, 0, -front.x);

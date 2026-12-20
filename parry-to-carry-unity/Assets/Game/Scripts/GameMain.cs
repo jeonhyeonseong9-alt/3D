@@ -950,6 +950,9 @@ namespace Ptc
                 Fx.Ring(pos, Player.SPIN_COL, 4.2f);
                 Fx.Burst(pos, Player.SPIN_COL, 50, 10f, 0.07f, 0.6f);
             }
+            bool barrage = boss != null && boss.InBarrage;
+            Fx.ParryText(pos, charged, barrage);
+            Fx.ImpactLines(pos, new Color(1f, 0.97f, 0.88f, 0.9f), barrage ? 1.8f : 2.6f);
             float now = Time.realtimeSinceStartup;
             parryChain = now - lastParry < CHAIN_WINDOW ? parryChain + 1 : 0;
             lastParry = now;
