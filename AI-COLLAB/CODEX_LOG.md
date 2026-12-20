@@ -27,6 +27,6 @@ PTC_FINALE 앞뒤 각 한 개의 PTC_STAT(3초 구간) 기준. 직후 중앙값 
 - 두 버전 모두 urun.sh 10 5 1 컴파일 성공, consoleErrors 0. 측정 6회 모두 blocked=50/50, seqHits=0, finaleParried=True, hurt=False.
 - PR 피날레 강제 피격 finaleHurt 확인, 단검비 도중 재시작 후 1층 초기화 및 봇의 2층 이상 진입 확인, 최종 콘솔 오류 0.
 - 별도 시드 909로 막기 20개 시점과 피날레 전후 캡처 4장 확인. 막기 연출과 HUD는 비슷하고 피날레는 캡처 프레임이 달라 밝기와 입자 모양을 정확히 대조하기 어렵다.
-- 테스트 뒤 로컬 두 파일은 main으로 복원됐다. PR 병합 승인 대기.
+- 테스트 뒤 로컬 두 파일은 main으로 복원됐다. [PR #1 병합 완료](https://github.com/jeonhyeonseong9-alt/3D/commit/3476278e658454a806804c957e68fb3109cffacb). main 6ff19dd → 3476278 변경 파일은 Fx.cs와 Unity README 두 개로 확인했다.
 
 Codex
