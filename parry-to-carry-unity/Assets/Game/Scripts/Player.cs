@@ -511,6 +511,7 @@ namespace Ptc
                 hit = true;
             }
             Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : G.C("cfe3ff"), reach, big, atkDir);
+            if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (hit) M.OnPlayerHitEnemy(big);
         }
 
@@ -530,6 +531,7 @@ namespace Ptc
             Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, SPIN_R, true, 1f);
             Fx.Ring(transform.position + Vector3.up * 0.15f, SPIN_COL, SPIN_R, true);
             Fx.Burst(c, SPIN_COL, 40, 8f, 0.07f, 0.5f);
+            if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
             M.AddShake(0.35f);
             if (hit) M.OnPlayerHitEnemy(true);
         }
@@ -673,6 +675,7 @@ namespace Ptc
             squash = 0.12f;
             var spark = transform.position + Vector3.up * 0.95f + Forward * 0.55f;
             M.OnParry(spark, ch);
+            Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
             return true;
         }
 
@@ -734,6 +737,9 @@ namespace Ptc
         // ───────── 녹타 전용(최종 단검비 · 최후의 발악 · 최종 공격)
 
         /// 기를 다 모은 채 우클릭을 계속 누르고 있음(최종 단검비의 파란 단검을 계속 막아 냄)
+        /// 우클릭을 쥐고 있음(톡 누르는 일반 패링은 제외). 메아리 「끌림」.
+        public bool Charging => chargeT >= HOLD_POSE_T && staggerT <= 0f && hp > 0;
+
         public bool ChargeHeld => chargeT >= 0f && charged && staggerT <= 0f;
 
         /// 파란 단검 하나를 막아 냄: 그쪽으로 칼을 돌려 튕김(기는 그대로 유지)

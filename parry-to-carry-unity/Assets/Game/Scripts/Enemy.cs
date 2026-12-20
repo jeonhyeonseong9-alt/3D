@@ -175,6 +175,14 @@ namespace Ptc
             var p = transform.position; p.y = 0f; transform.position = p;
         }
 
+        /// 메아리 「끌림」: 상태(휘청 · 대기 · 공격 준비)와 상관없이 그만큼 끌려옴(벽에는 막힘)
+        public void PullStep(Vector3 d)
+        {
+            if (!cc.enabled || dead) return;
+            cc.Move(new Vector3(d.x, 0f, d.z));
+            var p = transform.position; p.y = 0f; transform.position = p;
+        }
+
         /// 곧바로 옮김(순간이동 · 사라졌다 나타나기)
         public void Teleport(Vector3 p)
         {

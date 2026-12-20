@@ -6,20 +6,22 @@ using UnityEngine.UI;
 
 namespace Ptc
 {
-    /// 보스 보상: 유물 카드 중 1장 고르기(기획서: 보스를 잡으면 유물 2개 중 1개, 고르지 않은 1개는 2스테이지 보스에서).
-    /// 설정창과 같은 어두운 판 · 차분한 카드. 열려 있는 동안 게임은 멈춤. 클릭 또는 1 · 2 키.
+    /// 카드 고르기 창(보스 유물 · 출발 계열 · 상자 각인). 설정창과 같은 어두운 판 · 차분한 카드.
+    /// 열려 있는 동안 게임은 멈춤. 클릭 또는 숫자 키. 잠긴 카드(준비 중)는 고를 수 없음.
     public class RelicPick : MonoBehaviour
     {
         static readonly Color BG = new Color(0.06f, 0.045f, 0.09f, 0.94f), CARD = new Color(0.2f, 0.17f, 0.27f, 1f);
         static readonly Color TXT = new Color(1f, 1f, 1f, 0.92f), DIM = new Color(1f, 1f, 1f, 0.55f);
+
+        public class CardInfo { public string kind, name, desc, glyph, lockText; public Color color; public Sprite icon; public bool locked; }
 
         public bool IsOpen { get; private set; }
         GameMain m;
         CanvasGroup group;
         RectTransform panel;
         readonly List<GameObject> cards = new List<GameObject>();
-        readonly List<string> ids = new List<string>();
-        Action<string> done;
+        readonly List<CardInfo> infos = new List<CardInfo>();
+        Action<int> done;
         float openT;
         Text title, sub;
 
@@ -56,17 +58,37 @@ namespace Ptc
             SetVisible(false);
         }
 
-        /// 카드를 펼침. 고르면 done(id).
+        const float CARD_H = 320f;
+
+        /// 유물 카드를 펼침(보스 보상). 고르면 done(id).
         public void Open(List<string> offer, Action<string> onPick)
         {
+            var cs = new List<CardInfo>();
+            foreach (var id in offer)
+            {
+                var r = Relics.LIST[id];
+                cs.Add(new CardInfo { kind = $"{Relics.TYPE_NAME[r.type]} 유물", name = r.name, desc = r.desc, color = r.color, icon = Relics.Icon(id) });
+            }
+            OpenCards("유물 하나를 고르세요", offer.Count > 1 ? "고르지 않은 유물은 다음 스테이지 보스가 지니고 있습니다" : "", cs, i => onPick(offer[i]));
+        }
+
+        /// 아무 카드나 펼침. 고르면 done(카드 번호).
+        public void OpenCards(string head, string subText, List<CardInfo> offer, Action<int> onPick)
+        {
             foreach (var c in cards) Destroy(c);
-            cards.Clear(); ids.Clear();
-            ids.AddRange(offer);
+            cards.Clear(); infos.Clear();
+            infos.AddRange(offer);
             done = onPick;
-            sub.text = offer.Count > 1 ? "고르지 않은 유물은 다음 스테이지 보스가 지니고 있습니다" : "";
-            float w = 360f, gap = 40f;
-            float x0 = (860f - (w * offer.Count + gap * (offer.Count - 1))) * 0.5f;
-            for (int i = 0; i < offer.Count; i++) cards.Add(Card(offer[i], i, x0 + i * (w + gap), 150f, w));
+            title.text = head;
+            sub.text = subText;
+            int n = offer.Count;
+            float w = n >= 4 ? 300f : n == 3 ? 330f : 360f, gap = n >= 4 ? 26f : 36f;
+            float pw = Mathf.Max(860f, w * n + gap * (n - 1) + 80f);
+            panel.sizeDelta = new Vector2(pw, CARD_H + 200f);
+            Place(title.rectTransform, 0, 40, pw, 56);
+            Place(sub.rectTransform, 0, 96, pw, 30);
+            float x0 = (pw - (w * n + gap * (n - 1))) * 0.5f;
+            for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (w + gap), 150f, w));
             IsOpen = true;
             openT = 0f;
             m.player.inputEnabled = false;
@@ -76,26 +98,46 @@ namespace Ptc
             Sfx.PlayNow("pickup", 0.8f, -4f);
         }
 
-        GameObject Card(string id, int i, float x, float y, float w)
+        GameObject Card(CardInfo info, int i, float x, float y, float w)
         {
-            var info = Relics.LIST[id];
             var img = Img(panel, CARD);
             img.sprite = UiKit.Round(10); img.type = Image.Type.Sliced;
-            Place(img.rectTransform, x, y, w, 300);
+            Place(img.rectTransform, x, y, w, CARD_H);
             var bar = Img(img.rectTransform, info.color);
             bar.raycastTarget = false;
             Place(bar.rectTransform, 0, 0, w, 4);
-            var ic = Img(img.rectTransform, Color.white);
-            ic.raycastTarget = false;
-            ic.sprite = Relics.Icon(id); ic.preserveAspect = true;
-            Place(ic.rectTransform, (w - 84) * 0.5f, 30, 84, 84);
-            var ty = Lbl(img.rectTransform, $"{Relics.TYPE_NAME[info.type]} 유물", UiKit.F_BODY, 16, DIM, TextAnchor.MiddleCenter);
+            if (info.icon != null)
+            {
+                var ic = Img(img.rectTransform, Color.white);
+                ic.raycastTarget = false;
+                ic.sprite = info.icon; ic.preserveAspect = true;
+                Place(ic.rectTransform, (w - 84) * 0.5f, 30, 84, 84);
+            }
+            else
+            {
+                // 아이콘이 없는 카드(계열 · 각인): 동그라미 안에 글자 하나
+                var ring = Img(img.rectTransform, new Color(info.color.r, info.color.g, info.color.b, 0.18f));
+                ring.raycastTarget = false; ring.sprite = UiKit.Round(42); ring.type = Image.Type.Sliced;
+                Place(ring.rectTransform, (w - 84) * 0.5f, 30, 84, 84);
+                var gl = Lbl(ring.rectTransform, info.glyph ?? "", UiKit.F_DISP, 38, Color.Lerp(info.color, Color.white, 0.3f), TextAnchor.MiddleCenter);
+                Place(gl.rectTransform, 0, 0, 84, 84);
+            }
+            var ty = Lbl(img.rectTransform, info.kind, UiKit.F_BODY, 16, DIM, TextAnchor.MiddleCenter);
             Place(ty.rectTransform, 0, 128, w, 22);
             var nm = Lbl(img.rectTransform, info.name, UiKit.F_BOLD, 28, Color.Lerp(info.color, Color.white, 0.35f), TextAnchor.MiddleCenter);
             Place(nm.rectTransform, 0, 152, w, 38);
             var ds = Lbl(img.rectTransform, info.desc, UiKit.F_BODY, 17, TXT, TextAnchor.UpperCenter);
             ds.horizontalOverflow = HorizontalWrapMode.Wrap;
-            Place(ds.rectTransform, 26, 200, w - 52, 80);
+            Place(ds.rectTransform, 22, 200, w - 44, CARD_H - 210);
+            if (info.locked)
+            {
+                // 잠긴 카드: 흐리게 + 아래에 「준비 중」
+                var cg = img.gameObject.AddComponent<CanvasGroup>();
+                cg.alpha = 0.45f;
+                var lk = Lbl(img.rectTransform, info.lockText ?? "준비 중", UiKit.F_BOLD, 16, DIM, TextAnchor.MiddleCenter);
+                Place(lk.rectTransform, 0, CARD_H - 36, w, 24);
+                return img.gameObject;
+            }
             var key = Lbl(img.rectTransform, (i + 1).ToString(), UiKit.F_BOLD, 15, DIM, TextAnchor.MiddleLeft);
             Place(key.rectTransform, 14, 10, 30, 20);
             var b = img.gameObject.AddComponent<Button>();
@@ -113,9 +155,8 @@ namespace Ptc
 
         public void Pick(int i)
         {
-            if (!IsOpen || i < 0 || i >= ids.Count || openT < 0.3f) return;   // 열리자마자 잘못 눌리지 않게
+            if (!IsOpen || i < 0 || i >= infos.Count || infos[i].locked || openT < 0.3f) return;   // 열리자마자 잘못 눌리지 않게
             IsOpen = false;
-            var id = ids[i];
             SetVisible(false);
             Sfx.PlayNow("click", 1.2f, -6f);
             if (m.state != "dead")
@@ -123,7 +164,7 @@ namespace Ptc
                 m.player.inputEnabled = true;
                 if (!m.botOn) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
             }
-            done?.Invoke(id);
+            done?.Invoke(i);
         }
 
         void Update()
@@ -135,8 +176,10 @@ namespace Ptc
             {
                 if (kb.digit1Key.wasPressedThisFrame) Pick(0);
                 else if (kb.digit2Key.wasPressedThisFrame) Pick(1);
+                else if (kb.digit3Key.wasPressedThisFrame) Pick(2);
+                else if (kb.digit4Key.wasPressedThisFrame) Pick(3);
             }
-            if (m.botOn && openT > 1.2f) Pick(0);   // 봇: 잠깐 보여 준 뒤 첫 카드
+            if (m.botOn && openT > 1.2f) Pick(infos.FindIndex(c => !c.locked));   // 봇: 잠깐 보여 준 뒤 고를 수 있는 첫 카드
         }
 
         void SetVisible(bool v)

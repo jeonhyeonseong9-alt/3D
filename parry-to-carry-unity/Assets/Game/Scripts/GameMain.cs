@@ -58,7 +58,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -164,14 +164,100 @@ namespace Ptc
         {
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
+            lineage = null; engr.Clear(); resCount = 0; engrFloor = -1;   // 계열 · 각인도 모두 잃음
             slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
             floor = startFloor;
             EnterFloor();
+            OpenLineagePick();   // 출발: 계열 고르기(고르는 동안 멈춤)
         }
 
-        // ───────── 상자: 회복 물약(하트 +2). 1-1~2-5의 35% 각인 카드 고르기는 계열 · 각인 시스템이 들어올 때(T-008).
+        // ───────── 계열 · 각인 · 공명(기획서 「계열과 각인」, T-008)
+
+        public string lineage;                              // 이번 판의 계열(Lineage.ECHO 등)
+        public readonly List<string> engr = new List<string>();   // 얻은 각인
+        public int resCount;                                // 공명파: 지난 공명파 뒤 패링 수
+        int engrFloor = -1;                                 // 각인 카드가 나온 층(한 층에 한 번)
+        public const float ENGR_CHANCE = 0.35f;
+        public bool HasEngr(string id) => engr.Contains(id);
+        public bool Resonance => lineage != null && engr.Count >= Lineage.RES_NEED;
+
+        /// 출발: 계열 4개 중 하나(준비된 계열만 고를 수 있음)
+        void OpenLineagePick()
+        {
+            var cs = new List<RelicPick.CardInfo>();
+            foreach (var id in Lineage.ORDER)
+            {
+                var li = Lineage.LIST[id];
+                cs.Add(new RelicPick.CardInfo { kind = "계열", name = li.name, glyph = li.glyph, color = li.color, locked = !li.ready,
+                    desc = li.role + "\n\n" + li.rule, lockText = "준비 중" });
+            }
+            pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
+            {
+                lineage = Lineage.ORDER[i];
+                var li = Lineage.LIST[lineage];
+                hud.Banner(li.name, li.role, li.color, 1.2f);
+                if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
+            });
+        }
+
+        static bool EngrFloorOk(int f) => StageOf(f) <= 2 && SubOf(f) < FLOORS_PER_STAGE;   // 1-1~2-5(보스 층 제외)
+
+        /// 이번 층 상자에서 각인 카드를 보여 줄지: 35%, 단 남은 층 수(지금 층 포함) ≤ 남은 각인 수면 확정
+        bool EngrOffer(out bool forced)
+        {
+            forced = false;
+            var li = Lineage.Of(lineage);
+            if (li == null || li.engr.Length == 0 || !EngrFloorOk(floor) || engrFloor == floor) return false;
+            int left = li.engr.Length - engr.Count;
+            if (left <= 0) return false;
+            int floorsLeft = 0;
+            for (int f = floor; f < FLOORS_PER_STAGE * 2; f++) if (EngrFloorOk(f)) floorsLeft++;
+            forced = floorsLeft <= left;
+            return forced || Random.value < ENGR_CHANCE;
+        }
+
+        /// 각인 카드 3장(남은 각인이 3개보다 적으면 빈칸은 회복 카드, 확정 층에서는 남은 각인만)
+        void OpenEngrPick(bool forced)
+        {
+            engrFloor = floor;
+            var li = Lineage.LIST[lineage];
+            var pool = new List<string>();
+            foreach (var e in li.engr) if (!engr.Contains(e)) pool.Add(e);
+            for (int i = pool.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
+            var offer = pool.GetRange(0, Mathf.Min(3, pool.Count));
+            if (!forced) while (offer.Count < 3) offer.Add(Lineage.HEAL_CARD);
+            var cs = new List<RelicPick.CardInfo>();
+            foreach (var id in offer)
+            {
+                if (id == Lineage.HEAL_CARD) cs.Add(new RelicPick.CardInfo { kind = "회복", name = "회복", glyph = "♥", color = G.C("ff7a9a"), desc = "하트 +1" });
+                else cs.Add(new RelicPick.CardInfo { kind = $"{li.name} 각인", name = Lineage.ENGR[id].name, glyph = li.glyph, color = li.color, desc = Lineage.ENGR[id].desc });
+            }
+            int have = engr.Count;
+            string sub = $"각인 {have}/{li.engr.Length}  ·  {Lineage.RES_NEED}개를 모으면 공명 「{li.resName}」이 열립니다";
+            pick.OpenCards("각인 하나를 고르세요", sub, cs, i =>
+            {
+                var id = offer[i];
+                if (id == Lineage.HEAL_CARD)
+                {
+                    player.hp = Mathf.Min(player.hp + 1, Player.MAX_HP);
+                    Sfx.Play("heal");
+                    hud.Banner("회복", "하트 +1", G.C("ff7a9a"), 0.9f);
+                }
+                else
+                {
+                    engr.Add(id);
+                    stats["engr"]++;
+                    Sfx.Play("glint", 1.2f);
+                    if (engr.Count == Lineage.RES_NEED) { resCount = 0; hud.Banner($"공명 「{li.resName}」", li.resonance, li.color, 2.2f); Sfx.Play("bell", 1.1f, -3f); }
+                    else hud.Banner(Lineage.ENGR[id].name, $"{li.name} 각인 {engr.Count}/{li.engr.Length}", li.color, 1.2f);
+                }
+                if (botOn) Debug.Log($"PTC_ENGR floor={FloorName(floor)} forced={forced} offer={string.Join(",", offer)} pick={id} have={string.Join(",", engr)}");
+            });
+        }
+
+        // ───────── 상자: 회복 물약(하트 +2). 1-1~2-5(보스 층 제외)는 35% 확률로 대신 각인 카드 3장 중 1장(확정 규칙 포함).
 
         void OpenChest()
         {
@@ -179,6 +265,13 @@ namespace Ptc
             var top = level.chestPos + Vector3.up;
             Sfx.Play("glint", 0.9f, -2f);
             Fx.Flare(top, G.C("ffe9a0"), 2.6f);
+            if (EngrOffer(out bool forced))
+            {
+                stats["chests"]++;
+                Fx.Burst(top, Lineage.ColorOf(lineage), 24, 4f, 0.08f);
+                OpenEngrPick(forced);
+                return;
+            }
             player.hp = Mathf.Min(player.hp + 2, Player.MAX_HP);
             stats["chests"]++;
             Sfx.Play("heal");
@@ -550,6 +643,7 @@ namespace Ptc
                 enemies.RemoveAll(e => e == null);
                 UpdateTokens(dt);
                 UpdateSlots();
+                if (state == "play" && !Paused) Echo.UpdatePull(player, dt);   // 메아리 「끌림」
                 var pp = player.transform.position;
                 // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘
                 if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();

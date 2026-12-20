@@ -65,24 +65,4 @@ namespace Ptc
         public void Reset(float cur) { value = cur; last = cur; hold = 0f; }
     }
 
-    /// 검 계열(기획서 「계열과 각인」). 지금은 시작 화면의 계열 카드에만 쓰입니다.
-    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
-    public static partial class SwordStyle
-    {
-        public class Info { public string name, glyph, role; public Color color; public string[] tags; public bool ready; }
-
-        public static readonly string[] ORDER = { "basic", "echo", "blood", "clock", "flow" };
-        public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
-        {
-            { "basic", new Info { name = "기본 검", glyph = "검", color = G.C("ffb04a"), role = "패링 · 차징 패링 · 회피의 기본기", tags = new[] { "패링하면 강화 평타", "차징 패링하면 회전베기" }, ready = true } },
-            { "echo", new Info { name = "메아리", glyph = "메", color = G.C("6ad1ff"), role = "빠른 잡몹 처리, 넓은 히트박스", tags = new[] { "관통 검기", "충격파", "공명파" } } },
-            { "blood", new Info { name = "혈인", glyph = "혈", color = G.C("ff5a7a"), role = "한 번에 강한 대미지, 보스에 강함", tags = new[] { "혈흔 쌓기", "회전베기로 터뜨리기", "혈폭" } } },
-            { "clock", new Info { name = "태엽", glyph = "태", color = G.C("ffd84a"), role = "안전하고 신중한 플레이, 조건부 빠른 평타", tags = new[] { "E 시간 정지", "회피 뒤 빠른 3연타", "역행" } } },
-            { "flow", new Info { name = "유수검", glyph = "유", color = G.C("5ee0b0"), role = "회피와 유수공격을 끊김 없이 잇는 플레이", tags = new[] { "회피패링", "[유수] 상태", "수룡" } } },
-        };
-
-        public static string NameOf(string id) => LIST.TryGetValue(id, out var i) ? i.name : "";
-        public static Color ColorOf(string id) => LIST.TryGetValue(id, out var i) ? i.color : Color.white;
-        public static bool IsReady(string id) => LIST.TryGetValue(id, out var i) && i.ready;
-    }
 }

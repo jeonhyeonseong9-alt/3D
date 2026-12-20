@@ -15,7 +15,7 @@ namespace Ptc
         readonly List<Image> hearts = new List<Image>();
         readonly List<Image> stam = new List<Image>();
         Image parryFill, flash, slowVeil;
-        Text stat, hint, clickHint, bannerMain, bannerSub;
+        Text stat, lin, hint, clickHint, bannerMain, bannerSub;
         readonly List<Image> relicSlots = new List<Image>(), relicIcons = new List<Image>();
         CanvasGroup bannerGroup, deadGroup;
         Text deadStats;
@@ -114,6 +114,11 @@ namespace Ptc
             var sr = stat.rectTransform;
             sr.anchorMin = sr.anchorMax = new Vector2(1, 1); sr.pivot = new Vector2(1, 1);
             sr.sizeDelta = new Vector2(600, 30); sr.anchoredPosition = new Vector2(-36, -34);
+            // 그 아래: 계열 · 각인 수 · 공명 충전(차분한 한 줄)
+            lin = Label(root, "", 16, new Color(1, 1, 1, 0.6f), TextAnchor.UpperRight, F_BODY);
+            var lr = lin.rectTransform;
+            lr.anchorMin = lr.anchorMax = new Vector2(1, 1); lr.pivot = new Vector2(1, 1);
+            lr.sizeDelta = new Vector2(600, 26); lr.anchoredPosition = new Vector2(-36, -62);
 
             // 아래: 조작
             hint = Label(root, "WASD 이동     좌클릭 베기     우클릭 패링 (길게 눌렀다 떼면 차징 패링)     Space 구르기     Esc 설정",
@@ -302,6 +307,16 @@ namespace Ptc
             return im;
         }
 
+        string LineageText()
+        {
+            var li = Lineage.Of(m.lineage);
+            if (li == null) return "";
+            string s = $"<color=#{ColorUtility.ToHtmlStringRGB(li.color)}>{li.name}</color>";
+            if (li.engr.Length > 0) s += $"     각인 {m.engr.Count}/{li.engr.Length}";
+            if (m.Resonance) s += $"     {li.resName} {new string('●', m.resCount)}{new string('○', Echo.RES_EVERY - m.resCount)}";
+            return s;
+        }
+
         static Text Label(Transform parent, string s, int size, Color c, TextAnchor a, Font f)
         {
             var g = new GameObject("text", typeof(RectTransform), typeof(Text));
@@ -397,6 +412,7 @@ namespace Ptc
             parryFill.fillAmount = pk;
             parryFill.color = p.ChargedActive || p.charged ? Player.SPIN_COL : (pk >= 1f ? G.C("ffd27a") : new Color(1f, 0.82f, 0.48f, 0.45f));
             stat.text = m.level ? $"{GameMain.FloorName(m.floor)}     남은 적 {m.Remaining}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}" : "";
+            lin.text = LineageText();
             clickHint.gameObject.SetActive(!m.botOn && !m.Paused && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);
 
             flashA = Mathf.Max(flashA - rd * flashDecay, 0f);
