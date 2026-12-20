@@ -162,7 +162,7 @@ namespace Ptc
             for (int i = 0; i < (big ? 4 : 2); i++)
             {
                 float a = Random.Range(-1.2f, 1.2f);
-                var lp = new Vector3(Mathf.Sin(a) * dir, 0, -Mathf.Cos(a)) * radius * 0.97f;
+                var lp = new Vector3(Mathf.Sin(a) * dir, 0, Mathf.Cos(a)) * radius * 0.97f;
                 var wp = pos + rot0 * lp;
                 Spawn(K_STAR, wp, (wp - pos).normalized * Random.Range(1f, 2.5f), Random.value < 0.5f ? C_WHITE : Accent(c), big ? 0.08f : 0.06f, 0.3f, 0f, 3f);
             }

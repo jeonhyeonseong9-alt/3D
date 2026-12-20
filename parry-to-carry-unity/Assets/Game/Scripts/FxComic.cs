@@ -155,7 +155,7 @@ namespace Ptc
                         2 => new Color(1, 1, 0, Mathf.Min(1f, k * 1.4f)),
                         _ => new Color(0, 0, 0, Mathf.Min(1f, k * 1.4f)),
                     };
-                    var d0 = new Vector3(Mathf.Sin(a0), 0, -Mathf.Cos(a0)); var d1 = new Vector3(Mathf.Sin(a1), 0, -Mathf.Cos(a1));
+                    var d0 = new Vector3(Mathf.Sin(a0), 0, Mathf.Cos(a0)); var d1 = new Vector3(Mathf.Sin(a1), 0, Mathf.Cos(a1));   // 예전 G.P(sin, 0, -cos)와 같은 방향(앞쪽)
                     int s = v.Count;
                     v.Add(d0 * in0); col.Add(Band(k0, true));
                     v.Add(d0 * out0); col.Add(Band(k0, false));
