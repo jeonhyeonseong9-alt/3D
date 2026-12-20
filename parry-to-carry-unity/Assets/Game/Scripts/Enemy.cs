@@ -18,6 +18,10 @@ namespace Ptc
         public Vector3 knock;
         public float noAtkT;            // 메아리 「끌림」: 끌려오는 그 순간만 새 공격 못 시작함
         public static bool Quiet;       // 지진처럼 잦은 약한 피해: 숫자 · 소리 · 밀림 없이
+        public int blood;               // 혈인: 쌓인 혈흔(회전베기에 터짐)
+        public float bloodT;            // 혈흔이 사라지기까지
+        public static Color? PopTint;   // 대미지 숫자 색을 잠깐 바꿈(혈흔 터짐 등)
+        public static float PopSize;    // 0이면 기본 크기
         public bool hasToken, alerted, engaged;
         public float hearT = -1f, reactT, benchT;
         public float waitT;   // 공격 차례를 기다린 시간(오래 기다린 적이 먼저)
@@ -107,7 +111,7 @@ namespace Ptc
             flash = 1f;
             Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f));
             Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 30 : 14, 5f, 0.06f);
-            M.hud.PopText(AimPoint + Vector3.up * 0.7f, dmg.ToString(), big ? G.C("ffcf4a") : Color.white, big ? 0.9f : 0.6f);
+            M.hud.PopText(AimPoint + Vector3.up * 0.7f, dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize : big ? 0.9f : 0.6f);
             if (ArmorNow == "super") knock = Vector3.zero;
             else if (big) Interrupt(0.6f);
             if (hp <= 0) Die();

@@ -18,6 +18,7 @@ namespace Ptc
         public class Stepper { public string label; public Func<string> value; public Action<int> step; }
 
         public bool IsOpen { get; private set; }
+        public int botPrefer = -1;   // 봇이 고를 카드(OpenCards마다 -1로 돌아감)
         GameMain m;
         CanvasGroup group;
         RectTransform panel;
@@ -80,6 +81,7 @@ namespace Ptc
         {
             foreach (var c in cards) Destroy(c);
             cards.Clear(); infos.Clear(); stepTexts.Clear();
+            botPrefer = -1;
             infos.AddRange(offer);
             done = onPick;
             title.text = head;
@@ -220,7 +222,7 @@ namespace Ptc
                 else if (kb.digit3Key.wasPressedThisFrame) Pick(2);
                 else if (kb.digit4Key.wasPressedThisFrame) Pick(3);
             }
-            if (m.botOn && openT > 1.2f) Pick(infos.FindIndex(c => !c.locked));   // 봇: 잠깐 보여 준 뒤 고를 수 있는 첫 카드
+            if (m.botOn && openT > 1.2f) Pick(botPrefer >= 0 && botPrefer < infos.Count && !infos[botPrefer].locked ? botPrefer : infos.FindIndex(c => !c.locked));   // 봇: 잠깐 보여 준 뒤 정해 둔 카드 또는 고를 수 있는 첫 카드
         }
 
         void SetVisible(bool v)

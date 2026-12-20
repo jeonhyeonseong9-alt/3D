@@ -63,7 +63,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -167,6 +167,7 @@ namespace Ptc
 
         // 출발 층(출발 화면에서 고름, 다시 시작해도 기억). StartRun(n)으로 직접 정해도 바뀜.
         public int pickFloor = 1;
+        public string botLineage;   // 봇이 고를 계열(null = 고를 수 있는 첫 계열)
         public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
 
         public void StartRun(int startFloor = -1)
@@ -220,6 +221,7 @@ namespace Ptc
                 hud.Banner(li.name, li.role, li.color, 1.2f);
                 if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
             }, steps);
+            pick.botPrefer = botLineage != null ? System.Array.IndexOf(Lineage.ORDER, botLineage) : -1;   // 봇 테스트: 고를 계열을 정할 수 있음
         }
 
         static bool EngrFloorOk(int f) => StageOf(f) <= 2 && SubOf(f) < FLOORS_PER_STAGE;   // 1-1~2-5(보스 층 제외)
@@ -663,7 +665,7 @@ namespace Ptc
                 enemies.RemoveAll(e => e == null);
                 UpdateTokens(dt);
                 UpdateSlots();
-                if (state == "play" && !Paused) Echo.UpdatePull(player, dt);   // 메아리 「끌림」
+                if (state == "play" && !Paused) { Echo.UpdatePull(player, dt); Blood.Update(dt); }   // 메아리 「끌림」 · 혈인 혈흔 시간
                 var pp = player.transform.position;
                 // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘
                 if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();

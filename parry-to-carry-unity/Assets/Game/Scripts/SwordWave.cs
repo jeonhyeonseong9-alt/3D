@@ -129,7 +129,7 @@ namespace Ptc
                 if (Vector3.Distance(ep, a + dir * along) < LANE_W * 0.5f + e.radius)
                 {
                     hitSet.Add(e);
-                    e.TakeDamage(G.Roll(REFLECT_DMG), dir, true);
+                    Blood.Hit(e, G.Roll(REFLECT_DMG), dir, true);   // 되받아친 검기도 플레이어 공격(혈흔)
                 }
             }
         }

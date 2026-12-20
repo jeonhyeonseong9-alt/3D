@@ -25,7 +25,7 @@ namespace Ptc
         int shownHp = -1;
         float heartPop;
 
-        class Bar { public RectTransform r; public Image fill, trail; public Text stun; }
+        class Bar { public RectTransform r; public Image fill, trail, blood; public Text stun; }
         readonly Dictionary<Enemy, Bar> bars = new Dictionary<Enemy, Bar>();
         class Pop { public RectTransform r; public Text t; public Vector3 world; public float age, k; public Color c; }
         readonly List<Pop> pops = new List<Pop>();
@@ -204,6 +204,7 @@ namespace Ptc
         CanvasGroup bossGroup;
         Text bossName, bossStun;
         Image bossFill, bossTrail;
+        Image bossBlood;
         RectTransform finRoot;
         CanvasGroup finGroup;
         Image finFill, finTime;
@@ -231,6 +232,8 @@ namespace Ptc
             if (b == null) return;
             bossName.text = Boss.TITLE;
             bossFill.fillAmount = b.hpShown;
+            if (!bossBlood) bossBlood = BloodSeg(bossFill.rectTransform.parent as RectTransform, 0f);
+            SetBloodSeg(bossBlood, b);
             bossTrail.fillAmount = b.hpTrail;
             bossFill.color = b.phase2 ? Color.Lerp(G.C("b06cff"), Boss.EYE_RAGE, 0.55f) : G.C("b06cff");
             bossStun.gameObject.SetActive(b.state == "groggy" || (b.stunVisible && b.stun > 0f));   // 최종 공격(쓰러짐) 동안에도 표시
@@ -240,6 +243,30 @@ namespace Ptc
         {
             float from = fade.color.a;
             Tw.Run(this, dur, k => fade.color = new Color(0.03f, 0.02f, 0.05f, Mathf.Lerp(from, to, k)), done, 0f, true);
+        }
+
+        // 혈인: 체력 막대 끝에 쌓인 혈흔만큼 진홍색 칸(회전베기로 터지면 그만큼 깎임). 체력보다 많으면 끝까지.
+        Image BloodSeg(RectTransform bar, float pad)
+        {
+            var i = Img("blood", bar, Blood.BAR);
+            i.sprite = WhiteSprite();
+            i.rectTransform.pivot = new Vector2(0f, 0.5f);
+            i.rectTransform.offsetMin = new Vector2(pad, pad); i.rectTransform.offsetMax = new Vector2(-pad, -pad);
+            i.gameObject.SetActive(false);
+            return i;
+        }
+
+        static void SetBloodSeg(Image seg, Enemy e)
+        {
+            bool on = e.blood > 0 && !e.dead && e.maxHp > 0;
+            if (seg.gameObject.activeSelf != on) seg.gameObject.SetActive(on);
+            if (!on) return;
+            float x1 = Mathf.Clamp01(e.hpShown), x0 = Mathf.Clamp01(x1 - (float)e.blood / e.maxHp);
+            var r = seg.rectTransform;
+            var p = r.offsetMin; var q = r.offsetMax;
+            r.anchorMin = new Vector2(x0, 0f); r.anchorMax = new Vector2(x1, 1f);
+            r.offsetMin = new Vector2(0f, p.y); r.offsetMax = new Vector2(0f, q.y);
+            seg.color = e.blood >= e.hp ? Blood.BAR_KILL : Blood.BAR;   // 터지면 쓰러뜨릴 만큼 쌓였으면 옅은 분홍
         }
 
         // ───────── 만들기 도우미
@@ -444,6 +471,7 @@ namespace Ptc
                 b.fill.fillAmount = e.hpShown;
                 b.trail.fillAmount = e.hpTrail;
                 b.stun.gameObject.SetActive(e.stunVisible && e.stun > 0f);
+                SetBloodSeg(b.blood, e);
             }
             var gone = new List<Enemy>();
             foreach (var kv in bars) if (kv.Key == null || kv.Key.dead) { Destroy(kv.Value.r.gameObject); gone.Add(kv.Key); }
@@ -484,7 +512,8 @@ namespace Ptc
             var stun = Label(r, "어질어질", 20, G.C("fff3a0"), TextAnchor.MiddleCenter, F_BOLD);
             stun.rectTransform.sizeDelta = new Vector2(200, 30);
             stun.rectTransform.anchoredPosition = new Vector2(0, 24);
-            return new Bar { r = r, fill = fill, trail = trail, stun = stun };
+            var blood = BloodSeg(r, 2f);
+            return new Bar { r = r, fill = fill, trail = trail, stun = stun, blood = blood };
         }
     }
 }

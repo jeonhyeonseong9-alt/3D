@@ -507,7 +507,7 @@ namespace Ptc
                 float d = to.magnitude;
                 if (d > reach + e.radius) continue;
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
-                e.TakeDamage(big ? DmgBig() : DmgNormal(), fwd, big);
+                Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 hit = true;
             }
             Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : G.C("cfe3ff"), reach, big, atkDir);
@@ -517,13 +517,14 @@ namespace Ptc
 
         void DoSpin()
         {
+            M.stats["spin"]++;
             bool hit = false;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 if (to.magnitude > SPIN_R + e.radius) continue;
-                e.TakeDamage(DmgSpin(), to.magnitude > 0.01f ? to : Forward, true);
+                Blood.Hit(e, DmgSpin(), to.magnitude > 0.01f ? to : Forward, true, heavy: true, spin: true);   // 혈인: 혈흔을 터뜨린 뒤 새로 쌓임
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;

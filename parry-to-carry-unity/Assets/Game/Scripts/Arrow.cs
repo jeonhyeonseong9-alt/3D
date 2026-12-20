@@ -88,7 +88,7 @@ namespace Ptc
                 Orient();
                 if (target != null && !target.dead && Vector3.Distance(transform.position, target.AimPoint) < 0.8f)
                 {
-                    target.TakeDamage(G.Roll(heavyBack ? HEAVY_DEFLECT_DMG : DEFLECT_DMG), vel, true);
+                    Blood.Hit(target, G.Roll(heavyBack ? HEAVY_DEFLECT_DMG : DEFLECT_DMG), vel, true);   // 튕겨 낸 화살도 플레이어 공격(혈흔)
                     Kill(false);
                     return;
                 }

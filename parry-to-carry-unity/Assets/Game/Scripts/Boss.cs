@@ -208,7 +208,7 @@ namespace Ptc
             Flash();
             Sfx.Play("hit_enemy", Random.Range(0.75f, 0.9f));
             Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 34 : 16, 6f, 0.08f);
-            M.hud.PopText(AimPoint + Vector3.up * 1.6f, dmg.ToString(), big ? G.C("ffcf4a") : Color.white, big ? 1.1f : 0.75f);
+            M.hud.PopText(AimPoint + Vector3.up * 1.6f, dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize * 1.2f : big ? 1.1f : 0.75f);
             if (hp <= 0)
             {
                 hp = 0;
