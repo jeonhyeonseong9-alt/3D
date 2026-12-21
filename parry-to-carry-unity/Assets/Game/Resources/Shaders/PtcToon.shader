@@ -68,8 +68,8 @@ Shader "Ptc/Toon"
             #pragma multi_compile_fog
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
-            struct A { float4 pos : POSITION; float3 n : NORMAL; };
-            struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float3 n : TEXCOORD1; float fog : TEXCOORD2; };
+            struct A { float4 pos : POSITION; float3 n : NORMAL; float2 uv : TEXCOORD0; };
+            struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float3 n : TEXCOORD1; float fog : TEXCOORD2; float2 uv : TEXCOORD3; };
 
             V vert (A i)
             {
@@ -78,16 +78,18 @@ Shader "Ptc/Toon"
                 o.cs = p.positionCS;
                 o.ws = p.positionWS;
                 o.n = TransformObjectToWorldNormal(i.n);
+                o.uv = i.uv;
                 o.fog = ComputeFogFactor(p.positionCS.z);
                 return o;
             }
 
-            // 빛 → 밝기: 밝은 면 · 그림자 면은 평평하게, 둘이 만나는 좁은 띠에만 망점(만화 인쇄)
+            // 빛 → 밝기: 밝은 면 · 그림자 면은 평평하게, 둘이 만나는 좁은 띠에만 망점(만화 인쇄).
+            // 2026-12-22 사용자: 망점이 많아 눈이 아픔 · 색을 더 밝게 → 띠 폭 0.22 → 0.1, 점 진하기 0.45 → 0.25, 그림자 0.55 / 0.3 → 0.75 / 0.5
             half Shade(float4 cs, half x)
             {
-                half t1 = saturate((0.5h - x) / 0.22h);
-                half k = 1.0h - 0.45h * Halftone(cs, t1, 0.0);
-                return x < 0.02h ? 0.3h : k;
+                half t1 = saturate((0.5h - x) / 0.1h);
+                half k = 1.0h - 0.25h * Halftone(cs, t1, 0.0);
+                return x < 0.02h ? 0.5h : k;
             }
 
             float Hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
@@ -146,6 +148,7 @@ Shader "Ptc/Toon"
                     half3 tz = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, p.xy).rgb;
                     baseC *= tx * w.x + ty * w.y + tz * w.z;
                 }
+                else if (_TriScale.w < -0.5) baseC *= SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv).rgb;   // UV 텍스처(용사 모델 눈 · 볼)
                 half3 amb = SampleSH(n) * baseC;
                 Light ml = GetMainLight(TransformWorldToShadowCoord(i.ws));
                 half nl = saturate(dot(n, ml.direction));
@@ -169,11 +172,14 @@ Shader "Ptc/Toon"
                     half a = l.distanceAttenuation * l.shadowAttenuation;
                     half k = saturate(dot(n, l.direction)) * a;
                     // 횃불 빛: 가까운 곳은 평평하게 밝고, 빛 웅덩이 가장자리 띠에만 망점, 그 밖은 빛 없음
-                    half b = k > 0.3h ? 1.0h : (k > 0.1h ? 1.0h - Halftone(i.cs, saturate((0.3h - k) / 0.2h), 0.25) : 0.0h);
+                    // (2026-12-22: 망점 띠를 좁히고 점을 옅게, 띠 밖은 부드럽게 사라짐)
+                    half b = k > 0.3h ? 1.0h : (k > 0.18h ? 1.0h - 0.45h * Halftone(i.cs, saturate((0.3h - k) / 0.12h), 0.25) : 0.55h * k / 0.18h);
                     c += baseC * l.color * b * min(a * 4.0h, 1.0h);
                 LIGHT_LOOP_END
                 #endif
                 if (_Scratch > 0.5h) c = ScratchWall(c, baseC, i.ws, n);
+                // 캐릭터는 색을 조금 더 선명하게(채도 +18%)
+                if (_Spec > 0.5h) { half lm = Luminance(c); c = max(lerp(lm.xxx, c, 1.18h), 0.0h); }
                 half fres = 1.0h - saturate(dot(n, vdir));
                 // 배경: 예전처럼 부드러운 림. 캐릭터: 딱 끊긴 림 + 하이라이트 점(만화 광택)
                 c += baseC * pow(fres, 3.0h) * 0.35h * (0.4h + 0.6h * lit) * (1.0h - _Spec);

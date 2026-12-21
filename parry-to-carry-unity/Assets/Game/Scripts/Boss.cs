@@ -207,7 +207,7 @@ namespace Ptc
             else knock = G.Flat(dir).normalized * (big ? 1.2f : 0.5f);
             Flash();
             Sfx.Play("hit_enemy", Random.Range(0.75f, 0.9f));
-            Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 34 : 16, 6f, 0.08f);
+            if (!StoreFx.Spawn(StoreFx.HIT, AimPoint, big ? 5f : 4f)) Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 34 : 16, 6f, 0.08f);
             M.hud.PopText(AimPoint + Vector3.up * 1.6f, dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize * 1.2f : big ? 1.1f : 0.75f);
             if (hp <= 0)
             {
@@ -1551,7 +1551,7 @@ namespace Ptc
             Sfx.Play("slash_big", 0.7f, 2f);
             Sfx.Play("break", 0.7f);
             Sfx.Play("clash", 0.8f);
-            Fx.Flare(AimPoint, Player.EMP_COL, 9f);
+            Fx.Flare(AimPoint, Player.EMP_COL, 9f, true);
             Fx.Burst(AimPoint, Fx.C_YELLOW, 120, 14f, 0.1f, 0.9f);
             Fx.Burst(AimPoint, G.C("b06cff"), 60, 9f, 0.12f, 1f);
             Fx.Ring(transform.position + Vector3.up * 0.2f, Player.EMP_COL, 8f, true);

@@ -5,14 +5,14 @@ namespace Ptc
     /// 혈인 「피로 물든」(E키, 기획서 rev 129).
     /// - 혈흔이 터질 때마다 스택 1개(최대 3). 한 번 휘두를 때 여러 적이 터져도 1개, 잔혈 · 혈폭은 안 셈.
     /// - 스택 3개면 E로 사용, 스택을 모두 씀. 그 판 동안 영구 강화:
-    ///   쓸 때마다 평타류 사거리 +4%(8번째 +32%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
+    ///   쓸 때마다 평타류 사거리 +6%(8번째 +48%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
     /// - 한 번이라도 쓰면 플레이어 이펙트가 검붉은색(혈액으로 휘두르는 모양)으로 바뀜. 적의 빨간 신호는 그대로.
     /// - 4번째부터 부가 능력: 가시 돋은 검 · 뿔 · 찢어진 망토, 평타 4타 콤보(휘두르기 · 휘두르기 · 돌려베기 · 찌르기),
     ///   강화 평타 = 폭 6m 가로 참격, 회전베기 = 5m 돌진 뱀파이어 물기(5% 확률로 하트 1칸 회복).
     public static partial class Blood
     {
         public const int STACK_MAX = 3, REACH_USES = 8, AWAKE_USES = 4;
-        public const float REACH_STEP = 0.04f, COMBO_RESET = 2f, BITE_HEAL_P = 0.05f;
+        public const float REACH_STEP = 0.06f, COMBO_RESET = 2f, BITE_HEAL_P = 0.05f;
         public const float CLEAVE_W = 6f, CLEAVE_LEN = 9f, BITE_LEN = 5f;
         public static readonly Vector2Int DMG_SWING = new Vector2Int(8, 12), DMG_TURN = new Vector2Int(17, 23), DMG_THRUST = new Vector2Int(14, 44);
         public static readonly Vector2Int DMG_CLEAVE = new Vector2Int(19, 26), DMG_BITE = new Vector2Int(28, 36);

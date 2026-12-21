@@ -29,3 +29,17 @@
 .vscode/
 crashlytics-buildid.txt
 sysinfo.txt
+
+# 에셋 스토어 에셋(표준 EULA: 공개 저장소에 원본 배포 금지) — 각자 Package Manager에서 받기
+/Assets/JMO Assets/
+/Assets/JMO Assets.meta
+/Assets/Plugins/Cartoon Shader/
+/Assets/Plugins/Cartoon Shader.meta
+/Assets/Plugins.meta
+/Assets/Mirza/
+/Assets/Mirza.meta
+/Assets/Travis Game Assets/
+/Assets/Travis Game Assets.meta
+# 용사 모델(사용자 그림 「용사5」 변환본): 공개 저장소에 올리지 않음(사용자 결정 2026-12-22). 없으면 예전 도형 몸으로 자동 대체.
+/Assets/Game/Resources/Models/
+/Assets/Game/Resources/Models.meta

@@ -120,6 +120,7 @@ namespace Ptc
 
         void BuildBody()
         {
+            if (BuildAsterBody()) return;   // 용사 모델(PlayerAster.cs)
             foreach (float sx in new[] { -1f, 1f })
             {
                 var leg = Toon.Node(vis, "leg", G.P(0.11f * sx, 0.42f, 0)).transform;
@@ -180,6 +181,7 @@ namespace Ptc
 
         void BuildSword()
         {
+            if (aster && BuildAsterSword()) return;
             swing = Toon.Node(vis, "swing", G.P(0, 0.7f, 0)).transform;
             sword = Toon.Node(swing, "sword", G.P(0.32f, -0.02f, -0.08f)).transform;
             Add(sword, Toon.Sphere(0.065f, 12), SKIN, Vector3.zero);
@@ -360,7 +362,7 @@ namespace Ptc
             if (atkBuffer > 0f)
             {
                 atkBuffer -= dt;
-                if (inputEnabled && staggerT <= 0f && !parryOn && (atkT < 0f || atkT >= ATK_CHAIN) && dodgeT <= DODGE_TIME * 0.5f)
+                if (inputEnabled && staggerT <= 0f && !parryOn && (atkT < 0f || atkT >= Chain) && dodgeT <= DODGE_TIME * 0.5f)
                 {
                     atkBuffer = 0f;
                     PressAttack();
@@ -428,13 +430,13 @@ namespace Ptc
             walkPhase += dt * (5f + spd * 1.8f);
             float lift = blownT >= 0f ? Mathf.Sin(Mathf.PI * Mathf.Clamp01(blownT / blownDur)) * blownH : 0f;   // 포효에 밀려 붕 뜸
             vis.localPosition = new Vector3(0, Mathf.Abs(Mathf.Sin(walkPhase)) * 0.06f * k + lift, 0);
-            legL.localRotation = G.R(Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
-            legR.localRotation = G.R(-Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
+            legL.localRotation = G.R(Mathf.Sin(walkPhase) * LegAmp * k, 0, 0);
+            legR.localRotation = G.R(-Mathf.Sin(walkPhase) * LegAmp * k, 0, 0);
             tailL.localRotation = G.R(0.15f * k + Mathf.Sin(walkPhase * 0.5f) * 0.15f * k, 0, 0);
             tailR.localRotation = G.R(0.15f * k - Mathf.Sin(walkPhase * 0.5f) * 0.15f * k, 0, 0);
             cape.localRotation = G.R(0.35f * k + Mathf.Sin(walkPhase) * 0.06f, 0, 0);
             squash = Mathf.Lerp(squash, 0f, G.Damp(10f, dt));
-            vis.localScale = new Vector3(1f + squash, 1f - squash, 1f + squash);
+            vis.localScale = Vector3.Scale(BODY_SCALE, new Vector3(1f + squash, 1f - squash, 1f + squash));
             vis.localRotation = Quaternion.Euler(-visRotX * Mathf.Rad2Deg, visYaw * Mathf.Rad2Deg, visRotZ * Mathf.Rad2Deg);
             UpdatePose(dt);
             // 무적 중 깜빡임
@@ -463,7 +465,7 @@ namespace Ptc
                 dodgeT = 0f; dodgeRec = 0f; fast = true;
             }
             else if (dodgeRec > 0f) fast = true;
-            if (atkT >= 0f && atkT < ATK_CHAIN) { atkBuffer = 0.35f; return; }
+            if (atkT >= 0f && atkT < Chain) { atkBuffer = 0.35f; return; }
             atkDir = atkT >= 0f ? -atkDir : 1f;
             // 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌
             var camFwd = G.Fwd(M.camYaw);
@@ -492,7 +494,7 @@ namespace Ptc
             poseT = -1f;
             atkT0 = fast ? ATK_WIND * 0.75f : 0f;
             atkT = atkT0;
-            atkCd = ATK_CHAIN - atkT0;
+            atkCd = Chain - atkT0;
             atkHitT = 1f;
             atkBuffer = 0f;
             atkY0 = -Mathf.DeltaAngle(0f, swing.localEulerAngles.y) * Mathf.Deg2Rad;
@@ -559,6 +561,7 @@ namespace Ptc
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
                 Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
+                if (big && !hit) Fx.Flare(e.AimPoint, Blood.Tint(new Color(1f, 0.82f, 0.5f)), 3.6f, true);   // 강한 타격: 빛 가장자리 망점(첫 적에 한 번)
                 hit = true;
             }
             if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 혈액으로 휘두름
@@ -580,6 +583,8 @@ namespace Ptc
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;
+            StoreFx.Spin(c);   // 스토어 이펙트 여러 색 겹(없으면 아래 원래 이펙트만)
+            if (hit) Fx.Flare(c, Blood.Tint(new Color(0.6f, 0.85f, 1f)), 3.2f, true);   // 회전베기 빛 + 망점
             float sr = SPIN_R * Blood.ReachMul;
             if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, 1f, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, 1f, false); }
             else { Fx.SlashArc(c, visYaw, SPIN_COL, sr, true, 1f); Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, sr, true, 1f); }

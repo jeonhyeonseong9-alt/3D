@@ -132,36 +132,48 @@ namespace Ptc
         }
 
         /// 베기 궤적(반지름 1, -1.5 ~ 1.5 rad): 안쪽은 옅은 색 → 진한 색 → 흰 날 → 바깥 잉크 테두리.
-        /// 휘두른 방향 뒤쪽(시작)일수록 옅어지고 가늘어짐.
+        /// 띠를 여러 줄로 나눠 줄마다 시작 · 끝 지점이 달라서, 양 끝이 한 번에 뚝 끊기지 않고 여러 갈래로 갈라지며 끝남.
+        /// 줄마다 끝으로 갈수록 가늘어져 뾰족해지고, 색 줄은 끝에서 옅어짐(그라데이션). 휘두른 방향 뒤쪽(시작)일수록 옅어지고 가늘어짐.
         static Mesh ArcMesh2()
         {
             if (_arc2) return _arc2;
             var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            float[] rs = { 0.42f, 0.74f, 0.88f, 0.95f, 1f };
-            int n = 28;
-            for (int i = 0; i < n; i++)
+            // (안 반지름, 바깥 반지름, 시작 k, 끝 k, 흰 섞기 g, 안쪽 알파, 바깥 알파, 잉크 여부)
+            var strips = new (float rin, float rout, float k0, float k1, float g, float aIn, float aOut, bool ink)[]
             {
-                float k0 = (float)i / n, k1 = (float)(i + 1) / n;
-                float a0 = Mathf.Lerp(-1.5f, 1.5f, k0), a1 = Mathf.Lerp(-1.5f, 1.5f, k1);
-                for (int b = 0; b < 4; b++)
+                (0.42f, 0.58f, 0.24f, 0.80f, 0f, 0f, 0.3f, false),
+                (0.58f, 0.74f, 0.15f, 0.88f, 0f, 0.3f, 0.55f, false),
+                (0.74f, 0.81f, 0.09f, 0.95f, 0f, 0.92f, 0.92f, false),
+                (0.81f, 0.88f, 0.05f, 0.91f, 0f, 0.92f, 0.92f, false),
+                (0.88f, 0.95f, 0.02f, 1.00f, 1f, 1f, 1f, false),
+                (0.95f, 1.00f, 0.00f, 0.97f, 0f, 1f, 1f, true),
+            };
+            const int N = 30;
+            foreach (var st in strips)
+            {
+                int start = v.Count;
+                for (int i = 0; i <= N; i++)
                 {
-                    // 시작 쪽은 안쪽 띠가 바깥으로 밀려 궤적이 가늘어짐
-                    float in0 = Mathf.Lerp(rs[b], 1f, (1f - k0) * 0.55f), out0 = Mathf.Lerp(rs[b + 1], 1f, (1f - k0) * 0.55f);
-                    float in1 = Mathf.Lerp(rs[b], 1f, (1f - k1) * 0.55f), out1 = Mathf.Lerp(rs[b + 1], 1f, (1f - k1) * 0.55f);
-                    Color Band(float k, bool inner) => b switch
-                    {
-                        0 => new Color(1, 0, 0, (inner ? 0f : 0.55f) * k),
-                        1 => new Color(1, 0, 0, 0.92f * k),
-                        2 => new Color(1, 1, 0, Mathf.Min(1f, k * 1.4f)),
-                        _ => new Color(0, 0, 0, Mathf.Min(1f, k * 1.4f)),
-                    };
-                    var d0 = new Vector3(Mathf.Sin(a0), 0, Mathf.Cos(a0)); var d1 = new Vector3(Mathf.Sin(a1), 0, Mathf.Cos(a1));   // 예전 G.P(sin, 0, -cos)와 같은 방향(앞쪽)
-                    int s = v.Count;
-                    v.Add(d0 * in0); col.Add(Band(k0, true));
-                    v.Add(d0 * out0); col.Add(Band(k0, false));
-                    v.Add(d1 * out1); col.Add(Band(k1, false));
-                    v.Add(d1 * in1); col.Add(Band(k1, true));
-                    t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
+                    float u = (float)i / N;
+                    float k = Mathf.Lerp(st.k0, st.k1, u);
+                    float a = Mathf.Lerp(-1.5f, 1.5f, k);
+                    var d = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
+                    // 시작 쪽은 안쪽 띠가 바깥으로 밀려 궤적이 가늘어짐(예전과 같음)
+                    float rin = Mathf.Lerp(st.rin, 1f, (1f - k) * 0.55f), rout = Mathf.Lerp(st.rout, 1f, (1f - k) * 0.55f);
+                    // 줄 양 끝을 뾰족하게: 꼬리는 짧게, 머리(끝)는 길게 가늘어짐
+                    float w = Mathf.Lerp(0.2f, 1f, Mathf.SmoothStep(0f, 1f, u / 0.16f)) * (1f - Mathf.SmoothStep(0f, 1f, (u - 0.72f) / 0.28f));
+                    float c = (rin + rout) * 0.5f, h = (rout - rin) * 0.5f * Mathf.Max(w, 0.02f);
+                    // 알파: 꼬리 쪽 옅게(k) + 색 줄은 끝에서 그라데이션으로 옅어짐
+                    float tail = st.ink || st.g > 0.5f ? Mathf.Min(1f, k * 1.4f) : k;
+                    float tipFade = st.ink ? 1f : Mathf.Lerp(1f, 0.25f, Mathf.SmoothStep(0f, 1f, (u - 0.6f) / 0.4f));
+                    float r = st.ink ? 0f : 1f;
+                    v.Add(d * (c - h)); col.Add(new Color(r, st.g, 0, Mathf.Min(1f, st.aIn * tail * tipFade)));
+                    v.Add(d * (c + h)); col.Add(new Color(r, st.g, 0, Mathf.Min(1f, st.aOut * tail * tipFade)));
+                }
+                for (int i = 0; i < N; i++)
+                {
+                    int s0 = start + i * 2, s1 = s0 + 2;   // s0 = 안, s0+1 = 밖
+                    t.Add(s0); t.Add(s0 + 1); t.Add(s1 + 1); t.Add(s0); t.Add(s1 + 1); t.Add(s1);
                 }
             }
             _arc2 = new Mesh { name = "fxArc" };

@@ -182,10 +182,12 @@ namespace Ptc
         }
 
         /// 공격 직전 섬광(빨강 = 패링 타이밍, 노랑 = 회피 타이밍). 벽 너머에서도 보임.
-        public static void Flare(Vector3 pos, Color c, float size = 3.4f)
+        /// dots = 강한 이펙트용: 빛 가장자리에 은은한 망점(하프톤).
+        public static void Flare(Vector3 pos, Color c, float size = 3.4f, bool dots = false)
         {
             var m = new Material(Toon.FlareShader);
             m.SetColor("_BaseColor", c);
+            m.SetFloat("_Dots", dots ? 1f : 0f);
             m.renderQueue = 4000;
             var r = Toon.AddMat(I.transform, Toon.Quad(), m, pos, false);
             var t = r.transform;

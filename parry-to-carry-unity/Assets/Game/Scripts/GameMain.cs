@@ -493,8 +493,8 @@ namespace Ptc
             Sfx.Play("bell", 1.25f, -2f);
             Sfx.Play("clash", 0.75f);
             Sfx.Play("break", 0.9f, -4f);
-            Fx.Flare(pos, Color.white, 11f);
-            Fx.Flare(pos + Vector3.up * 0.3f, Player.SPIN_COL, 8f);
+            Fx.Flare(pos, Color.white, 11f, true);
+            Fx.Flare(pos + Vector3.up * 0.3f, Player.SPIN_COL, 8f, true);
             Fx.Ring(pos, Fx.C_YELLOW, 7.5f);
             Fx.Ring(pos, Player.SPIN_COL, 5.5f);
             var g = player.transform.position + Vector3.up * 0.12f;
@@ -941,11 +941,22 @@ namespace Ptc
             if (charged) stats["parry_charged"]++;
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
             // 혈인 피로 물든 뒤에는 플레이어 이펙트가 검붉은색(Blood.Tint). 적 신호 색은 그대로.
-            Fx.Flare(pos, Blood.Tint(new Color(1f, 0.85f, 0.45f)), 5.5f);
-            Fx.Burst(pos, Blood.Tint(Fx.C_YELLOW), 70, 11f, 0.07f, 0.7f);
-            Fx.Burst(pos, Blood.Stained ? Blood.HOT : Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
-            Fx.Ring(pos, Blood.Tint(Fx.C_YELLOW), 3.2f);
-            Fx.Ring(pos, Blood.Tint(Color.white), 2f);
+            // 패링 = 원래 노랑 빛 + 스토어 분홍 고리 · 붉은 칼선. 차징 패링 = 스토어 빨강 · 파랑 고리만(흰 번쩍임 · 노랑 조각 없음, 사용자 결정 2026-12-22).
+            bool storeCharged = charged && StoreFx.Spawn(StoreFx.CPARRY, pos, StoreFx.CPARRY_SCALE);
+            if (!charged)   // 노랑 빛보다 카메라 쪽에 띄워 분홍 고리 · 칼선이 빛에 묻히지 않게
+            {
+                var cam = Camera.main;
+                var toCam = cam ? (cam.transform.position - pos).normalized : Vector3.zero;
+                StoreFx.Spawn(StoreFx.PARRY, pos + toCam * 0.6f, StoreFx.PARRY_SCALE);
+            }
+            if (!storeCharged)
+            {
+                Fx.Flare(pos, Blood.Tint(new Color(1f, 0.85f, 0.45f)), 5.5f, true);
+                Fx.Burst(pos, Blood.Tint(Fx.C_YELLOW), 70, 11f, 0.07f, 0.7f);
+                Fx.Burst(pos, Blood.Stained ? Blood.HOT : Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
+                Fx.Ring(pos, Blood.Tint(Fx.C_YELLOW), 3.2f);
+                Fx.Ring(pos, Blood.Tint(Color.white), 2f);
+            }
             Fx.Ring(player.transform.position + Vector3.up * 0.1f, Blood.Tint(Fx.C_YELLOW), 3.6f, true);
             if (charged)
             {

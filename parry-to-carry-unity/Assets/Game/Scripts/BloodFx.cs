@@ -225,7 +225,7 @@ namespace Ptc
             BloodSplat(chest, awaken ? 2.2f : 1.6f);
             Fx.Ring(c + Vector3.up * 0.1f, Blood.CRIMSON, awaken ? 4.5f : 3.2f, true);
             Tw.Run(null, 0.06f, null, () => Fx.Ring(c + Vector3.up * 0.12f, Blood.PALE, awaken ? 3.4f : 2.4f, true));
-            Fx.Flare(chest, Blood.CRIMSON, awaken ? 7f : 4.5f);
+            Fx.Flare(chest, Blood.CRIMSON, awaken ? 7f : 4.5f, true);
             int n = awaken ? 40 : 26;
             for (int i = 0; i < n; i++)
             {
@@ -246,7 +246,7 @@ namespace Ptc
                 Fx.Ring(c + Vector3.up * 0.14f, Blood.HOT, 5.5f, true);
                 Fx.ImpactLines(chest, G.A(Blood.CRIMSON, 0.9f), 3.2f);
                 RazorCuts(chest, 6, 2.6f, true);
-                Fx.Flare(chest + Vector3.up * 0.4f, Blood.HOT, 5f);
+                Fx.Flare(chest + Vector3.up * 0.4f, Blood.HOT, 5f, true);
             }
         }
     }
@@ -361,14 +361,20 @@ namespace Ptc
         void OnDestroy() { if (mat) Destroy(mat); if (mat2) Destroy(mat2); }
     }
 
-    /// 뱀파이어 물기: 플레이어 앞에 날카로운 송곳니가 난 윗턱 · 아래턱이 벌어진 채 따라가다가 돌진이 끝나는 순간 콱 닫힘.
+    /// 뱀파이어 물기: 플레이어 앞에 빛나는 이빨 두 줄(윗줄 양끝은 긴 송곳니)이 벌어진 채 따라가다가
+    /// 돌진이 끝나는 순간 위아래가 콱 맞물림. 크기는 플레이어 몸(약 1.5m)보다 30% 큼(높이 약 2m).
+    /// 이빨 = 끝이 뾰족한 렌즈 모양 입체(연분홍 심) + 바깥에 더해지는 빛(형광 분홍 → 진홍), 물 때 섬광 · 빛줄기.
     public class BloodJaws : MonoBehaviour
     {
         Transform upper, lower, follow;
         float t, snapT = -1f;
         bool snapped;
-        readonly List<Material> mats = new List<Material>();
-        [System.NonSerialized] static Mesh gum;
+        readonly List<Material> cores = new List<Material>(), halos = new List<Material>();
+        [System.NonSerialized] static Mesh fang;
+
+        const float W = 1.0f;          // 이빨 줄 반폭(전체 폭 2m)
+        const float OPEN_UP = 0.62f, OPEN_DN = -0.62f;   // 벌렸을 때 윗줄 · 아랫줄 잇몸 선 높이(중심 기준)
+        static readonly Color CORE = new Color(1f, 0.88f, 0.92f), HALO = new Color(1f, 0.3f, 0.55f);
 
         public static BloodJaws Open(Transform player)
         {
@@ -379,73 +385,73 @@ namespace Ptc
             return j;
         }
 
-        /// 말굽 모양 잇몸(앞이 +z, 폭 2 · 깊이 1 단위, 두께 0.12)
-        static Mesh Gum()
+        /// 렌즈 모양 이빨(밑동 y=0 → 끝 y=1, 가운데가 가장 굵고 끝은 뾰족). 단면은 납작한 마름모라 앞뒤로 날이 섬.
+        static Mesh Fang()
         {
-            if (gum) return gum;
-            var v = new List<Vector3>(); var t = new List<int>(); var col = new List<Color>();
-            int n = 24;
-            for (int i = 0; i <= n; i++)
+            if (fang) return fang;
+            var v = new List<Vector3>(); var t = new List<int>();
+            int rings = 10, seg = 6;
+            for (int i = 0; i <= rings; i++)
             {
-                float a = Mathf.Lerp(-1.75f, 1.75f, (float)i / n);
-                var c = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a));
-                var o = new Vector3(Mathf.Sin(a), 0, Mathf.Cos(a) * 1.0f);
-                v.Add(c * 0.86f + Vector3.up * 0.07f); v.Add(o * 1.06f + Vector3.up * 0.07f);
-                v.Add(o * 1.06f - Vector3.up * 0.07f); v.Add(c * 0.86f - Vector3.up * 0.07f);
-                for (int q = 0; q < 4; q++) col.Add(Color.white);
-            }
-            for (int i = 0; i < n; i++)
-            {
-                int a = i * 4, b = a + 4;
-                for (int f = 0; f < 4; f++)
+                float k = (float)i / rings;
+                float r = Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Lerp(0.18f, 1f, k)), 0.75f) * (1f - 0.35f * k);   // 밑동은 조금 남기고 끝은 0
+                for (int s = 0; s < seg; s++)
                 {
-                    int f1 = (f + 1) % 4;
-                    t.AddRange(new[] { a + f, b + f, b + f1, a + f, b + f1, a + f1 });
+                    float a = s * Mathf.PI * 2f / seg;
+                    v.Add(new Vector3(Mathf.Cos(a) * r * 0.5f, k, Mathf.Sin(a) * r * 0.28f));
                 }
             }
-            // 양끝 막기
-            t.AddRange(new[] { 0, 1, 2, 0, 2, 3 });
-            int e = n * 4; t.AddRange(new[] { e, e + 2, e + 1, e, e + 3, e + 2 });
-            for (int i = 0; i < t.Count; i += 3) { int s = t[i + 1]; t[i + 1] = t[i + 2]; t[i + 2] = s; }   // Unity 앞면 = 시계 방향(뒤집혀 있으면 외곽선 껍질만 검게 보임)
-            gum = new Mesh { name = "jawGum" };
-            gum.SetVertices(v); gum.SetColors(col); gum.SetTriangles(t, 0);
-            gum.RecalculateNormals(); gum.RecalculateBounds();
-            return gum;
+            for (int i = 0; i < rings; i++)
+                for (int s = 0; s < seg; s++)
+                {
+                    int a = i * seg + s, b = i * seg + (s + 1) % seg, c = a + seg, d = b + seg;
+                    t.AddRange(new[] { a, c, b, b, c, d });
+                }
+            int cap = v.Count; v.Add(Vector3.zero);
+            for (int s = 0; s < seg; s++) t.AddRange(new[] { cap, s, (s + 1) % seg });
+            fang = new Mesh { name = "glowFang" };
+            fang.SetVertices(v); fang.SetTriangles(t, 0);
+            fang.RecalculateNormals(); fang.RecalculateBounds();
+            return fang;
         }
 
-        Transform Jaw(bool top)
+        Transform Row(bool top)
         {
-            var hinge = new GameObject(top ? "upper" : "lower").transform;
-            hinge.SetParent(transform, false);
-            hinge.localPosition = new Vector3(0, top ? 0.1f : -0.1f, -0.55f);   // 경첩은 뒤쪽
-            var body = new GameObject("jaw").transform;
-            body.SetParent(hinge, false);
-            body.localPosition = new Vector3(0, 0, 0.55f);
-            body.localScale = new Vector3(0.78f, 1f, 0.72f);
-            var gm = Toon.Mat(top ? Blood.CRIMSON : G.C("a3102f"), true, 0.25f, 0.025f);
-            var tm = Toon.Mat(Blood.PALE, true, 0.15f, 0.015f);
-            mats.Add(gm); mats.Add(tm);
-            Toon.AddMat(body, Gum(), gm, Vector3.zero, false);
-            // 이빨: 잇몸을 따라 안쪽 가장자리에, 다른 턱 쪽을 향해. 앞쪽 양옆은 길고 날카로운 송곳니.
-            int n = 11;
+            var row = new GameObject(top ? "upper" : "lower").transform;
+            row.SetParent(transform, false);
+            row.localPosition = new Vector3(0, top ? OPEN_UP : OPEN_DN, 0);
+            int n = top ? 8 : 6;
+            float span = top ? W : W * 0.78f;
             for (int i = 0; i < n; i++)
             {
-                float a = Mathf.Lerp(-1.45f, 1.45f, (float)i / (n - 1));
-                bool fang = Mathf.Abs(Mathf.Abs(a) - 0.62f) < 0.15f;
-                float h = fang ? 0.42f : 0.17f + 0.04f * Mathf.Cos(a * 3f), r = fang ? 0.075f : 0.05f;
-                var p = new Vector3(Mathf.Sin(a) * 0.94f, top ? -0.07f : 0.07f, Mathf.Cos(a) * 0.94f);
-                var tooth = Toon.AddMat(body, Toon.Cyl(0f, r, h, 5), tm, p + Vector3.up * (top ? -h * 0.5f : h * 0.5f), false).transform;
-                tooth.localScale = new Vector3(1f / 0.78f, 1f, 1f / 0.72f);
-                tooth.localRotation = Quaternion.Euler(top ? 180f : 0f, 0, 0) * Quaternion.Euler(Mathf.Cos(a) * (top ? -8f : 8f), 0, 0);
+                float u = Mathf.Lerp(-1f, 1f, (float)i / (n - 1));
+                bool fangT = top && Mathf.Abs(u) > 0.99f;          // 윗줄 양끝: 긴 송곳니
+                bool side = Mathf.Abs(u) > 0.6f;
+                float h = fangT ? 0.95f : top ? (side ? 0.55f : 0.42f - 0.08f * (1f - Mathf.Abs(u))) : (side ? 0.48f : 0.38f);
+                float w = fangT ? 0.26f : 0.22f;
+                var p = new Vector3(u * span, 0f, -0.3f * u * u);    // 말굽처럼 양끝이 뒤로 휨
+                foreach (bool halo in new[] { true, false })
+                {
+                    var m = halo ? Toon.Unshaded(G.A(HALO, 0.55f), Toon.Blend.Add) : Toon.Unshaded(CORE, Toon.Blend.Alpha);
+                    m.renderQueue = halo ? 3101 : 3100;
+                    (halo ? halos : cores).Add(m);
+                    var g = Toon.AddMat(row, Fang(), m, p, false).transform;
+                    float grow = halo ? 1.55f : 1f;
+                    g.localScale = new Vector3(w * grow, h * (halo ? 1.12f : 1f), w * grow);
+                    // 윗줄은 아래로, 아랫줄은 위로. 바깥 이빨은 살짝 안쪽으로 기움.
+                    g.localRotation = Quaternion.Euler(0, 0, (top ? 180f : 0f) + u * (top ? 10f : -10f));
+                    if (halo) g.localPosition = p + (top ? Vector3.up : Vector3.down) * h * 0.06f;
+                }
             }
-            return hinge;
+            return row;
         }
 
         void Build()
         {
-            upper = Jaw(true);
-            lower = Jaw(false);
+            upper = Row(true);
+            lower = Row(false);
             transform.localScale = Vector3.zero;
+            Sfx.Play("charge", 1.9f, -8f);
         }
 
         void Place()
@@ -455,12 +461,18 @@ namespace Ptc
             var vis = follow.Find("vis");
             if (vis) fwd = vis.forward;
             fwd.y = 0; fwd.Normalize();
-            transform.position = follow.position + fwd * 1.15f + Vector3.up * 0.85f;
+            transform.position = follow.position + fwd * 1.25f + Vector3.up * 0.95f;
             transform.rotation = Quaternion.LookRotation(fwd, Vector3.up);
         }
 
         /// 돌진이 끝나 콱 닫힘
         public void Snap() { if (snapT < 0f) snapT = 0f; }
+
+        void SetGlow(float a, float halo)
+        {
+            foreach (var m in cores) if (m) m.SetColor("_BaseColor", G.A(CORE, a));
+            foreach (var m in halos) if (m) m.SetColor("_BaseColor", G.A(Color.Lerp(HALO, Blood.CRIMSON, 1f - halo), 0.55f * a * (0.6f + 0.4f * halo)));
+        }
 
         void Update()
         {
@@ -469,33 +481,40 @@ namespace Ptc
             if (snapT < 0f)
             {
                 Place();
-                float k = Mathf.Clamp01(t / 0.09f);
-                transform.localScale = Vector3.one * (0.9f * G.EaseOutBack(k));
-                float open = 42f * G.EaseOutCubic(k) + Mathf.Sin(t * 30f) * 2f;
-                upper.localRotation = Quaternion.Euler(-open, 0, 0);
-                lower.localRotation = Quaternion.Euler(open * 0.8f, 0, 0);
+                float k = Mathf.Clamp01(t / 0.1f);
+                transform.localScale = Vector3.one * G.EaseOutBack(k);
+                float shiver = Mathf.Sin(t * 38f) * 0.02f;
+                upper.localPosition = new Vector3(0, OPEN_UP + shiver, 0);
+                lower.localPosition = new Vector3(0, OPEN_DN - shiver, 0);
+                SetGlow(1f, 0.75f + 0.25f * Mathf.Sin(t * 22f));
                 if (t > 1f) Snap();   // 혹시 안 닫히면
                 return;
             }
             snapT += dt;
-            float c = Mathf.Clamp01(snapT / 0.05f);
-            float open2 = Mathf.Lerp(42f, -3f, c) + (c >= 1f ? 3f * Mathf.Clamp01((snapT - 0.05f) / 0.06f) : 0f);
-            upper.localRotation = Quaternion.Euler(-open2, 0, 0);
-            lower.localRotation = Quaternion.Euler(open2 * 0.8f, 0, 0);
+            float c = Mathf.Clamp01(snapT / 0.055f);
+            // 맞물림: 윗줄 · 아랫줄 잇몸 선이 송곳니 길이만큼 겹치도록 가운데로
+            float e = G.EaseInQuad(c);
+            upper.localPosition = new Vector3(0, Mathf.Lerp(OPEN_UP, 0.3f, e), 0);
+            lower.localPosition = new Vector3(0, Mathf.Lerp(OPEN_DN, -0.3f, e), 0);
             if (c >= 1f && !snapped)
             {
                 snapped = true;
-                transform.localScale = Vector3.one * 1.05f;   // 닫히는 순간 찌그러지듯 커짐
+                var p = transform.position;
+                Fx.Flare(p, Blood.HOT, 4.2f);
+                Fx.ImpactLines(p, G.A(new Color(1f, 0.55f, 0.75f), 0.95f), 2.8f);
+                Fx.Burst(p, CORE, 16, 9f, 0.05f, 0.35f);
+                Fx.Burst(p, Blood.HOT, 18, 6f, 0.07f, 0.45f);
             }
-            if (snapT > 0.16f)
+            if (c >= 1f)
             {
-                float k = Mathf.Clamp01((snapT - 0.16f) / 0.22f);
-                transform.localScale = Vector3.one * 1.05f * (1f - G.EaseInQuad(k));
-                if (Random.value < 0.5f) Fx.Drop(transform.position + Random.insideUnitSphere * 0.4f, Vector3.down * 1f, Blood.CRIMSON, 0.06f);
+                float k = Mathf.Clamp01((snapT - 0.055f) / 0.28f);
+                transform.localScale = Vector3.one * (1f + 0.12f * Mathf.Sin(Mathf.Min(k * 3f, 1f) * Mathf.PI));   // 문 순간 한 번 울컥
+                SetGlow(1f - G.EaseInQuad(k), 1f);
+                if (Random.value < 0.4f) Fx.Drop(transform.position + Random.insideUnitSphere * 0.6f, Vector3.down, Blood.CRIMSON, 0.06f);
                 if (k >= 1f) Destroy(gameObject);
             }
         }
 
-        void OnDestroy() { foreach (var m in mats) if (m) Destroy(m); }
+        void OnDestroy() { foreach (var m in cores) if (m) Destroy(m); foreach (var m in halos) if (m) Destroy(m); }
     }
 }

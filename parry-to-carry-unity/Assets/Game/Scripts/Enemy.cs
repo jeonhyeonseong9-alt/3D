@@ -16,6 +16,9 @@ namespace Ptc
         public bool dead;
         public float radius = 0.5f, stun;
         public Vector3 knock;
+        /// 맞아서 밀리는 빠르기(평타 · 큰 공격). 한 번 맞을 때 약 0.07m · 0.27m. 경직 면역: 큰 공격으로 끊긴 뒤 이 시간 동안은 큰 공격에도 공격을 안 멈춤.
+        public const float KNOCK = 2f, KNOCK_BIG = 4f, FLINCH_IMMUNE = 2.5f;
+        public float flinchT;
         public float noAtkT;            // 메아리 「끌림」: 끌려오는 그 순간만 새 공격 못 시작함
         public static bool Quiet;       // 지진처럼 잦은 약한 피해: 숫자 · 소리 · 밀림 없이
         public int blood;               // 혈인: 쌓인 혈흔(회전베기에 터짐)
@@ -107,13 +110,13 @@ namespace Ptc
             hp -= dmg;
             if (!alerted) Alert(0.15f);
             if (Quiet) { flash = Mathf.Max(flash, 0.35f); if (hp <= 0) Die(); return; }
-            knock = G.Flat(dir).normalized * (big ? 5.5f : 3.5f);
+            knock = G.Flat(dir).normalized * (big ? KNOCK_BIG : KNOCK);
             flash = 1f;
             Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f));
-            Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 30 : 14, 5f, 0.06f);
+            if (!StoreFx.Spawn(StoreFx.HIT, AimPoint, big ? StoreFx.BIG_SCALE : StoreFx.HIT_SCALE)) Fx.Burst(AimPoint, big ? G.C("ffcf4a") : Color.white, big ? 30 : 14, 5f, 0.06f);
             M.hud.PopText(AimPoint + Vector3.up * 0.7f, dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize : big ? 0.9f : 0.6f);
             if (ArmorNow == "super") knock = Vector3.zero;
-            else if (big) Interrupt(0.6f);
+            else if (big && !Blood.NoFlinch && flinchT <= 0f) { Interrupt(0.6f); flinchT = FLINCH_IMMUNE; }   // 한 번 끊기면 2.5초 동안은 다시 안 끊김(연타로 계속 묶이지 않게)
             if (hp <= 0) Die();
         }
 
@@ -217,6 +220,7 @@ namespace Ptc
             float dt = Time.deltaTime;
             if (dead || dt <= 0f) return;
             if (noAtkT > 0f) noAtkT -= dt;
+            if (flinchT > 0f) flinchT -= dt;
             transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
             if (Common(dt)) return;
             if (M.state != "play" && M.state != "cleared") { Move(Vector3.zero); return; }

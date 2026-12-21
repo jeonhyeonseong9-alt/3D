@@ -7,6 +7,7 @@ Shader "Ptc/Flare"
         _Power ("Power", Float) = 1
         _Spin ("Spin", Float) = 0
         _RingR ("Ring", Float) = 0.5
+        _Dots ("Halftone", Float) = 0
     }
     SubShader
     {
@@ -21,7 +22,7 @@ Shader "Ptc/Flare"
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                half4 _BaseColor; float _Power; float _Spin; float _RingR;
+                half4 _BaseColor; float _Power; float _Spin; float _RingR; float _Dots;
             CBUFFER_END
             struct A { float4 pos : POSITION; float2 uv : TEXCOORD0; };
             struct V { float4 cs : SV_POSITION; float2 uv : TEXCOORD0; };
@@ -52,6 +53,19 @@ Shader "Ptc/Flare"
                 float ring = exp(-pow((r - _RingR) * 18.0, 2.0)) * 0.7;
                 float edge = smoothstep(1.0, 0.85, r);
                 float a = (core * 2.5 + halo + h * 1.3 + v + diag + ring) * _Power * edge;
+                // 강한 이펙트: 빛이 옅어지는 가장자리에만 망점(하프톤). 밝을수록 점이 커지고, 한가운데 · 아주 옅은 끝은 그대로.
+                if (_Dots > 0.5)
+                {
+                    float cellPx = max(_ScreenParams.y / 170.0, 3.0);
+                    float2 g = i.cs.xy / cellPx;
+                    g = float2(g.x + g.y, g.x - g.y) * 0.7071;   // 45도 망점
+                    float dist = length(frac(g) - 0.5);
+                    float tone = saturate(a);
+                    float dotR = sqrt(tone) * 0.6;
+                    float dotM = smoothstep(dotR + 0.07, dotR - 0.07, dist);
+                    float zone = smoothstep(0.04, 0.16, tone) * (1.0 - smoothstep(0.5, 0.85, tone));
+                    a *= lerp(1.0, 0.4 + 1.0 * dotM, zone);
+                }
                 float3 tint = lerp(_BaseColor.rgb, float3(1,1,1), saturate(core * 1.6 + (h + v) * 0.35));
                 return half4(tint * (1.0 + core * 2.5), saturate(a));
             }

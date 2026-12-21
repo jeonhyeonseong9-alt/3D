@@ -21,6 +21,9 @@ namespace Ptc
 
         public bool Biting => biteT >= 0f;
 
+        /// 다음 평타를 받는 시점. 부가 능력 콤보 휘두르기는 조금 빨리 이어짐(0.32 → 0.25초).
+        float Chain => Blood.Awakened && !atkBig && !atkSpin ? 0.25f : ATK_CHAIN;
+
         /// E: 피로 물든
         public void PressFrenzy()
         {
@@ -34,7 +37,8 @@ namespace Ptc
             int uses = Blood.On ? Blood.uses : 0;
             if (bladeRoot) bladeRoot.localScale = new Vector3(1f, Blood.ReachMul, 1f);   // 사거리만큼 검이 길어짐
             float red = Mathf.Clamp01(uses / 4f);
-            bladeMat.SetColor("_BaseColor", Color.Lerp(BLADE, Blood.CRIMSON, 0.75f * red));
+            bladeMat.SetColor("_BaseColor", Color.Lerp(bladeBase, Blood.CRIMSON, 0.75f * red));
+            if (bladeEdgeMat) bladeEdgeMat.SetColor("_BaseColor", Color.Lerp(edgeBase, Blood.SCARLET, 0.7f * red));
             if (flash) bloodFlash = 1f;
             if (trailCol)
             {
@@ -57,6 +61,7 @@ namespace Ptc
             foreach (var g in bloodParts) if (g) Destroy(g);
             bloodParts.Clear();
             if (capeR) capeR.enabled = true;
+            TintAsterCape(false);
             biteT = -1f; atkKind = 0; bloodFlash = 0f;
             if (jaws) Destroy(jaws.gameObject);
             if (bladeMat) ApplyBloodLook(false);
@@ -77,13 +82,14 @@ namespace Ptc
             var horn = Toon.Mat(G.C("c8143a"), true, 0.3f, 0.02f);
             foreach (float sx in new[] { -1f, 1f })
             {
-                var root = Toon.Node(headT, "horn", G.P(0.17f * sx, 0.33f, 0.02f)).transform;
+                var root = Toon.Node(headT, "horn", HornPos(sx)).transform;
                 root.localRotation = G.R(0.15f, 0, -0.4f * sx);
                 var a = Toon.AddMat(root, Toon.Cyl(0.035f, 0.07f, 0.16f, 8), horn, G.P(0, 0.08f, 0), false).transform;
                 var b = Toon.AddMat(root, Toon.Cyl(0f, 0.035f, 0.16f, 8), horn, G.P(0.025f * sx, 0.23f, 0), false).transform;
                 b.localRotation = G.R(0, 0, -0.35f * sx);   // 끝이 바깥으로 휨
                 bloodParts.Add(root.gameObject);
             }
+            if (aster) { TintAsterCape(true); return; }   // 용사 모델: 원래 밑단이 찢어진 망토를 붉게
             if (capeR) capeR.enabled = false;
             var cm = Toon.Mat(G.C("b5122f"), true, 0f, 0.02f);
             var torn = Toon.AddMat(cape, TornCapeMesh(), cm, G.P(0, -0.02f, 0.1f), false).transform;
@@ -179,12 +185,11 @@ namespace Ptc
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 if (to.magnitude > r + e.radius) continue;
-                Blood.Hit(e, G.Roll(Blood.DMG_TURN) + Blood.BonusDmg, to.magnitude > 0.01f ? to.normalized : Forward, true, heavy: false, spin: false);
+                Blood.Hit(e, G.Roll(Blood.DMG_TURN) + Blood.BonusDmg, to.magnitude > 0.01f ? to.normalized : Forward, true, heavy: false, spin: false, flinch: false);   // 콤보는 평타: 적의 공격을 끊지 않음
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;
-            LinFx.BloodArc(c, visYaw, r, true, atkDir, true);
-            LinFx.BloodArc(c, visYaw + Mathf.PI, r, true, atkDir, true);
+            { LinFx.BloodArc(c, visYaw, r, true, atkDir, true); LinFx.BloodArc(c, visYaw + Mathf.PI, r, true, atkDir, true); }
             Fx.Ring(transform.position + Vector3.up * 0.12f, Blood.CRIMSON, r, true);
             M.AddShake(0.25f);
             if (hit) M.OnPlayerHitEnemy(true);
@@ -203,7 +208,7 @@ namespace Ptc
                 var to = G.Flat(e.transform.position - transform.position);
                 float along = Vector3.Dot(to, fwd), lat = Mathf.Abs(Vector3.Dot(to, new Vector3(fwd.z, 0, -fwd.x)));
                 if (along < -0.3f || along > reach + e.radius || lat > 0.75f + e.radius) continue;
-                Blood.Hit(e, G.Roll(Blood.DMG_THRUST) + Blood.BonusDmg, fwd, true, heavy: true);
+                Blood.Hit(e, G.Roll(Blood.DMG_THRUST) + Blood.BonusDmg, fwd, true, heavy: true, flinch: false);
                 LinFx.RazorCuts(e.AimPoint, 2, 1.6f, true);
                 hit = true;
             }
@@ -253,18 +258,16 @@ namespace Ptc
                 var a = G.Flat(biteFrom); var b = G.Flat(end) + biteDir * 1.4f;   // 지나온 길 + 턱 앞
                 var ab = b - a;
                 float u = Mathf.Clamp01(Vector3.Dot(ep - a, ab) / Mathf.Max(ab.sqrMagnitude, 0.0001f));
-                if (Vector3.Distance(ep, a + ab * u) > 1.1f + e.radius) continue;
+                if (Vector3.Distance(ep, a + ab * u) > 1.3f + e.radius) continue;   // 턱 폭 2m에 맞춤
                 Blood.Hit(e, G.Roll(Blood.DMG_BITE) + Blood.BonusDmg, biteDir, true, heavy: true, spin: true);
                 hit = true;
             }
             if (jaws) jaws.Snap();
-            var jp = end + biteDir * 1.2f + Vector3.up * 0.85f;
+            var jp = end + biteDir * 1.25f + Vector3.up * 0.95f;   // 턱 가운데(섬광 · 빛줄기는 턱이 맡음)
             Sfx.Play("smash", 1.25f, -1f);
             Sfx.Play("slash_big", 0.7f, -4f);
-            Fx.ImpactLines(jp, G.A(Blood.CRIMSON, 0.9f), 2.4f);
             Fx.Burst(jp, Blood.CRIMSON, 26, 7f, 0.08f, 0.5f);
             Fx.Burst(jp, Blood.HOT, 10, 5f, 0.06f, 0.4f);
-            Fx.Flare(jp, Blood.SCARLET, 3.5f);
             LinFx.BloodSplat(jp, 1.3f);
             M.AddShake(0.45f);
             if (hit)

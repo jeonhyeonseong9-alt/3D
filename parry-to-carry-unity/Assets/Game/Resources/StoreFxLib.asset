@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e0b6f457eeec69f4bbd24fa6d030efb9, type: 3}
+  m_Name: StoreFxLib
+  m_EditorClassIdentifier: Assembly-CSharp::Ptc.StoreFxLib
+  keys:
+  - Assets/Travis Game Assets/Hit Impact Effects/Prefabs/Hits/Hit_01
+  - Assets/Travis Game Assets/Hit Impact Effects/Prefabs/Hits/Hit_03
+  - Assets/Travis Game Assets/Hit Impact Effects/Prefabs/Hits/Hit_04
+  - Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Impacts/CFXR Hit D 3D (Yellow)
+  - Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Impacts/CFXR Impact Glowing HDR (Blue)
+  - Assets/Travis Game Assets/Hit Impact Effects/Prefabs/Hits/Hit_02
+  - Assets/JMO Assets/Cartoon FX Remaster/CFXR Prefabs/Liquids/CFXR2 Blood Shape Splash
+  prefabs:
+  - {fileID: 7226583673155636401, guid: a2ab56839e1c9504ea9d141e95d0b16b, type: 3}
+  - {fileID: 2955623459812423943, guid: f5507a8c6a22c404ab324980c4e8a11b, type: 3}
+  - {fileID: 8443315704496310910, guid: 6ef35fa36e3a65043b2d800600204bdd, type: 3}
+  - {fileID: 5880797563127281583, guid: 265d3a5ba69981a4698ceabcedf368b0, type: 3}
+  - {fileID: 2708598583397607911, guid: 6398d43fe79ea0140913dc5530c646af, type: 3}
+  - {fileID: 5024009746357069194, guid: ec3f674830402cc45bce805cf6493db7, type: 3}
+  - {fileID: 4553287630450876385, guid: 15483e51212e3d74886ea57291f4639a, type: 3}
