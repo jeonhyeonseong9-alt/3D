@@ -340,7 +340,14 @@ namespace Ptc
             if (li == null) return "";
             string s = $"<color=#{ColorUtility.ToHtmlStringRGB(li.color)}>{li.name}</color>";
             if (li.engr.Length > 0) s += $"     각인 {m.engr.Count}/{li.engr.Length}";
-            if (m.Resonance) s += $"     {li.resName} {new string('●', m.resCount)}{new string('○', Echo.RES_EVERY - m.resCount)}";
+            if (m.Resonance && m.lineage == Lineage.ECHO) s += $"     {li.resName} {new string('●', m.resCount)}{new string('○', Echo.RES_EVERY - m.resCount)}";
+            else if (m.Resonance) s += $"     {li.resName}";
+            if (m.lineage == Lineage.BLOOD)   // 피로 물든: 스택 ●●○, 다 모이면 (E), 쓴 횟수
+            {
+                s += $"     피로 물든 {new string('●', Blood.stacks)}{new string('○', Blood.STACK_MAX - Blood.stacks)}";
+                if (Blood.CanFrenzy) s += " <color=#ff3b5c>(E)</color>";
+                if (Blood.uses > 0) s += $"  ×{Blood.uses}";
+            }
             return s;
         }
 

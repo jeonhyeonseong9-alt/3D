@@ -4,7 +4,7 @@ using UnityEngine.InputSystem;
 namespace Ptc
 {
     /// 용사. Godot 판 player.gd의 이동·베기·패링·차징 패링·구르기를 그대로 옮김(유물·보스 전용 동작은 아직 없음).
-    public class Player : MonoBehaviour
+    public partial class Player : MonoBehaviour
     {
         public const float SPEED = 5.4f;
         const float ATK_ANIM = 0.5f, ATK_WIND = 0.11f, ATK_SWEEP_END = 0.3f, ATK_HIT_T = 0.2f, ATK_CHAIN = 0.32f;
@@ -134,10 +134,12 @@ namespace Ptc
             collar.localScale = new Vector3(1f, 0.6f, 1f);
             cape = Toon.Node(vis, "cape", G.P(0, 0.86f, 0.14f)).transform;
             var cp = Add(cape, Toon.Box(new Vector3(0.46f, 0.56f, 0.035f)), G.C("d23c5a"), G.P(0, -0.28f, 0.06f));
+            capeR = cp.GetComponent<Renderer>();
             cp.localRotation = G.R(0.18f, 0, 0);
             var al = Add(vis, Toon.Capsule(0.06f, 0.32f), SKIN, G.P(-0.27f, 0.68f, 0));
             al.localRotation = G.R(0, 0, -0.35f);
             var head = Toon.Node(vis, "head", G.P(0, 1.12f, 0)).transform;
+            headT = head;
             Add(head, Toon.Sphere(0.36f, 28), SKIN, Vector3.zero);
             var hair = Add(head, Toon.Sphere(0.39f, 28), HAIR, G.P(0, 0.06f, 0.09f));
             hair.localScale = new Vector3(1.02f, 1f, 1f);
@@ -185,8 +187,9 @@ namespace Ptc
             Add(sword, Toon.Sphere(0.045f, 10), G.C("ffcf3a"), G.P(0, -0.1f, 0));
             Add(sword, Toon.Box(new Vector3(0.38f, 0.06f, 0.08f)), G.C("ffcf3a"), G.P(0, 0.13f, 0));
             bladeMat = Toon.Mat(BLADE, true, 0f, 0.02f);
-            Toon.AddMat(sword, Toon.Box(new Vector3(0.11f, 0.95f, 0.03f)), bladeMat, G.P(0, 0.63f, 0));
-            var tip = Toon.AddMat(sword, Toon.Cyl(0f, 0.078f, 0.15f, 4), bladeMat, G.P(0, 1.175f, 0)).transform;
+            bladeRoot = Toon.Node(sword, "blade", G.P(0, 0.16f, 0)).transform;   // 혈인 피로 물든: 사거리만큼 이 마디가 길어짐
+            Toon.AddMat(bladeRoot, Toon.Box(new Vector3(0.11f, 0.95f, 0.03f)), bladeMat, G.P(0, 0.47f, 0));
+            var tip = Toon.AddMat(bladeRoot, Toon.Cyl(0f, 0.078f, 0.15f, 4), bladeMat, G.P(0, 1.015f, 0)).transform;
             tip.localRotation = G.R(0, Mathf.PI / 4, 0);
             tip.localScale = new Vector3(1f, 1f, 0.35f);
         }
@@ -196,10 +199,10 @@ namespace Ptc
         public float ParryWindow => PARRY_ACTIVE;
         public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
         public bool ChargedActive => cwinT > 0f;
-        public bool Iframes => dodgeT > 0f || invuln > 0f;
-        public int DmgNormal() => G.Roll(DMG_NORMAL);
-        public int DmgBig() => G.Roll(DMG_BIG);
-        public int DmgSpin() => G.Roll(DMG_SPIN);
+        public bool Iframes => dodgeT > 0f || invuln > 0f || (biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f);   // 물기 돌진 중에도 무적
+        public int DmgNormal() => G.Roll(DMG_NORMAL) + Blood.BonusDmg;   // 혈인 피로 물든 9번째부터 +1씩
+        public int DmgBig() => G.Roll(DMG_BIG) + Blood.BonusDmg;
+        public int DmgSpin() => G.Roll(DMG_SPIN) + Blood.BonusDmg;
 
         /// 층을 옮길 때: 캐릭터 컨트롤러를 잠깐 끄고 자리만 옮김
         public void Teleport(Vector3 p)
@@ -234,6 +237,7 @@ namespace Ptc
             shieldUp = false; shieldCd = 0f;
             parryOnly = false; finisher = false; blownT = -1f;
             if (shieldT) shieldT.gameObject.SetActive(false);
+            ClearBloodLook();
         }
 
         // ───────── 수정 파편 방어막: 공격 한 번을 막고 깨짐, 10초 뒤 다시 생김
@@ -292,7 +296,8 @@ namespace Ptc
         {
             empowered = on;
             if (!on) spinReady = false;
-            SetBladeGlow(spinReady ? SPIN_COL : EMP_COL, on ? 2.6f : 0f);
+            SetBladeGlow(GlowCol, on ? 2.6f : 0f);
+            if (!on && Blood.Stained) SetBladeGlow(Blood.SCARLET, 0.8f);   // 피로 물든 뒤에는 검이 늘 붉게 빛남
         }
 
         void Update()
@@ -302,7 +307,8 @@ namespace Ptc
             time += dt;
             if (hp <= 0) { UpdatePose(dt); return; }
             UpdateShield(dt);
-            if (empowered && !charged) SetBladeGlow(spinReady ? SPIN_COL : EMP_COL, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
+            if (empowered && !charged) SetBladeGlow(GlowCol, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
+            UpdateBloodLook(dt);
             stamina = Mathf.Min(stamina + dt / STAMINA_REGEN, STAMINA_MAX);
             atkCd = Mathf.Max(atkCd - dt, 0f);
             parryCd = Mathf.Max(parryCd - dt, 0f);
@@ -325,6 +331,7 @@ namespace Ptc
             }
             UpdateCharge(dt);
             UpdateBlown(dt);
+            var biteV = UpdateBite(dt);
             if (atkT >= 0f)
             {
                 atkT += dt;
@@ -332,7 +339,7 @@ namespace Ptc
                 if (atkHitT > 0f && atkT >= ATK_HIT_T)
                 {
                     atkHitT = -1f;
-                    if (atkSpin) DoSpin(); else DoHit(atkBig);
+                    if (atkSpin) DoSpin(); else if (atkKind == 2) DoTurn(); else if (atkKind == 3) DoThrust(); else DoHit(atkBig);
                 }
                 if (atkT >= ATK_ANIM)
                 {
@@ -382,11 +389,13 @@ namespace Ptc
                 if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) PressAttack();
                 if (ms != null && ms.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) HoldParry();
                 if (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)) PressDodge(dir);
+                if (kb != null && kb.eKey.wasPressedThisFrame) PressFrenzy();   // 혈인 피로 물든
             }
 
             Vector3 h = hv - lastPush;
             if (trailCol) trailCol.emitting = trailInk.emitting = dodgeT > 0f;   // 회피 중에만 궤적
-            if (dodgeT > 0f)
+            if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
+            else if (dodgeT > 0f)
             {
                 dodgeT -= dt;
                 h = dodgeDir * DODGE_SPEED * (0.45f + 0.55f * dodgeT / DODGE_TIME);
@@ -446,7 +455,7 @@ namespace Ptc
         {
             if (finisher) { M.FinisherClick(); return; }
             if (parryOnly) return;
-            if (parryOn || staggerT > 0f || chargeT >= 0f || cwinT > 0f || hp <= 0) return;
+            if (parryOn || staggerT > 0f || chargeT >= 0f || cwinT > 0f || hp <= 0 || biteT >= 0f) return;
             bool fast = false;
             if (dodgeT > 0f)
             {
@@ -472,6 +481,14 @@ namespace Ptc
             atkSpin = spinReady;
             atkBig = empowered && !atkSpin;
             if (empowered) SetEmpowered(false);
+            if (atkSpin && Blood.Awakened) { atkSpin = false; StartBite(); return; }   // 부가 능력: 회전베기 → 뱀파이어 물기
+            atkKind = 0;
+            if (!atkSpin && !atkBig && Blood.Awakened)   // 부가 능력: 평타 4타 콤보
+            {
+                int step = Blood.NextCombo();
+                atkKind = step == 2 ? 2 : step == 3 ? 3 : 0;
+                atkDir = step == 1 ? -1f : 1f;
+            }
             poseT = -1f;
             atkT0 = fast ? ATK_WIND * 0.75f : 0f;
             atkT = atkT0;
@@ -494,6 +511,7 @@ namespace Ptc
             var qWind = G.R(WIND_SWORD);
             var qSweep = G.R(SWEEP_SWORD);
             float yaw;
+            if (atkKind == 3) { ThrustAnim(); return; }
             if (atkT < ATK_WIND)
             {
                 float k = Mathf.Clamp01((atkT - atkT0) / Mathf.Max(ATK_WIND - atkT0, 0.001f));
@@ -510,7 +528,7 @@ namespace Ptc
                 }
                 float k = (atkT - ATK_WIND) / (ATK_SWEEP_END - ATK_WIND);
                 yaw = Mathf.Lerp(back, end, G.Smooth(k));
-                if (atkSpin) yaw = back - Mathf.PI * 2f * atkDir * G.Smooth(k);
+                if (atkSpin || atkKind == 2) yaw = back - Mathf.PI * 2f * atkDir * G.Smooth(k);
                 sword.localRotation = Quaternion.Slerp(qWind, qSweep, Mathf.Min(k * 1.8f, 1f));
             }
             else
@@ -528,8 +546,9 @@ namespace Ptc
         void DoHit(bool big)
         {
             var fwd = Forward;
-            float reach = big ? 3.1f : 2.5f;
+            float reach = (big ? 3.1f : 2.5f) * Blood.ReachMul;
             push += fwd * (big ? 3.2f : 2.2f);
+            if (big && Blood.Awakened) { BloodCleave.Fire(transform.position, visYaw); Sfx.Play("slash_big", 0.75f, -2f); return; }   // 부가 능력: 폭 6m 가로 참격
             bool hit = false;
             foreach (var e in M.enemies.ToArray())
             {
@@ -539,9 +558,11 @@ namespace Ptc
                 if (d > reach + e.radius) continue;
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
                 Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
+                if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
                 hit = true;
             }
-            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : Fx.C_CYAN, reach, big, atkDir);
+            if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 혈액으로 휘두름
+            else Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : Fx.C_CYAN, reach, big, atkDir);
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (hit) M.OnPlayerHitEnemy(big);
         }
@@ -554,15 +575,16 @@ namespace Ptc
             {
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
-                if (to.magnitude > SPIN_R + e.radius) continue;
+                if (to.magnitude > SPIN_R * Blood.ReachMul + e.radius) continue;
                 Blood.Hit(e, DmgSpin(), to.magnitude > 0.01f ? to : Forward, true, heavy: true, spin: true);   // 혈인: 혈흔을 터뜨린 뒤 새로 쌓임
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;
-            Fx.SlashArc(c, visYaw, SPIN_COL, SPIN_R, true, 1f);
-            Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, SPIN_R, true, 1f);
-            Fx.Ring(transform.position + Vector3.up * 0.15f, SPIN_COL, SPIN_R, true);
-            Fx.Burst(c, SPIN_COL, 40, 8f, 0.07f, 0.5f);
+            float sr = SPIN_R * Blood.ReachMul;
+            if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, 1f, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, 1f, false); }
+            else { Fx.SlashArc(c, visYaw, SPIN_COL, sr, true, 1f); Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, sr, true, 1f); }
+            Fx.Ring(transform.position + Vector3.up * 0.15f, Blood.Tint(SPIN_COL), sr, true);
+            Fx.Burst(c, Blood.Tint(SPIN_COL), 40, 8f, 0.07f, 0.5f);
             if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
             M.AddShake(0.35f);
             if (hit) M.OnPlayerHitEnemy(true);
@@ -589,7 +611,7 @@ namespace Ptc
         /// 우클릭을 누름: CHARGE_T초 전에 떼면 그 순간 일반 패링, 더 누르고 있으면 차징(→ 떼면 차징 패링)
         public void HoldParry()
         {
-            if (finisher) return;
+            if (finisher || biteT >= 0f) return;
             if (parryOnly) { PressParry(); return; }   // 난타 중엔 차징이 없으니 누르는 순간 바로
             chargeT = 0f;
             charged = false;
@@ -656,11 +678,11 @@ namespace Ptc
                 if (!charged && chargeT >= CHARGE_T)
                 {
                     charged = true;
-                    SetBladeGlow(SPIN_COL, 3f);
+                    SetBladeGlow(Blood.Stained ? Blood.HOT : SPIN_COL, 3f);
                     Sfx.Play("charge", 1.6f, -4f);
-                    Fx.Burst(transform.position + Vector3.up * 0.9f, SPIN_COL, 24, 4f, 0.06f, 0.4f, 0f);
+                    Fx.Burst(transform.position + Vector3.up * 0.9f, Blood.Stained ? Blood.HOT : SPIN_COL, 24, 4f, 0.06f, 0.4f, 0f);
                 }
-                else if (charged) SetBladeGlow(SPIN_COL, 2.4f + Mathf.Sin(time * 18f) * 0.8f);
+                else if (charged) SetBladeGlow(Blood.Stained ? Blood.HOT : SPIN_COL, 2.4f + Mathf.Sin(time * 18f) * 0.8f);
                 return;
             }
             bool was = charged;
@@ -732,7 +754,7 @@ namespace Ptc
 
         public void PressDodge(Vector3 dir)
         {
-            if (parryOnly || finisher || blownT >= 0f || stamina < 1f || dodgeT > 0f || hp <= 0) return;
+            if (parryOnly || finisher || blownT >= 0f || stamina < 1f || dodgeT > 0f || hp <= 0 || biteT >= 0f) return;
             stamina -= 1f;
             var d = dir;
             if (d.magnitude < 0.1f) d = -Forward;
@@ -745,9 +767,9 @@ namespace Ptc
             squash = -0.15f;
             Pose(REST_SWING, REST_SWORD, 0.1f);
             Sfx.Play("dash");
-            Fx.Burst(transform.position + Vector3.up * 0.3f, Fx.C_CYAN, 10, 3f, 0.08f, 0.4f, 0f);
-            Fx.Ring(transform.position + Vector3.up * 0.06f, Fx.C_WHITE, 1.4f, true);   // 박차고 나간 자리의 먼지 고리
-            Fx.Afterimage(transform.position, 0.85f, Fx.C_CYAN, 0.3f);
+            Fx.Burst(transform.position + Vector3.up * 0.3f, Blood.Tint(Fx.C_CYAN), 10, 3f, 0.08f, 0.4f, 0f);
+            Fx.Ring(transform.position + Vector3.up * 0.06f, Blood.Tint(Fx.C_WHITE), 1.4f, true);   // 박차고 나간 자리의 먼지 고리
+            Fx.Afterimage(transform.position, 0.85f, Blood.Tint(Fx.C_CYAN), 0.3f);
         }
 
         void Pose(Vector3 sw, Vector3 sd, float dur)

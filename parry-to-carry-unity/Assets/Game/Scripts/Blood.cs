@@ -3,19 +3,19 @@ using UnityEngine;
 namespace Ptc
 {
     /// 혈인 계열(기획서 「계열과 각인 · 혈인」).
-    /// 기본 규칙: 플레이어가 주는 모든 공격 대미지(평타 · 강화 평타 · 회전베기 · 튕겨 낸 화살 · 되받아친 검기)의 30%(반올림)가
+    /// 기본 규칙: 플레이어가 주는 모든 공격 대미지(평타 · 강화 평타 · 회전베기 · 튕겨 낸 화살 · 되받아친 검기)의 50%(반올림)가
     ///   그 적에게 혈흔으로 쌓임. 회전베기가 맞으면 혈흔이 터져 쌓인 대미지가 한 번에 들어가고, 그 회전베기의 대미지는 터진 뒤 새로 쌓임.
     ///   혈흔은 마지막으로 쌓인 때부터 5초 뒤 사라짐. 혈흔 · 잔혈 · 혈폭 대미지는 다시 쌓이지 않음.
     /// 각인: 깊은 상처(축적 +10%) · 피의 선(강화 평타 · 회전베기는 1.5배로 쌓임) · 잔혈(터지고 1.5초 뒤 그 10%가 한 번 더) · 응고(유지 5 → 8초).
-    /// 공명 「혈폭」: 축적 +25%, 터질 때 반경 3m 안 다른 적도 그 절반을 받음(그 적의 혈흔은 안 터짐, 연쇄 없음).
+    /// 공명 「혈폭」: 축적 +25%, 터질 때 반경 5m 안 다른 적도 그 절반을 받음(그 적의 혈흔은 안 터짐, 연쇄 없음).
     /// 하이퍼아머(보스 연출 등)로 막히는 순간에는 터지지 않고 혈흔을 그대로 둠.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Blood
     {
         public static readonly Color COL = G.C("ff5a7a"), DARK = G.C("b0183c");
         public static readonly Color BAR = G.C("e8103c"), BAR_KILL = G.C("ffd3dc");   // 체력 막대의 혈흔 칸(터지면 쓰러뜨릴 만큼이면 옅은 분홍)
-        public const float RATE = 0.3f, DEEP_RATE = 0.1f, RES_RATE = 0.25f, LINE_K = 1.5f;
-        public const float LIFE = 5f, CLOT_LIFE = 8f, REM_DELAY = 1.5f, REM_K = 0.1f, RES_R = 3f, RES_K = 0.5f;
+        public const float RATE = 0.5f, DEEP_RATE = 0.1f, RES_RATE = 0.25f, LINE_K = 1.5f;
+        public const float LIFE = 5f, CLOT_LIFE = 8f, REM_DELAY = 1.5f, REM_K = 0.1f, RES_R = 5f, RES_K = 0.5f;
 
         static GameMain M => GameMain.I;
         public static bool On => M != null && M.lineage == Lineage.BLOOD;
@@ -52,6 +52,7 @@ namespace Ptc
             Deal(e, amt, dir, 1.15f);
             M.stats["blood_burst"]++;
             M.stats["blood_dmg"] += amt;
+            AddStack();   // 피로 물든: 혈흔이 터질 때마다 스택(한 번 휘두를 때 1개)
             LinFx.BloodSplat(at, 1.1f);   // 만화 핏방울 튀김 + 집중선 + 떨어지는 방울
             Fx.Burst(at, COL, 12, 5f, 0.07f, 0.4f, -10f);
             Sfx.Play("smash", 1.35f, -5f);
@@ -93,6 +94,7 @@ namespace Ptc
         public static void Update(float dt)
         {
             if (!On) return;
+            UpdateCombo(dt);
             foreach (var e in M.enemies)
             {
                 if (e == null || e.blood <= 0) continue;

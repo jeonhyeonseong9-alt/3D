@@ -63,7 +63,7 @@ namespace Ptc
         {
             I = this;
             Application.targetFrameRate = 120;
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -177,6 +177,7 @@ namespace Ptc
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
             lineage = null; engr.Clear(); resCount = 0; engrFloor = -1; huddle = false;   // 계열 · 각인도 모두 잃음
+            Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
             slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
@@ -939,20 +940,22 @@ namespace Ptc
             stats["parry"]++;
             if (charged) stats["parry_charged"]++;
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
-            Fx.Flare(pos, new Color(1f, 0.85f, 0.45f), 5.5f);
-            Fx.Burst(pos, Fx.C_YELLOW, 70, 11f, 0.07f, 0.7f);
-            Fx.Burst(pos, Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
-            Fx.Ring(pos, Fx.C_YELLOW, 3.2f);
-            Fx.Ring(pos, Color.white, 2f);
-            Fx.Ring(player.transform.position + Vector3.up * 0.1f, Fx.C_YELLOW, 3.6f, true);
+            // 혈인 피로 물든 뒤에는 플레이어 이펙트가 검붉은색(Blood.Tint). 적 신호 색은 그대로.
+            Fx.Flare(pos, Blood.Tint(new Color(1f, 0.85f, 0.45f)), 5.5f);
+            Fx.Burst(pos, Blood.Tint(Fx.C_YELLOW), 70, 11f, 0.07f, 0.7f);
+            Fx.Burst(pos, Blood.Stained ? Blood.HOT : Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
+            Fx.Ring(pos, Blood.Tint(Fx.C_YELLOW), 3.2f);
+            Fx.Ring(pos, Blood.Tint(Color.white), 2f);
+            Fx.Ring(player.transform.position + Vector3.up * 0.1f, Blood.Tint(Fx.C_YELLOW), 3.6f, true);
             if (charged)
             {
-                Fx.Ring(pos, Player.SPIN_COL, 4.2f);
-                Fx.Burst(pos, Player.SPIN_COL, 50, 10f, 0.07f, 0.6f);
+                Fx.Ring(pos, Blood.Stained ? Blood.HOT : Player.SPIN_COL, 4.2f);
+                Fx.Burst(pos, Blood.Stained ? Blood.HOT : Player.SPIN_COL, 50, 10f, 0.07f, 0.6f);
             }
+            if (Blood.Stained) LinFx.BloodDrip(pos, 6);
             bool barrage = boss != null && boss.InBarrage;
             Fx.ParryText(pos, charged, barrage);
-            Fx.ImpactLines(pos, new Color(1f, 0.97f, 0.88f, 0.9f), barrage ? 1.8f : 2.6f);
+            Fx.ImpactLines(pos, Blood.Tint(new Color(1f, 0.97f, 0.88f, 0.9f)), barrage ? 1.8f : 2.6f);
             float now = Time.realtimeSinceStartup;
             parryChain = now - lastParry < CHAIN_WINDOW ? parryChain + 1 : 0;
             lastParry = now;

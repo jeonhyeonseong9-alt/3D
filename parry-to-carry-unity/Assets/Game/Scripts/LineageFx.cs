@@ -24,15 +24,16 @@ namespace Ptc
         }
 
         /// 검기가 지나간 자리에 남는 잔상(옅은 하늘색 반달이 잠깐 남았다 사라짐)
-        public static void Ghost(Mesh crescent, Vector3 pos, Quaternion rot, Vector3 scale)
+        public static void Ghost(Mesh crescent, Vector3 pos, Quaternion rot, Vector3 scale, Color? color = null)
         {
-            var m = Fx.InkMat(G.A(Echo.COL, 0.4f));
+            var gc = color ?? Echo.COL;
+            var m = Fx.InkMat(G.A(gc, 0.4f));
             var r = Toon.AddMat(Fx.I.transform, crescent, m, pos, false);
             r.transform.rotation = rot;
             r.transform.localScale = scale;
             Tw.Run(r, 0.2f, k =>
             {
-                m.SetColor("_BaseColor", G.A(Echo.COL, 0.4f * (1f - k)));
+                m.SetColor("_BaseColor", G.A(gc, 0.4f * (1f - k)));
                 r.transform.localScale = new Vector3(scale.x * (1f + 0.25f * k), scale.y * (1f - 0.3f * k), scale.z);
             }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); });
         }
@@ -214,7 +215,7 @@ namespace Ptc
         }
 
         const int SPLAT_N = 3;
-        static readonly Mesh[] _splats = new Mesh[SPLAT_N];
+        static Mesh[] _splats = new Mesh[SPLAT_N];   // readonly + 초기값이면 AutoStaticsCleanup 생성기가 실패해 전체 정적 초기화가 빠짐
 
         /// 둥근 핏자국(XZ 평면, 가운데 반지름 약 0.8): 울퉁불퉁한 큰 방울 + 둘레 작은 방울들, 각각 잉크 테두리.
         /// 가운데 위쪽에 흰 반짝임. 그리는 순서(잉크 → 색 → 반짝임)대로 겹침.

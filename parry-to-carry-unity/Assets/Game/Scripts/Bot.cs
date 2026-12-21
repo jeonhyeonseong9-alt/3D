@@ -85,7 +85,7 @@ namespace Ptc
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]} quake={M.stats["echo_quake"]} bloodAdd={M.stats["blood_add"]} burst={M.stats["blood_burst"]} burstDmg={M.stats["blood_dmg"]} rem={M.stats["blood_rem"]} bres={M.stats["blood_res"]} spin={M.stats["spin"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state} bossBlood={M.boss.blood}" : "")} hp={p.hp} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]} quake={M.stats["echo_quake"]} bloodAdd={M.stats["blood_add"]} burst={M.stats["blood_burst"]} burstDmg={M.stats["blood_dmg"]} rem={M.stats["blood_rem"]} bres={M.stats["blood_res"]} frenzy={Blood.uses} stack={Blood.stacks} cleave={M.stats["blood_cleave"]} bheal={M.stats["blood_heal"]} spin={M.stats["spin"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state} bossBlood={M.boss.blood}" : "")} hp={p.hp} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
                 worstDt = 0f;
                 Debug.Log(Last);
             }
@@ -118,6 +118,7 @@ namespace Ptc
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
+            if (Blood.CanFrenzy) p.PressFrenzy();   // 혈인: 스택이 다 모이면 바로 피로 물든
             if (BossSpecial(M, p)) return;
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
             if (Projectiles(M, p) && threat == null) return;
