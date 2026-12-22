@@ -12,7 +12,7 @@ namespace Ptc
         static readonly Color INK = G.C("16111f");
         GameMain m;
         RectTransform root, worldLayer;
-        readonly List<Image> hearts = new List<Image>();
+        readonly List<Image> hearts = new List<Image>(), heartFills = new List<Image>();
         readonly List<Image> stam = new List<Image>();
         Image parryFill, flash, slowVeil;
         Text stat, lin, hint, clickHint, bannerMain, bannerSub;
@@ -55,7 +55,7 @@ namespace Ptc
             // 왼쪽 위: 하트 + 스태미나 + 패링 준비
             var panel = Rect("vitals", root, new Vector2(0, 1), new Vector2(0, 1), new Vector2(36, -32), new Vector2(330, 112));
             panel.pivot = new Vector2(0, 1);
-            for (int i = 0; i < Player.MAX_HP; i++)
+            for (int i = 0; i < Player.MAX_HP / Player.HEART; i++)
             {
                 var h = Img("heart", panel, Color.white);
                 h.sprite = heartSprite;
@@ -64,6 +64,12 @@ namespace Ptc
                 r.sizeDelta = new Vector2(40, 40);
                 r.anchoredPosition = new Vector2(22 + i * 48, -22);
                 hearts.Add(h);
+                h.color = new Color(0.25f, 0.2f, 0.32f, 0.9f);
+                var hf = Img("heart_fill", r, G.C("ff5c78"));   // 채워진 부분: 반 칸이면 왼쪽 절반만
+                hf.sprite = heartSprite;
+                hf.type = Image.Type.Filled; hf.fillMethod = Image.FillMethod.Horizontal; hf.fillOrigin = 0;
+                Stretch(hf.rectTransform);
+                heartFills.Add(hf);
             }
             for (int i = 0; i < 2; i++)
             {
@@ -421,12 +427,12 @@ namespace Ptc
             heartPop = Mathf.Max(heartPop - rd * 3f, 0f);
             for (int i = 0; i < hearts.Count; i++)
             {
-                bool full = i < p.hp;
-                hearts[i].color = full ? G.C("ff5c78") : new Color(0.25f, 0.2f, 0.32f, 0.9f);
+                heartFills[i].fillAmount = Mathf.Clamp01((p.hp - i * Player.HEART) / (float)Player.HEART);
+                bool lost = i == p.hp / Player.HEART;   // 방금 닳은 칸
                 float s = 1f;
-                if (i == p.hp && heartPop > 0f) s = 1f + heartPop * 0.35f;
+                if (lost && heartPop > 0f) s = 1f + heartPop * 0.35f;
                 hearts[i].rectTransform.localScale = Vector3.one * s;
-                hearts[i].rectTransform.localRotation = Quaternion.Euler(0, 0, i == p.hp ? Mathf.Sin(heartPop * 30f) * 12f * heartPop : 0f);
+                hearts[i].rectTransform.localRotation = Quaternion.Euler(0, 0, lost ? Mathf.Sin(heartPop * 30f) * 12f * heartPop : 0f);
             }
             for (int i = 0; i < relicSlots.Count; i++)
             {

@@ -141,7 +141,7 @@ namespace Ptc
                 Move(away * DASH_SPEED * (1f - 0.5f * t / DASH_TIME));
                 bool blocked = (transform.position - before).magnitude < DASH_SPEED * dt * 0.3f;
                 ghostT -= dt;
-                if (ghostT <= 0f) { ghostT = 0.05f; Ghosts.Snap(vis, G.C("ff9a4a"), G.C("c04a1a"), 0.3f, false); }
+                if (ghostT <= 0f) { ghostT = 0.05f; Ghosts.Snap(vis, G.C("ff9a4a"), G.C("c04a1a"), 0.3f); }
                 if (t >= DASH_TIME || (t > 0.1f && blocked)) StartWave();
                 return;
             }

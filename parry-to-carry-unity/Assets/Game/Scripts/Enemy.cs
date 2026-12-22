@@ -145,25 +145,12 @@ namespace Ptc
             if (hasToken) { hasToken = false; M.ReleaseToken(this); }
         }
 
-        /// 공격 타이밍 섬광: 큰 십자 빛 + 전용 효과음(빨강이면 이때 패링, 노랑이면 이때 회피)
+        /// 공격 타이밍 섬광: 잉크 테두리 별 + 고리 + 전용 효과음(빨강이면 이때 패링, 노랑이면 이때 회피)
         protected void FlashCue(Vector3 pos, string k)
         {
-            if (Signals.Cartoon)   // 시안(사용자 확인 전에는 꺼 둠)
-            {
-                CartoonFx.Cue(pos, k == "blue" ? BLUE : k == "red" ? RED : YELLOW, k == "blue" ? 1.35f : 1f);
-                if (k == "blue") { Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f); }
-                else Sfx.Play(k == "red" ? "glint" : "glint_y");
-                return;
-            }
-            if (k == "blue")
-            {
-                Fx.Flare(pos, Color.Lerp(BLUE, Color.white, 0.15f), 5f);
-                Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f);
-                return;
-            }
-            var c = k == "red" ? RED : YELLOW;
-            Fx.Flare(pos, Color.Lerp(c, Color.white, 0.1f), k == "red" ? 3.6f : 4.2f);
-            Sfx.Play(k == "red" ? "glint" : "glint_y");
+            CartoonFx.Cue(pos, k == "blue" ? BLUE : k == "red" ? RED : YELLOW, k == "blue" ? 1.35f : 1f);
+            if (k == "blue") { Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f); }
+            else Sfx.Play(k == "red" ? "glint" : "glint_y");
         }
 
         protected virtual void Die()

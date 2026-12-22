@@ -267,7 +267,7 @@ namespace Ptc
                 var id = offer[i];
                 if (id == Lineage.HEAL_CARD)
                 {
-                    player.hp = Mathf.Min(player.hp + 1, Player.MAX_HP);
+                    player.Heal(Player.HEART);
                     Sfx.Play("heal");
                     hud.Banner("회복", "하트 +1", G.C("ff7a9a"), 0.9f);
                 }
@@ -298,7 +298,7 @@ namespace Ptc
                 OpenEngrPick(forced);
                 return;
             }
-            player.hp = Mathf.Min(player.hp + 2, Player.MAX_HP);
+            player.Heal(2 * Player.HEART);
             stats["chests"]++;
             Sfx.Play("heal");
             Fx.Burst(top, Fx.C_PINK, 24, 4f, 0.08f);
@@ -628,7 +628,7 @@ namespace Ptc
         {
             state = "cleared";
             level.OpenGate();
-            if (player.hp < Player.MAX_HP) { player.hp++; Sfx.Play("heal", 1f, -4f); }
+            if (player.Heal(Player.HEART)) Sfx.Play("heal", 1f, -4f);
             if (IsBossFloor)
             {
                 level.SpawnChest();   // 보스 층: 출구 앞에 회복 물약 상자

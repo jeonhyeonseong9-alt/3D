@@ -167,8 +167,6 @@ namespace Ptc
             it.held = 0f;
         }
 
-        /// 힘을 모음: 물방울꼴 선들이 가운데로 빨려 듦
-        public static void Gather(Vector3 pos, float size, float dur) => Draw(GATHER, Near(pos, 0.3f), size, dur, Fx.C_WHITE, T(B1), T(B2), 2);
 
         /// 바닥에 눕힌 별(박차고 나간 자리)
         public static void GroundStar(Vector3 at, float size, float dur)
@@ -264,9 +262,6 @@ namespace Ptc
             var s = Foe(IMPACT, new Vector3(pos.x, 0.07f, pos.z), radius * 0.75f, 0.36f, G.C("fffbe0"), T(EY1), T(EY2), -1);
             s.m.SetVector("_P", new Vector4(11, 0, 0, 0)); Flat(s);
         }
-
-        /// 회피 출발점 바닥의 홀로그램 받침(얇은 고리)
-        public static void HoloPad(Vector3 pos, float size) => Flat(Draw(RING, new Vector3(pos.x, 0.07f, pos.z), size, 0.3f, Fx.C_WHITE, G.C("5fdcff"), G.C("2f6bff"), -2));
 
         /// 화살 · 단검이 부딪혀 사라짐
         public static void EnemyPop(Vector3 pos, float size, bool yellow)

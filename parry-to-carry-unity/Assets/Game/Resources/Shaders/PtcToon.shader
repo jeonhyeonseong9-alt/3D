@@ -1,4 +1,4 @@
-// 패투캐 코믹 재질: 셀 음영 + 망점(하프톤) 그림자 + 딱 끊긴 하이라이트 · 림 + 횃불 + 그림자 + 잉크 테두리(뒤집힌 껍질)
+// 패투캐 코믹 재질: 색면 3단(밝은 면 · 본색 · 보랏빛 그림자, 이펙트와 같은 방식) + 경계 망점 + 딱 끊긴 하이라이트 · 림 + 횃불 + 그림자 + 잉크 테두리(뒤집힌 껍질)
 Shader "Ptc/Toon"
 {
     Properties
@@ -83,13 +83,25 @@ Shader "Ptc/Toon"
                 return o;
             }
 
-            // 빛 → 밝기: 밝은 면 · 그림자 면은 평평하게, 둘이 만나는 좁은 띠에만 망점(만화 인쇄).
-            // 2026-12-22 사용자: 망점이 많아 눈이 아픔 · 색을 더 밝게 → 띠 폭 0.22 → 0.1, 점 진하기 0.45 → 0.25, 그림자 0.55 / 0.3 → 0.75 / 0.5
-            half Shade(float4 cs, half x)
+            // 빛 → 색면: 밝은 면 · 본색 · 그림자가 딱 끊기고, 본색과 그림자가 만나는 좁은 띠에만 옅은 망점(만화 인쇄).
+            // 그림자는 검게 죽지 않고 보랏빛으로 물듦(2026-12-23 3단계). 망점 폭 · 진하기는 2026-12-22 사용자 조정값(눈이 아프지 않게).
+            half3 Shade(float4 cs, half x)
             {
-                half t1 = saturate((0.5h - x) / 0.1h);
-                half k = 1.0h - 0.25h * Halftone(cs, t1, 0.0);
-                return x < 0.02h ? 0.5h : k;
+                if (x < 0.02h) return half3(0.50h, 0.42h, 0.74h);
+                if (x > 0.9h) return 1.0h + 0.14h * _Spec;
+                return lerp(half3(1, 1, 1), half3(0.74h, 0.67h, 0.98h), Halftone(cs, saturate((0.5h - x) / 0.1h), 0.0));
+            }
+
+            // 색면 가장자리를 손으로 오린 것처럼 살짝 흔듦(월드 좌표라 카메라가 움직여도 그대로)
+            half Wobble(float3 p) { return (half)(sin(p.x * 2.3 + p.y * 3.1 + 1.7 * sin(p.z * 1.9)) * sin(p.z * 2.7 - p.y * 2.2 + 1.3 * sin(p.x * 1.6))); }
+
+            // 횃불처럼 센 빛: 여러 개를 합친 뒤 색면으로 나눔(겹친 테두리가 얼룩처럼 보이지 않게 윤곽은 한 겹).
+            // 가득 → (망점 띠) → 절반 → 부드럽게 사라짐
+            half Pool(float4 cs, half k)
+            {
+                if (k > 0.3h) return 1.0h;
+                if (k > 0.15h) return 1.0h - 0.56h * Halftone(cs, saturate((0.3h - k) / 0.05h), 0.25);
+                return 0.44h * k / 0.15h;
             }
 
             float Hash21(float2 p) { p = frac(p * float2(123.34, 456.21)); p += dot(p, p + 45.32); return frac(p.x * p.y); }
@@ -153,12 +165,14 @@ Shader "Ptc/Toon"
                 Light ml = GetMainLight(TransformWorldToShadowCoord(i.ws));
                 half nl = saturate(dot(n, ml.direction));
                 half L = nl * ml.shadowAttenuation;
-                half lit = Shade(i.cs, L);
-                half3 c = amb + baseC * ml.color * lit;
+                half3 tone = Shade(i.cs, L);
+                half lit = Luminance(tone);
+                half3 c = amb + baseC * ml.color * tone;
                 #if defined(_ADDITIONAL_LIGHTS)
                 InputData inputData = (InputData)0;
                 inputData.positionWS = i.ws;
                 inputData.normalizedScreenSpaceUV = GetNormalizedScreenSpaceUV(i.cs);
+                half3 poolC = 0; half poolK = 0;
                 uint cnt = GetAdditionalLightsCount();
                 #if USE_CLUSTER_LIGHT_LOOP
                 [loop] for (uint li = 0; li < min(URP_FP_DIRECTIONAL_LIGHTS_COUNT, MAX_VISIBLE_LIGHTS); li++)
@@ -171,18 +185,18 @@ Shader "Ptc/Toon"
                     Light l = GetAdditionalLight(lightIndex, i.ws, half4(1,1,1,1));
                     half a = l.distanceAttenuation * l.shadowAttenuation;
                     half k = saturate(dot(n, l.direction)) * a;
-                    // 횃불 빛: 가까운 곳은 평평하게 밝고, 빛 웅덩이 가장자리 띠에만 망점, 그 밖은 빛 없음
-                    // (2026-12-22: 망점 띠를 좁히고 점을 옅게, 띠 밖은 부드럽게 사라짐)
-                    half b = k > 0.3h ? 1.0h : (k > 0.18h ? 1.0h - 0.45h * Halftone(i.cs, saturate((0.3h - k) / 0.12h), 0.25) : 0.55h * k / 0.18h);
-                    c += baseC * l.color * b * min(a * 4.0h, 1.0h);
+                    half mx = max(l.color.r, max(l.color.g, l.color.b)), mn = min(l.color.r, min(l.color.g, l.color.b));
+                    half s = smoothstep(0.82h, 0.92h, 1.0h - mn / max(mx, 0.001h));   // 색이 옅은 빛(플레이어 둘레 · 상자)은 부드럽게: 따라다니는 웅덩이가 안 생김
+                    poolC += l.color * k * s; poolK += k * s;
+                    c += baseC * l.color * min(k / 0.3h, 1.0h) * (1.0h - s);
                 LIGHT_LOOP_END
+                if (poolK > 0.002h) c += baseC * poolC / poolK * Pool(i.cs, max(poolK + 0.03h * Wobble(i.ws) * saturate(poolK * 8.0h), 0.0h));
                 #endif
                 if (_Scratch > 0.5h) c = ScratchWall(c, baseC, i.ws, n);
                 // 캐릭터는 색을 조금 더 선명하게(채도 +18%)
                 if (_Spec > 0.5h) { half lm = Luminance(c); c = max(lerp(lm.xxx, c, 1.18h), 0.0h); }
                 half fres = 1.0h - saturate(dot(n, vdir));
-                // 배경: 예전처럼 부드러운 림. 캐릭터: 딱 끊긴 림 + 하이라이트 점(만화 광택)
-                c += baseC * pow(fres, 3.0h) * 0.35h * (0.4h + 0.6h * lit) * (1.0h - _Spec);
+                // 캐릭터만 딱 끊긴 림 + 하이라이트 점(만화 광택). 배경은 색면만.
                 half rimK = smoothstep(0.58h, 0.62h, fres);
                 c += (baseC * 0.6h + 0.08h) * rimK * 0.55h * _Spec;
                 half nh = saturate(dot(n, normalize(ml.direction + vdir)));
@@ -212,7 +226,10 @@ Shader "Ptc/Toon"
                 float3 ws = TransformObjectToWorld(i.pos.xyz);
                 float3 nw = normalize(TransformObjectToWorldNormal(i.n));
                 float dist = length(_WorldSpaceCameraPos - ws);
-                ws += nw * _Outline * 1.2 * clamp(dist / 6.0, 0.75, 2.4);
+                // 손으로 그은 선처럼 굵기가 천천히 변함(물체 좌표라 움직여도 선이 떨리지 않음)
+                float3 q = i.pos.xyz * float3(length(UNITY_MATRIX_M._m00_m10_m20), length(UNITY_MATRIX_M._m01_m11_m21), length(UNITY_MATRIX_M._m02_m12_m22));
+                float hand = 1.05 + 0.45 * sin(q.x * 6.1 + q.y * 4.3) * sin(q.y * 5.7 + q.z * 6.9 + 1.3);
+                ws += nw * _Outline * 1.2 * hand * clamp(dist / 6.0, 0.75, 2.4);
                 o.cs = TransformWorldToHClip(ws);
                 o.fog = ComputeFogFactor(o.cs.z);
                 return o;

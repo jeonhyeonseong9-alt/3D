@@ -17,8 +17,6 @@ namespace Ptc
         protected Color skinCol = G.C("7fcf6a"), gripCol = G.C("8a5a3c");
         protected Transform weapon;
         protected float swingDir = 1f;
-        Transform ring, aura, disc;
-        Material ringMat, auraMat, discMat;
         Quaternion weaponRot = Quaternion.identity;
 
         public virtual float WindDur => kind == "red" ? WIND_RED : WIND_YELLOW;
@@ -52,15 +50,7 @@ namespace Ptc
                 tooth.transform.localRotation = G.R(Mathf.PI, 0, 0);
             }
             weapon = MakeBlade(G.P(0.55f, 0.6f, -0.05f), 0.62f);
-            ringMat = Toon.Unshaded(new Color(1f, 0.82f, 0.15f, 0f));
-            ring = Toon.AddMat(transform, Toon.Torus(SPIN_R - 0.12f, SPIN_R), ringMat, new Vector3(0, 0.05f, 0), false).transform;
             hop = Random.value * Mathf.PI * 2f;
-            auraMat = Toon.Unshaded(new Color(1f, 0.85f, 0.2f, 0f), Toon.Blend.Add);
-            aura = Toon.AddMat(transform, Toon.Sphere(0.95f, 24), auraMat, new Vector3(0, 0.65f, 0), false).transform;
-            aura.gameObject.SetActive(false);
-            discMat = Toon.Unshaded(new Color(1f, 0.8f, 0.15f, 0f));
-            disc = Toon.AddMat(transform, Toon.Cyl(SPIN_R, SPIN_R, 0.02f, 40), discMat, new Vector3(0, 0.04f, 0), false).transform;
-            disc.gameObject.SetActive(false);
             Decorate();
             CollectMats(body);
         }
@@ -89,7 +79,6 @@ namespace Ptc
             weaponRot = Quaternion.identity;
             if (weapon) weapon.localRotation = Quaternion.identity;
             body.localRotation = Quaternion.identity;
-            ringMat.SetColor("_BaseColor", new Color(1f, 0.82f, 0.15f, 0f));
             ChargeOff();
         }
 
@@ -98,7 +87,6 @@ namespace Ptc
         protected override void Die()
         {
             ChargeOff();
-            ring.gameObject.SetActive(false);
             base.Die();
         }
 
@@ -245,7 +233,6 @@ namespace Ptc
             {
                 var q0 = body.localRotation;
                 Tw.Run(this, 0.25f, k => body.localRotation = q0 * G.R(0, -Mathf.PI * 2f * k, 0));
-                ringMat.SetColor("_BaseColor", new Color(1f, 0.82f, 0.15f, 0f));
                 ChargeOff();
                 Fx.Ring(transform.position + Vector3.up * 0.15f, new Color(1f, 0.85f, 0.3f), SPIN_R, true);
                 Sfx.Play("smash", 0.8f);
@@ -302,25 +289,13 @@ namespace Ptc
         void Charge(float k, float dt)
         {
             float e = 1f - Mathf.Pow(1f - k, 2f);
-            if (Signals.Cartoon)   // 시안: 바닥 표시 하나로
-            {
-                if (!sigMark) sigMark = Telegraph.Make(Telegraph.Kind.Circle, YELLOW);
-                sigMark.Circle(transform.position, SPIN_R, e, k);
-            }
+            if (!sigMark) sigMark = Telegraph.Make(Telegraph.Kind.Circle, YELLOW);
+            sigMark.Circle(transform.position, SPIN_R, e, k);
             weaponRot = G.R(0, 0, Mathf.Lerp(0f, -1.7f, e));
             body.localRotation = G.R(0, Mathf.Lerp(0f, 1.1f, e), 0);
             float shake = Mathf.Sin(t * (30f + 40f * k)) * 0.05f * k;
             body.localScale = new Vector3(1f + 0.18f * e + shake, 1f - 0.16f * e, 1f + 0.18f * e - shake);
             body.localPosition = new Vector3(body.localPosition.x, 0f, 0f);
-            ringMat.SetColor("_BaseColor", new Color(1f, 0.82f, 0.15f, 0.3f + 0.55f * k));
-            ring.localScale = Vector3.one * Mathf.Lerp(0.75f, 1f, e);
-            disc.gameObject.SetActive(!Signals.Cartoon);
-            discMat.SetColor("_BaseColor", new Color(1f, 0.8f, 0.15f, 0.08f + 0.2f * k));
-            disc.localScale = new Vector3(Mathf.Max(e, 0.02f), 1f, Mathf.Max(e, 0.02f));
-            aura.gameObject.SetActive(!Signals.Cartoon);
-            if (Signals.Cartoon) ringMat.SetColor("_BaseColor", Color.clear);
-            auraMat.SetColor("_BaseColor", new Color(1f, 0.85f, 0.2f, 0.06f + 0.32f * k));
-            aura.localScale = Vector3.one * (0.8f + 0.5f * e + Mathf.Sin(t * 22f) * 0.06f * k);
             sparkT -= dt;
             if (sparkT <= 0f)
             {
@@ -335,9 +310,6 @@ namespace Ptc
         void ChargeOff()
         {
             if (sigMark) { sigMark.Vanish(); sigMark = null; }
-            if (aura == null) return;
-            aura.gameObject.SetActive(false);
-            disc.gameObject.SetActive(false);
             body.localScale = Vector3.one;
         }
     }

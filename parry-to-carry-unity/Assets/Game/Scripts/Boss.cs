@@ -199,10 +199,10 @@ namespace Ptc
 
         public override void TakeDamage(int dmg, Vector3 dir, bool big)
         {
-            if (dead) return;
+            if (dead || turning == 2) return;
             if (ArmorNow == "hyper") { if (!Quiet) ArmorPop(); return; }
             hp -= dmg;
-            if (Quiet) { if (hp <= 0) { hp = 1; } else if (!phase2 && hp <= maxHp * PHASE2_K) StartRoar(true); return; }   // 지진 같은 약한 지속 피해로는 쓰러지지 않음(최후의 발악은 직접 친 공격으로)
+            if (Quiet) { if (hp <= 0) { hp = 1; } else if (!phase2 && hp <= maxHp * PHASE2_K) turning = 1; return; }   // 지진 같은 약한 지속 피해로는 쓰러지지 않음(최후의 발악은 직접 친 공격으로)
             if (ArmorNow == "super") ArmorPop();
             else knock = G.Flat(dir).normalized * (big ? 1.2f : 0.5f);
             Flash();
@@ -212,10 +212,21 @@ namespace Ptc
             if (hp <= 0)
             {
                 hp = 0;
-                if (finalReady) StartGroggy();   // 연타에 실패해 다시 일어선 뒤: 바로 연타 단계
-                else StartBarrage();             // 최후의 발악(패링 전용 난타)
+                turning = 2;
             }
-            else if (!phase2 && hp <= maxHp * PHASE2_K) StartRoar(true);
+            else if (!phase2 && hp <= maxHp * PHASE2_K) turning = 1;
+        }
+
+        /// 체력이 경계를 넘어 다음 국면으로 가야 함(1 = 2페이즈 포효, 2 = 쓰러짐). 바로 바꾸지 않고 프레임 끝(LateUpdate)에 바꿈:
+        /// 패링 충격파처럼 녹타 자신의 공격 처리 도중에 맞으면, 뒤이은 「패링당함」 처리가 새 국면을 덮어써 난타가 취소됐었음.
+        int turning;
+        void Turn()
+        {
+            int k = turning;
+            turning = 0;
+            if (k == 1) { StartRoar(true); return; }
+            if (finalReady) StartGroggy();   // 연타에 실패해 다시 일어선 뒤: 바로 연타 단계
+            else StartBarrage();             // 최후의 발악(패링 전용 난타)
         }
 
         /// 아머로 막았을 때: 몸이 살짝 번쩍이고 둔탁한 소리
@@ -258,7 +269,7 @@ namespace Ptc
         void Ghost(float dt, float every = 0.04f)
         {
             ghostT -= dt;
-            if (ghostT <= 0f) { ghostT = every; Ghosts.Snap(vis, GHOST, GHOST_D, 0.32f, false); }
+            if (ghostT <= 0f) { ghostT = every; Ghosts.Snap(vis, GHOST, GHOST_D, 0.32f); }
         }
 
         bool PathClear(Vector3 from, Vector3 to) => !NavMesh.Raycast(from, to, out _, Level.ENEMY_AREAS);
@@ -277,6 +288,7 @@ namespace Ptc
         void LateUpdate()
         {
             if (dead || body == null) return;
+            if (turning > 0) Turn();
             float dt = Time.deltaTime;
             float k = 1f - Mathf.Exp(-poseRate * dt);
             curR = Vector3.Lerp(curR, poseR, k);
@@ -927,7 +939,7 @@ namespace Ptc
 
         void Vanish()
         {
-            Ghosts.Snap(vis, GHOST, GHOST_D, 0.45f, false);
+            Ghosts.Snap(vis, GHOST, GHOST_D, 0.45f);
             CartoonFx.Smoke(transform.position + Vector3.up, 1.6f, SMOKE, SMOKE_D);
             Sfx.Play("vanish", 0.9f);
             Show(false);
@@ -1132,7 +1144,7 @@ namespace Ptc
                 }
                 if (bp != ctr)
                 {
-                    Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
+                    Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f);
                     Sfx.Play("vanish", 1.2f, -3f);
                     transform.position = new Vector3(bp.x, 0f, bp.z);
                 }
@@ -1266,7 +1278,7 @@ namespace Ptc
                     if (!blinked)
                     {
                         blinked = true;
-                        Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
+                        Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f);
                         CartoonFx.Smoke(blinkPos + Vector3.up * 1.2f, 1.2f, SMOKE, SMOKE_D);
                         Sfx.Play("vanish", 1.5f, -4f);
                     }
@@ -1375,7 +1387,7 @@ namespace Ptc
             }
             s.ang = ang;
             var u2 = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
-            if (Vector3.Distance(transform.position, M.cam.transform.position) > 4.5f) Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
+            if (Vector3.Distance(transform.position, M.cam.transform.position) > 4.5f) Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f);
             bFrom = pp + u2 * far;
             bTo = pp + u2 * near;
             bAfter = pp - u2 * 3.4f;
@@ -1465,7 +1477,7 @@ namespace Ptc
                 M.stats["barrage_hit"]++;
                 p.BarrageHurt(vol ? flyFrom : transform.position);
             }
-            if (M.botOn) Debug.Log($"PTC_BARRAGE {bi}/{plan.Count} move={mv} parried={parried} parryOn={p.parryOn} hp={p.hp}");
+            if (M.botOn) Debug.Log($"PTC_BARRAGE {bi}/{plan.Count} move={mv} parried={parried} parryOn={p.parryOn} hp={p.hp * 0.5f}");
             if (M.state != "play") return;
             if (mv == "pass")
             {

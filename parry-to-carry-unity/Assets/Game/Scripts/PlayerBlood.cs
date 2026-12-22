@@ -226,22 +226,25 @@ namespace Ptc
             if (biteT < 0f) return null;
             biteT += dt;
             visRotX = Mathf.Lerp(visRotX, -0.32f, G.Damp(18f, dt));   // 앞으로 몸을 던짐
-            if (biteT >= BITE_START + BITE_DASH && !biteHit) DoBite();
+            if (biteT >= BITE_START + BITE_DASH && !biteHit) { Smear.End(); DoBite(); }
             if (biteT >= BITE_END) { biteT = -1f; Pose(REST_SWING, REST_SWORD, 0.2f); return null; }
             if (biteT >= BITE_START && biteT < BITE_START + BITE_DASH)
             {
-                if (!dashOut) DashLaunch(biteDir, 1.5f);
+                if (!dashOut) DashLaunch(biteDir, 2.4f);
                 if (Random.value < 0.6f) Fx.Drop(transform.position + Vector3.up * Random.Range(0.4f, 1.1f), -biteDir * 2f + Vector3.up, Blood.CRIMSON, 0.06f);
                 return biteDir * (Blood.BITE_LEN * Blood.ReachMul / BITE_DASH);
             }
             return Vector3.zero;
         }
 
+        static int Alive() { int n = 0; foreach (var e in M.enemies) if (e != null && !e.dead) n++; return n; }
+
         void DoBite()
         {
             biteHit = true;
             var end = transform.position;
-            bool hit = false, fell = false;
+            bool hit = false;
+            int before = Alive();
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
@@ -252,8 +255,8 @@ namespace Ptc
                 if (Vector3.Distance(ep, a + ab * u) > 1.3f + e.radius) continue;   // 턱 폭 2m에 맞춤
                 Blood.Hit(e, G.Roll(Blood.DMG_BITE) + Blood.BonusDmg, biteDir, true, heavy: true, spin: true);
                 hit = true;
-                fell |= e.dead;
             }
+            int fell = before - Alive();   // 물기 한 번에 쓰러진 수(같이 터진 혈흔 포함)
             if (jaws) jaws.Snap();
             var jp = end + biteDir * 1.25f + Vector3.up * 0.95f;   // 턱 가운데(섬광 · 빛줄기는 턱이 맡음)
             Sfx.Play("smash", 1.25f, -1f);
@@ -261,20 +264,19 @@ namespace Ptc
             Fx.Burst(jp, Blood.CRIMSON, 26, 7f, 0.08f, 0.5f);
             Fx.Burst(jp, Blood.HOT, 10, 5f, 0.06f, 0.4f);
             LinFx.BloodSplat(jp, 1.3f);
-            if (fell) ComicWord.Say(ComicWord.W.Chomp, jp + Vector3.up * 0.9f, 1.15f);
+            if (fell > 0) ComicWord.Say(ComicWord.W.Chomp, jp + Vector3.up * 0.9f, 1.15f);
             M.AddShake(0.45f);
             if (hit)
             {
                 M.OnPlayerHitEnemy(true);
-                if (Random.value < Blood.BITE_HEAL_P && hp < MAX_HP)
+                if (fell >= Blood.BITE_HEAL_KILLS && Heal(1))
                 {
-                    hp++;
                     Sfx.Play("heal", 1f, -4f);
-                    M.hud.PopText(Chest + Vector3.up, "+1", Blood.HOT, 0.9f);
+                    M.hud.PopText(Chest + Vector3.up, "+0.5", Blood.HOT, 0.9f);
                     M.stats["blood_heal"]++;
                 }
             }
-            if (M.botOn) Debug.Log($"PTC_BLOOD bite hit={hit}");
+            if (M.botOn) Debug.Log($"PTC_BLOOD bite hit={hit} fell={fell} hp={hp * 0.5f}");
         }
     }
 

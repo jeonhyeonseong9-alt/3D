@@ -17,7 +17,7 @@ namespace Ptc
         public const float PARRY_RECOVER = 0.35f, PARRY_BUFFER = 0.35f;
         const float DODGE_SPEED = 19.9f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
         public const float STAMINA_MAX = 2f, STAMINA_REGEN = 1f;
-        public const int MAX_HP = 5;
+        public const int HEART = 2, MAX_HP = 5 * HEART;   // 체력은 반 칸 단위(하트 1칸 = 2)
         static readonly Color SKIN = G.C("ffe1cc"), HAIR = G.C("f2789f"), DRESS = G.C("5b7cff"), BLADE = G.C("dfe8ff");
         public static readonly Color EMP_COL = G.C("ffcf4a");
         static readonly Vector3 REST_SWING = new Vector3(0, -0.25f, 0), REST_SWORD = new Vector3(-0.55f, 0f, -0.35f);
@@ -184,7 +184,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
-            dashOn = false; Ghosts.Clear();
+            Smear.Clear(); Ghosts.Clear();
         }
 
         /// 큰 몸(보스)에 밀려남
@@ -368,7 +368,7 @@ namespace Ptc
             Vector3 h = hv - lastPush;
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
-h = DashStep(dt);   // 웅크렸다가 튀어 나감
+                h = DashStep(dt);   // 웅크렸다가 튀어 나감
             else
             {
                 float mult = 1f;
@@ -383,7 +383,6 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
             var before = transform.position;
             cc.Move(hv * dt);
             var p = transform.position; p.y = 0f; transform.position = p;
-            DashFollow(Biting ? 1.5f : 1f);
             // 벽에 막힌 만큼은 속도에서 빼서(Godot move_and_slide처럼) 벽을 미는 관성이 쌓이지 않게
             var moved = G.Flat(transform.position - before) / dt;
             if (moved.magnitude < G.Flat(hv).magnitude * 0.98f) hv = moved;
@@ -734,7 +733,7 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
         {
             if ((dodgeT > 0f && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
-            hp = Mathf.Max(hp - dmg, 0);
+            hp = Mathf.Max(hp - dmg * HEART, 0);   // dmg는 하트 칸 수
             invuln = 0.8f;
             var away = G.Flat(transform.position - from);
             if (away.magnitude > 0.01f) push = away.normalized * (6f + dmg * 2f);
@@ -763,6 +762,14 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
             CancelAttack();
             Pose(REST_SWING, REST_SWORD, 0.1f);
             DashGather();
+        }
+
+        /// 회복(half = 하트 반 칸 수). 실제로 찼으면 true.
+        public bool Heal(int half)
+        {
+            if (hp <= 0 || hp >= MAX_HP) return false;
+            hp = Mathf.Min(hp + half, MAX_HP);
+            return true;
         }
 
         void Pose(Vector3 sw, Vector3 sd, float dur)
@@ -805,7 +812,7 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
         {
             if (hp <= 0) return;
             if (ShieldBlock()) return;
-            hp = Mathf.Max(hp - 1, 0);
+            hp = Mathf.Max(hp - HEART, 0);
             invuln = 0f;
             var away = G.Flat(transform.position - from);
             if (away.magnitude > 0.01f) push = away.normalized * 2f;
