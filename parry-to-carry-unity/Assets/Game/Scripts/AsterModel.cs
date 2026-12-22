@@ -79,7 +79,7 @@ namespace Ptc
                 int na = r.ReadInt32();
                 for (int i = 0; i < na; i++) { var an = Str(r); var av = V3(r); av.z -= Back(av.z); anchors[an] = av; }
             }
-            if (!eyes) eyes = Resources.Load<Texture2D>("Models/AsterEyes");
+            if (!eyes) eyes = AddGlint(Resources.Load<Texture2D>("Models/AsterEyes"));
             return true;
         }
 
@@ -146,6 +146,41 @@ namespace Ptc
                 pos[i].z = z - Back(z) - p.pivot.z;
                 if (z < 0.12f && z > -0.18f) nor[i] = new Vector3(nor[i].x, nor[i].y, nor[i].z / (1f + DEEPEN)).normalized;
             }
+        }
+
+        /// 눈동자에 작은 안광(사용자 2026-12-23): 왼쪽 위 큰 점 + 오른쪽 아래 작은 점. 원본 그림은 두고 실행 중 복사본에만 그림.
+        static Texture2D AddGlint(Texture2D src)
+        {
+            if (!src) return null;
+            int w = src.width, h = src.height;
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            var prev = RenderTexture.active;
+            Graphics.Blit(src, rt);
+            RenderTexture.active = rt;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, true) { name = "AsterEyesGlint", wrapMode = src.wrapMode, anisoLevel = 4 };
+            t.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            foreach (float u in new[] { 0.282f, 0.658f })   // 두 눈동자의 왼쪽(화면 기준)
+            {
+                Dot(t, u, 0.312f, 0.0165f, 0.0225f);
+                Dot(t, u + 0.062f, 0.247f, 0.0085f, 0.0105f);
+            }
+            t.Apply(true, true);
+            return t;
+        }
+
+        /// 가장자리가 부드러운 흰 타원(좌표 · 크기는 그림 크기에 대한 비율)
+        static void Dot(Texture2D t, float u, float v, float ru, float rv)
+        {
+            int w = t.width, h = t.height;
+            for (int y = (int)((v - rv) * h) - 1; y <= (v + rv) * h + 1; y++)
+                for (int x = (int)((u - ru) * w) - 1; x <= (u + ru) * w + 1; x++)
+                {
+                    float dx = (x / (float)w - u) / ru, dy = (y / (float)h - v) / rv;
+                    float a = Mathf.Clamp01((1f - Mathf.Sqrt(dx * dx + dy * dy)) * ru * w * 0.7f);
+                    if (a > 0f) t.SetPixel(x, y, Color.Lerp(t.GetPixel(x, y), Color.white, a));
+                }
         }
 
         static string Str(BinaryReader r) { int n = r.ReadInt32(); return System.Text.Encoding.UTF8.GetString(r.ReadBytes(n)); }
