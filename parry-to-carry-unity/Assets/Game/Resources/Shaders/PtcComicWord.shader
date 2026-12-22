@@ -20,7 +20,7 @@ Shader "Ptc/ComicWord"
         {
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite Off ZTest Always Cull Off
+            ZWrite Off ZTest LEqual Cull Off
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag

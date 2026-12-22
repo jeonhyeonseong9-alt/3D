@@ -229,63 +229,49 @@ namespace Ptc
         Material mat;
         float age, size, tilt;
         bool cutDone;
-        float halfW, shiftY;
-        Vector3 at;
-        const float REF_DIST = 7f;   // 이 거리에서 본 크기로 고정(가까운 보스 머리 위에서도 화면을 넘지 않게)
+        float halfW;
+        const float SCALE = 0.58f;   // 전체 크기(사용자 2026-12-22: 커서 패링이 가려짐)
 
-        /// 화면에서 자리 잡기: 거리와 상관없이 같은 크기, 화면 안에 머물고, 떠 있는 「PARRY!」와 겹치면 위(자리가 없으면 아래)로 비킴
-        void Place(Camera cam)
+        /// 뜨는 순간 한 번만 자리를 정함: 「PARRY!」와 겹치면 위로 비킴. 그 뒤로는 게임 공간에 그대로 박혀 있음(카메라를 돌리면 화면 밖으로 나감).
+        void Place(Camera cam, Vector3 pos)
         {
-            var vp = cam.WorldToViewportPoint(at);
-            float z = Mathf.Max(vp.z, 1.5f);
-            if (vp.z < 0.5f) vp = new Vector3(0.5f, 0.7f, z);
-            float s = size * z / REF_DIST;
-            float vh = 2f * z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);   // 그 거리에서 화면 높이(m)
-            float hx = Mathf.Min(0.48f, (halfW + 0.25f) * s / (vh * cam.aspect)), hy = 0.62f * s / vh;
-            if (age < 0.15f)   // 나타나는 동안만 자리를 다시 잡음(카메라가 움직여도 겹치지 않게)
-            {
-                shiftY = 0f;
-                if (Fx.ParryScreen(cam, out var pc, out var ph) && Mathf.Abs(vp.y - pc.y) < hy + ph.y && Mathf.Abs(vp.x - pc.x) < hx + ph.x)
-                {
-                    float up = pc.y + hy + ph.y, down = pc.y - hy - ph.y;
-                    shiftY = (up + hy < 0.97f ? up : down) - vp.y;
-                }
-            }
-            vp.x = Mathf.Clamp(vp.x, hx + 0.01f, 0.99f - hx);
-            vp.y = Mathf.Clamp(vp.y + shiftY, hy + 0.08f, 0.97f - hy);
-            vp.z = z;
-            transform.position = cam.ViewportToWorldPoint(vp);
+            float z = Mathf.Max(cam.WorldToViewportPoint(pos).z, 0.5f);
+            float s = size * SCALE * Mathf.Clamp(z / 6f, 0.3f, 1f);   // 바로 앞에서 떠도 화면을 덮지 않게
+            var vp = cam.WorldToViewportPoint(pos);
+            float vh = 2f * z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float hx = halfW * s / (vh * cam.aspect), hy = 0.55f * s / vh;
+            if (Fx.ParryScreen(cam, out var pc, out var ph) && Mathf.Abs(vp.y - pc.y) < hy + ph.y && Mathf.Abs(vp.x - pc.x) < hx + ph.x)
+                pos += cam.transform.up * (pc.y + hy + ph.y - vp.y) * vh;
+            transform.position = pos;
             transform.localScale = Vector3.one * s;
         }
         static ComicWord cur;
         static float lastT;
 
-        /// 게임에서 부르는 곳은 모두 이것: 한 번에 하나만. SLASH · BONK는 앞 의성어 뒤 2.5초 안에는 안 뜸(남발 방지), 나머지는 앞 것을 지우고 뜸.
+        /// 게임에서 부르는 곳은 모두 이것: 한 번에 하나만. SLASH · BONK는 앞 의성어 뒤 1.2초 안에는 안 뜸(남발 방지), 나머지는 앞 것을 지우고 뜸.
         public static void Say(W w, Vector3 pos, float size = 1f)
         {
             float now = Time.unscaledTime;
             if (lastT > now) lastT = -10f;   // 새로 플레이를 시작함
             bool minor = w == W.Slash || w == W.Bonk;
-            if (minor && cur && now - lastT < 2.5f) return;
-            if (minor && now - lastT < 2.5f && lastT > 0f) return;
+            if (minor && now - lastT < 1.2f && lastT > 0f) return;
             if (cur) Destroy(cur.gameObject);
             lastT = now;
             cur = Show(w, pos, size, Random.value < 0.5f ? 5f : -4f);
             if (GameMain.I.botOn) Debug.Log("PTC_WORD " + w);
         }
 
-        /// 공간에 의성어를 띄움. size 1 = 글자 높이 약 0.7m. 실제 시간 기준이라 히트스톱 중에도 움직임.
+        /// 공간에 의성어를 띄움. size 1 = 글자 높이 약 0.4m. 실제 시간 기준이라 히트스톱 중에도 움직임.
         public static ComicWord Show(W w, Vector3 pos, float size = 1f, float tilt = 5f)
         {
             var g = new GameObject("word " + w);
             g.transform.SetParent(Fx.I.transform, false);
             g.transform.position = pos;
             var cw = g.AddComponent<ComicWord>();
-            cw.at = pos;
             cw.w = w; cw.size = size; cw.tilt = w == W.Slash || w == W.Gulp ? tilt * 0.4f : tilt;
             cw.Build();
             cw.mat = new Material(Toon.WordShader);
-            cw.mat.renderQueue = 4110;   // 「PARRY!」(4100)보다 앞
+            cw.mat.renderQueue = 3390;   // 타격 이펙트 · 공격 섬광 · 「PARRY!」보다 뒤(신호를 가리지 않게)
             cw.mat.SetTexture("_MainTex", Font().atlasTexture);
             cw.mat.SetColor("_A", OrangePurple(w) ? G.C("ff7416") : G.C("f0203c"));   // 위
             cw.mat.SetColor("_B", OrangePurple(w) ? G.C("7d30ee") : G.C("ff7e16"));   // 아래
@@ -295,6 +281,7 @@ namespace Ptc
             var r = g.AddComponent<MeshRenderer>();
             r.sharedMaterial = cw.mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            if (Camera.main) cw.Place(Camera.main, pos);
             cw.LateUpdate();
             return cw;
         }
@@ -317,7 +304,6 @@ namespace Ptc
             mat.SetFloat("_T", o);
             var cam = Camera.main;
             if (!cam) return;
-            Place(cam);
             transform.rotation = cam.transform.rotation * Quaternion.Euler(0, 0, tilt);
             if (w == W.Slash && !cutDone && age >= 0.2f)   // 반을 가르는 칼선
             {

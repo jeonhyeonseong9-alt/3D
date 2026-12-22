@@ -8,7 +8,7 @@ Shader "Ptc/CartoonFx"
         _C1 ("Main", Color) = (1,0.8,0.3,1)
         _C2 ("Deep", Color) = (1,0.3,0.4,1)
         _Ink ("Ink", Color) = (0.1,0.07,0.16,1)
-        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex", Float) = 0
+        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex 12 Puff", Float) = 0
         _T ("Progress", Float) = 0
         _Seed ("Seed", Float) = 0
         _P ("Param (impact: 가시 수, slash: 몸통 폭 / 길이 / 도는 각)", Vector) = (9,0,0,0)
@@ -237,6 +237,21 @@ Shader "Ptc/CartoonFx"
                 tone = saturate(d / max(w, 1e-3)) * 1.05;
             }
 
+            // 연기 덩어리: 둥근 혹 여섯 개, 나중에는 구멍이 나며 사라짐
+            void Puff(float2 p, out float d, out float tone)
+            {
+                float g = lerp(0.55, 1, 1 - pow(1 - saturate(_T / 0.35), 3));
+                d = 0.5 * g - length(p);
+                for (int j = 0; j < 6; j++)
+                {
+                    float a = (j + 0.5 * H(j + 0.3)) / 6 * 6.2831853;
+                    d = max(d, (0.26 + 0.12 * H(j + 2.7)) * g - length(p - float2(cos(a), sin(a)) * 0.5 * g));
+                }
+                tone = saturate(0.42 + dot(p, float2(-0.35, 0.7)) * 0.75);
+                float e = saturate((_T - 0.3) / 0.7);
+                d = min(d, length(p - float2(0.25, -0.2)) - e * 1.25) - e * 0.22 * N2(p * 6);
+            }
+
             half4 frag (V i) : SV_Target
             {
                 float2 p = i.p; float d, tone; bool str = _Shape > 7.5 && _Shape < 8.5;
@@ -254,7 +269,8 @@ Shader "Ptc/CartoonFx"
                 else if (_Shape < 8.5) Streak(p, i.p.y * 0.5 + 0.5, d, tone);
                 else if (_Shape < 9.5) Gather(p, d, tone);
                 else if (_Shape < 10.5) CrackS(p, d, tone);
-                else VortexS(p, d, tone);
+                else if (_Shape < 11.5) VortexS(p, d, tone);
+                else Puff(p, d, tone);
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);
                 if (_Shape > 4.5 && _Shape < 5.5) g = 1;   // 집중선은 d가 이미 실제 거리(칸 경계에서 튀는 값 방지)

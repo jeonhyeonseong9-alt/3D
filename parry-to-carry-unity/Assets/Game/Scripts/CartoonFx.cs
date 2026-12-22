@@ -7,9 +7,9 @@ namespace Ptc
     /// 방향: 번지는 빛 대신 납작한 색면 3단(경계는 망점) + 얇은 잉크, 흐려지지 않고 파먹혀 조각나며 사라짐.
     public partial class CartoonFx : MonoBehaviour
     {
-        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11;
+        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11, PUFF = 12;
 
-        internal class Item { public Transform t; public MeshRenderer r; public Material m; public float age, dur, delay, head, len, width, held; }
+        internal class Item { public Transform t; public MeshRenderer r; public Material m; public float age, dur, delay, head, len, width, held; public Vector3 vel; }
         readonly List<Item> live = new List<Item>();
         readonly Stack<Item> free = new Stack<Item>();
         static CartoonFx _i;
@@ -28,7 +28,7 @@ namespace Ptc
 
         static Item Draw(int shape, Vector3 pos, float size, float dur, Color core, Color main, Color deep, int layer = 0, float delay = 0f)
         {
-            if (Blood.Stained)   // 피로 물든 뒤: 모두 핏빛 3단(뒤에 깔리는 겹은 더 어둡게)
+            if (Blood.Stained && !raw)   // 피로 물든 뒤: 모두 핏빛 3단(뒤에 깔리는 겹은 더 어둡게)
             {
                 core = Blood.PALE; main = layer == 0 ? Blood.CRIMSON : Blood.SCARLET; deep = shape == FOCUS ? Blood.PALE : layer == 0 ? Blood.WINE : BLOOD_DEEP;
             }
@@ -43,7 +43,7 @@ namespace Ptc
                 it.r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 it.r.receiveShadows = false;
             }
-            it.age = 0f; it.dur = dur; it.delay = delay; it.held = 0f; it.len = 0f;
+            it.age = 0f; it.dur = dur; it.delay = delay; it.held = 0f; it.len = 0f; it.vel = Vector3.zero;
             it.t.SetPositionAndRotation(pos, Quaternion.identity);
             it.t.localScale = Vector3.one * size;
             var m = it.m;
@@ -71,6 +71,7 @@ namespace Ptc
                 it.age += dt;
                 if (it.age >= it.dur) { it.t.gameObject.SetActive(false); live.RemoveAt(i); free.Push(it); continue; }
                 float k = it.age / it.dur;
+                if (it.vel != Vector3.zero) it.t.position += it.vel * dt * (1f - k) * (1f - k);
                 it.m.SetFloat("_T", k);
                 if (it.len > 0f) it.m.SetVector("_P", new Vector4(it.width, it.len, it.head + 0.35f * (1f - (1f - k) * (1f - k)), 0f));   // 휘두른 관성으로 조금 더
             }
@@ -200,7 +201,7 @@ namespace Ptc
             return it;
         }
 
-        internal static void StreakTo(Item it, Vector3 a, Vector3 b, float halfW)
+        internal static void StreakTo(Item it, Vector3 a, Vector3 b, float halfW, float lift = 0.6f)
         {
             it.held = 0.3f;
             var d = b - a; float len = Mathf.Max(d.magnitude, 0.05f); d /= len;
@@ -209,7 +210,7 @@ namespace Ptc
             var view = cam ? (cam.transform.position - mid).normalized : Vector3.up;
             float open = Mathf.Clamp01(Vector3.Dot(-d, G.Flat(view).normalized));   // 앞으로 달리면 꼬리가 카메라 쪽 → 몸을 가리지 않게 가늘고 낮게
             float w = halfW * (1f - 0.45f * open);
-            it.t.SetPositionAndRotation(mid + Vector3.up * (0.6f - 0.35f * open), Quaternion.LookRotation(d, view));
+            it.t.SetPositionAndRotation(mid + Vector3.up * lift * (1f - 0.58f * open), Quaternion.LookRotation(d, view));
             it.t.localScale = new Vector3(w, 1f, len * 0.5f);
             it.m.SetVector("_P", new Vector4(len * 0.5f / w, 0, 0, 0));
         }
@@ -224,6 +225,126 @@ namespace Ptc
             it.m.SetFloat("_InkW", 0.011f);
             it.m.SetVector("_P", new Vector4(Time.time % 100f, 0, 0, 0));
         }
+
+        // ───────── 적(2단계). 신호 색을 따르고, 피로 물든 뒤에도 핏빛으로 바뀌지 않음(raw).
+
+        static bool raw;
+        static Item Foe(int shape, Vector3 pos, float size, float dur, Color core, Color main, Color deep, int layer = 0, float delay = 0f)
+        {
+            raw = true;
+            try { return Draw(shape, pos, size, dur, core, main, deep, layer, delay); }
+            finally { raw = false; }
+        }
+        const string ER1 = "ff4a5e", ER2 = "8a1248", EY1 = "ffd23a", EY2 = "e0700a";   // 적 빨강(진홍 → 자두) · 노랑(노랑 → 주황)
+
+        /// 적 베기: 위에서 비스듬히 내려긋는 초승달. dir 1 = 오른쪽 위 → 왼쪽 아래. big(녹타)이면 보라 겹이 뒤따름.
+        public static void EnemySlash(Vector3 pos, float yaw, float dir, float radius, bool big, bool yellow)
+        {
+            var a = Foe(SLASH, pos, radius * 1.05f, big ? 0.26f : 0.22f, G.C("fff4ec"), T(yellow ? EY1 : ER1), T(yellow ? EY2 : ER2), 1);
+            var b = big ? Foe(SLASH, pos, radius * 0.84f, 0.28f, T("e6c8ff"), T("a05cff"), T("4a1f9a"), 0) : null;
+            a.width = big ? 0.42f : 0.52f; if (b != null) b.width = 0.34f;
+            float roll = dir > 0f ? -142f : -38f;
+            var rot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, roll);
+            float end = Mathf.Min(1.35f, Mathf.Asin(Mathf.Clamp01(pos.y / (radius * Mathf.Abs(Mathf.Sin(roll * Mathf.Deg2Rad))))) + 0.1f);   // 바닥에 닿는 곳까지
+            Tw.Run(null, 0.07f, k =>
+            {
+                float h = Mathf.Lerp(-1.25f, end, k);
+                Set(a, pos, rot, 1f, h, h + 1.45f);
+                if (b != null) Set(b, pos, rot, 1f, h - 0.25f, Mathf.Max(h + 1.2f, 0.1f));
+            }, () => { a.held = 0f; if (b != null) b.held = 0f; });
+        }
+
+        /// 적 회전베기: 노란 궤적이 한 바퀴 돌고 바닥에 별이 찍힘
+        public static void EnemySpin(Vector3 pos, float yaw, float radius)
+        {
+            var a = Foe(SLASH, pos, radius * 1.04f, 0.3f, G.C("fffbe0"), T(EY1), T(EY2), 1);
+            a.width = 0.34f;
+            var rot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
+            Tw.Run(null, 0.2f, k => { float h = 6.2f * k; Set(a, pos, rot, -1f, h, Mathf.Clamp(h, 0.1f, 5.2f)); }, () => a.held = 0f);
+            var s = Foe(IMPACT, new Vector3(pos.x, 0.07f, pos.z), radius * 0.75f, 0.36f, G.C("fffbe0"), T(EY1), T(EY2), -1);
+            s.m.SetVector("_P", new Vector4(11, 0, 0, 0)); Flat(s);
+        }
+
+        /// 회피 출발점 바닥의 홀로그램 받침(얇은 고리)
+        public static void HoloPad(Vector3 pos, float size) => Flat(Draw(RING, new Vector3(pos.x, 0.07f, pos.z), size, 0.3f, Fx.C_WHITE, G.C("5fdcff"), G.C("2f6bff"), -2));
+
+        /// 화살 · 단검이 부딪혀 사라짐
+        public static void EnemyPop(Vector3 pos, float size, bool yellow)
+        {
+            Foe(IMPACT, Near(pos, 0.2f), size, 0.28f, G.C("fff4ec"), T(yellow ? EY1 : ER1), T(yellow ? EY2 : ER2), 1).m.SetVector("_P", new Vector4(7, 0, 0, 0));
+            Fx.Burst(pos, T(yellow ? EY1 : ER1), 5, 4f, 0.05f, 0.3f);
+        }
+
+        /// 날아가는 것(화살 · 단검) 뒤의 궤적. 매 프레임 부르고, 다 쓰면 Drop.
+        internal static void FlyTrail(ref Item it, Vector3 pos, Vector3 dir, float len, float halfW, Color main, Color deep)
+        {
+            if (it == null || it.held <= 0f) it = Foe(STREAK, pos, halfW, 0.16f, G.C("fff4ec"), main, deep, -2);
+            it.m.SetColor("_C1", main); it.m.SetColor("_C2", deep);
+            StreakTo(it, pos - dir * len, pos, halfW, 0f);
+        }
+
+        /// 쌍칼 고블린 X자 검기: 진행 방향을 마주 보는 초승달 두 개가 엇갈려 돎
+        internal static void CrossWave(ref Item a, ref Item b, Vector3 pos, Vector3 dir, float spin, float half, bool blue)
+        {
+            if (a == null || a.held <= 0f) a = Cross(half, 0.16f, blue, 1);
+            if (b == null || b.held <= 0f) b = Cross(half, 0.16f, blue, 1);
+            PutCross(a, pos, dir, spin + 0.785f, half); PutCross(b, pos, dir, spin - 0.785f, half);
+            a.held = b.held = 0.2f;
+        }
+        internal static void CrossGhost(Vector3 pos, Vector3 dir, float spin, float half, bool blue)
+        {
+            foreach (float s in new[] { 0.785f, -0.785f }) PutCross(Cross(half, 0.2f, blue, -1), pos, dir, spin + s, half);
+        }
+        static Item Cross(float half, float dur, bool blue, int layer)
+        {
+            var it = Foe(MOON, Vector3.zero, half, dur, layer > 0 ? Fx.C_WHITE : T(blue ? B1 : EY1), T(blue ? B1 : EY1), T(blue ? B2 : EY2), layer);
+            it.m.SetVector("_P", new Vector4(0.3f, layer > 0 ? 0.34f : 0.2f, 0, 0));
+            return it;
+        }
+        static void PutCross(Item it, Vector3 pos, Vector3 dir, float ang, float half)
+        {
+            it.t.SetPositionAndRotation(pos, Quaternion.LookRotation(Quaternion.AngleAxis(ang * Mathf.Rad2Deg, dir) * Vector3.up, -dir));
+            it.t.localScale = Vector3.one * half;
+        }
+
+        /// 만화 연기: 몽실한 덩어리 몇 개가 밖으로 밀려 나가며 구멍 나 사라짐
+        public static void Smoke(Vector3 pos, float size, Color main, Color deep)
+        {
+            int n = size > 1.3f ? 7 : 5;
+            float a0 = Random.value * 6.28f;
+            for (int i = 0; i < n; i++)
+            {
+                float a = a0 + i * 6.283f / n;
+                var cam = Camera.main;
+                var d = cam ? cam.transform.right * Mathf.Cos(a) + cam.transform.up * Mathf.Sin(a) * 0.8f : new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0);
+                var it = Foe(PUFF, pos + d * size * 0.25f, size * Random.Range(0.42f, 0.62f), Random.Range(0.36f, 0.52f), Color.Lerp(main, Color.white, 0.55f), main, deep, -4);
+                it.m.SetFloat("_ZT", 4f);
+                it.vel = d * size * Random.Range(2.2f, 3.4f);
+            }
+        }
+
+        /// 녹타 포효: 보라 집중선 + 퍼지는 고리 두 겹
+        public static void Roar(Vector3 pos)
+        {
+            Foe(FOCUS, pos, 6f, 0.55f, Fx.C_WHITE, T("a05cff"), T("ff6fb0"), -3);
+            Foe(RING, pos, 3.6f, 0.5f, T("f0dcff"), T("a05cff"), T("4a1f9a"), -1);
+            Foe(RING, pos, 2.4f, 0.5f, Fx.C_WHITE, T("ff9ade"), T("a05cff"), 0, 0.12f);
+        }
+
+        /// 신호 섬광 시안: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색)
+        public static void Cue(Vector3 pos, Color c, float k)
+        {
+            var dk = Color.Lerp(c, G.C("3a0a30"), 0.45f);
+            k *= 1.3f;   // 예전 섬광만큼 눈에 띄게
+            var lg = new GameObject("cueLight"); lg.transform.position = pos;
+            var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = 5f; l.intensity = 6f; l.shadows = LightShadows.None;
+            Tw.Run(lg, 0.3f, e => l.intensity = 6f * (1f - e), () => Object.Destroy(lg));
+            Foe(RING, pos, 1.5f * k, 0.4f, Fx.C_WHITE, c, dk, 598);
+            Foe(IMPACT, pos, 0.95f * k, 0.36f, Fx.C_WHITE, c, dk, 599).m.SetVector("_P", new Vector4(8, 0, 0, 0));
+            Foe(GLINT, pos, 2.2f * k, 0.46f, Fx.C_WHITE, Color.Lerp(c, Color.white, 0.45f), c, 600);
+        }
+
+        internal static Mesh Plane => Quad();
 
         /// 바닥 핏자국(반지름 약 size)
         public static void Splat(Vector3 at, float size, float life)
@@ -343,7 +464,7 @@ namespace Ptc
             if (I.free.Count + I.live.Count >= 28) return;
             var cam = Camera.main;
             var at = cam ? cam.transform.position + cam.transform.forward * 3f : Vector3.zero;
-            for (int i = 0; i < 28; i++) Draw(i % 12, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
+            for (int i = 0; i < 28; i++) Draw(i % 13, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
         }
     }
 }

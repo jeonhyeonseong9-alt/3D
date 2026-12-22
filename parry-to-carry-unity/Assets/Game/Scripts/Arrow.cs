@@ -16,6 +16,8 @@ namespace Ptc
         float life = 4f;
         bool warned;
         Light lt;
+        CartoonFx.Item trail;
+        static readonly Color RED_DEEP = G.C("9a1040"), YEL_DEEP = G.C("e0780a");
 
         static GameMain M => GameMain.I;
 
@@ -89,7 +91,7 @@ namespace Ptc
                 if (target != null && !target.dead && Vector3.Distance(transform.position, target.AimPoint) < 0.8f)
                 {
                     Blood.Hit(target, G.Roll(heavyBack ? HEAVY_DEFLECT_DMG : DEFLECT_DMG), vel, true);   // 튕겨 낸 화살도 플레이어 공격(혈흔)
-                    if (target.dead && target is Archer) ComicWord.Say(ComicWord.W.Bonk, target.AimPoint + Vector3.up * 0.7f);
+                    if (target.dead && target is Archer) ComicWord.Say(ComicWord.W.Bonk, target.AimPoint + Vector3.up * 1f);
                     Kill(false);
                     return;
                 }
@@ -112,6 +114,15 @@ namespace Ptc
             }
             // 벽 · 바닥에 닿으면 사라짐
             if (transform.position.y < 0.02f || Physics.Linecast(prev, transform.position, GameMain.WALL_MASK, QueryTriggerInteraction.Ignore)) Kill(true);
+        }
+
+        void LateUpdate()
+        {
+            // 날아온 자리에 납작한 궤적 한 줄
+            if (dagger && !deflected) return;
+            var main = deflected ? (heavyBack ? Player.SPIN_COL : Player.EMP_COL) : yellow ? Enemy.YELLOW : Enemy.RED;
+            var deep = deflected ? G.C(heavyBack ? "2f6bff" : "ff7416") : yellow ? YEL_DEEP : RED_DEEP;
+            CartoonFx.FlyTrail(ref trail, transform.position, vel.normalized, yellow || heavyBack ? 1.7f : 1.3f, yellow ? 0.26f : 0.2f, main, deep);
         }
 
         void Deflect(bool heavy)
@@ -141,10 +152,10 @@ namespace Ptc
 
         void Kill(bool burst)
         {
-            if (burst) Fx.Burst(transform.position, lt ? lt.color : Color.white, 10, 3.5f, 0.05f);
+            if (burst) CartoonFx.EnemyPop(transform.position, 0.7f, yellow);
             Destroy(gameObject);
         }
 
-        void OnDestroy() { if (M) M.arrows.Remove(this); }
+        void OnDestroy() { if (trail != null) CartoonFx.Drop(trail); if (M) M.arrows.Remove(this); }
     }
 }

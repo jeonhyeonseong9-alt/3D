@@ -18,7 +18,7 @@ namespace Ptc
     {
         public const string TITLE = "그림자 단검왕 녹타";
         public static readonly Color EYE = G.C("c9a0ff"), EYE_RAGE = G.C("ff4a6a");
-        static readonly Color CLOAK = G.C("4a3570"), CLOAK_D = G.C("2e2048"), SKIN = G.C("6fae5c"), GOLD = G.C("ffcf4a"), SMOKE = G.C("6a3aa0");
+        static readonly Color CLOAK = G.C("4a3570"), CLOAK_D = G.C("2e2048"), SKIN = G.C("6fae5c"), GOLD = G.C("ffcf4a"), SMOKE = G.C("8a55d0"), SMOKE_D = G.C("4a2585"), GHOST = G.C("9a5cff"), GHOST_D = G.C("4a1fa0");
         const float SCALE = 2.4f;
         const float REACH = 3.7f;          // 단검에 맞는 거리
         const float PARRY_REACH = 4.6f;    // 패링 판정 거리(넉넉하게, 방향 무관)
@@ -258,7 +258,7 @@ namespace Ptc
         void Ghost(float dt, float every = 0.04f)
         {
             ghostT -= dt;
-            if (ghostT <= 0f) { ghostT = every; Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.32f); }
+            if (ghostT <= 0f) { ghostT = every; Ghosts.Snap(vis, GHOST, GHOST_D, 0.32f, false); }
         }
 
         bool PathClear(Vector3 from, Vector3 to) => !NavMesh.Raycast(from, to, out _, Level.ENEMY_AREAS);
@@ -417,7 +417,7 @@ namespace Ptc
             poseR = new Vector3(-0.9f, 0, -0.7f);   // 단검을 뒤로 젖히고 달림
             poseL = new Vector3(-0.9f, 0, 0.7f);
             Sfx.Play("swoosh", Random.Range(0.6f, 0.75f), -6f);
-            Fx.Burst(transform.position + Vector3.up * 0.3f, SMOKE, 10, 3f, 0.1f, 0.35f, 0f);
+            CartoonFx.Smoke(transform.position + Vector3.up * 0.3f, 0.8f, SMOKE, SMOKE_D);
         }
 
         // ───────── 행동 고르기
@@ -595,7 +595,7 @@ namespace Ptc
                     case "slash_l": poseL = new Vector3(-1.5f, 0, -0.7f); twist = 0.5f; break;
                     default: poseR = new Vector3(-1.6f, 0, 0); twist = -0.2f; break;
                 }
-                Fx.SlashArc(transform.position + Vector3.up * 1.3f, yaw, new Color(1f, 0.4f, 0.5f), 3.6f, true, mv == "slash_l" ? -1f : 1f);
+                CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, mv == "slash_l" ? -1f : 1f, 3.6f, true, false);
                 Sfx.Play("slash_big", Random.Range(0.75f, 0.85f), -2f);
                 if (d < PARRY_REACH && p.TryParry(AimPoint)) { parried = true; knock = -to.normalized * 2.2f; }
                 else if (d < REACH && (d < 1.2f || Vector3.Dot(Fwd, to / Mathf.Max(d, 0.01f)) > 0f)) p.Hurt(transform.position, 1);
@@ -607,7 +607,8 @@ namespace Ptc
                 body.localScale = Vector3.one * SCALE;
                 ClearMarks();
                 Fx.Ring(transform.position + Vector3.up * 0.15f, YELLOW, SPIN_R, true);
-                Fx.Burst(transform.position + Vector3.up, YELLOW, 60, 10f, 0.09f, 0.6f);
+                CartoonFx.EnemySpin(transform.position + Vector3.up * 1.1f, yaw, SPIN_R);
+                Fx.Burst(transform.position + Vector3.up, YELLOW, 16, 9f, 0.09f, 0.5f);
                 Sfx.Play("smash", 0.7f);
                 M.AddShake(0.6f);
                 if (d < SPIN_R + 0.3f)
@@ -742,7 +743,7 @@ namespace Ptc
             lean = -0.45f;
             Sfx.Play("swoosh", 0.55f, -2f);
             Sfx.Play("vanish", 1.5f, -6f);
-            Fx.Burst(transform.position + Vector3.up * 0.4f, SMOKE, 18, 4f, 0.1f, 0.4f, 0f);
+            CartoonFx.Smoke(transform.position + Vector3.up * 0.4f, 1.2f, SMOKE, SMOKE_D);
         }
 
         void Retreat(float dt)
@@ -872,7 +873,7 @@ namespace Ptc
             lean = 0.2f;
             poseR = new Vector3(-1.6f, 0, 0);
             poseRate = 40f;
-            Fx.SlashArc(transform.position + Vector3.up * 1.3f, yaw, new Color(1f, 0.4f, 0.5f), 3.6f, true, 1f);
+            CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, false ? -1f : 1f, 3.6f, true, false);
             Sfx.Play("slash_big", Random.Range(0.7f, 0.8f), -1f);
             int hurt0 = M.stats["hurt"], par0 = M.stats["parry"];
             // 띠 안에 있으면 맞음(띠 밖으로 피했으면 스쳐 지나감)
@@ -907,7 +908,7 @@ namespace Ptc
             Teleport(spot);
             Show(true);
             FaceInstant(pp);
-            Fx.Burst(transform.position + Vector3.up, SMOKE, 30, 5f, 0.12f, 0.5f, 2f);
+            CartoonFx.Smoke(transform.position + Vector3.up, 1.6f, SMOKE, SMOKE_D);
             Sfx.Play("vanish", 1.3f);
             StartCharge(chargesLeft);
         }
@@ -926,8 +927,8 @@ namespace Ptc
 
         void Vanish()
         {
-            Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.45f);
-            Fx.Burst(transform.position + Vector3.up, SMOKE, 30, 5f, 0.12f, 0.5f, 2f);
+            Ghosts.Snap(vis, GHOST, GHOST_D, 0.45f, false);
+            CartoonFx.Smoke(transform.position + Vector3.up, 1.6f, SMOKE, SMOKE_D);
             Sfx.Play("vanish", 0.9f);
             Show(false);
             SetGlow("", 0f);
@@ -950,7 +951,7 @@ namespace Ptc
             Teleport(spot);
             FaceInstant(pp);
             Show(true);
-            Fx.Burst(transform.position + Vector3.up, SMOKE, 30, 5f, 0.12f, 0.5f, 2f);
+            CartoonFx.Smoke(transform.position + Vector3.up, 1.6f, SMOKE, SMOKE_D);
             Sfx.Play("vanish", 1.3f);
             if (M.botOn) Debug.Log($"PTC_BOSS step behind={stepBehind}");
             Combo(new List<Step> { new Step { w = 0.72f, move = "stab" } });
@@ -973,6 +974,10 @@ namespace Ptc
             {
                 phase2 = true;
                 speed += 0.9f;
+                // 2페이즈에 들어가면 첫 패턴은 반드시 단검비
+                pending = "rain"; pendingT = 0f; actionCd = 0.3f;
+                patCount["rain"] = (patCount.TryGetValue("rain", out var rc) ? rc : 0) + 1;
+                patternLog.Add("rain");
                 foreach (var m in eyeMats) { m.SetColor("_BaseColor", EYE_RAGE); m.SetColor("_EmissionColor", EYE_RAGE * 3f); }
                 M.hud.Banner("녹타가 분노했다!", "더 빠르고, 더 교활해집니다", EYE_RAGE, 1.4f);
                 if (M.botOn) Debug.Log($"PTC_BOSS phase2 hp={hp}");
@@ -987,6 +992,7 @@ namespace Ptc
             M.FovKick(0.6f * k);
             Fx.Ring(transform.position + Vector3.up * 0.2f, G.C("b06cff"), 7f, true);
             Fx.Ring(transform.position + Vector3.up * 0.2f, Color.white, 4.5f, true);
+            CartoonFx.Roar(transform.position + Vector3.up * 1.6f);
             poseRate = 12f;
             poseR = new Vector3(2.4f, 0, -0.9f); poseL = new Vector3(2.4f, 0, 0.9f);
             Tw.Run(this, 1f, null, () => { if (state == "roar" || state == "intro" || state == "chase") { poseR = poseL = Vector3.zero; } });
@@ -1070,9 +1076,9 @@ namespace Ptc
             rainWait = RAIN_GAP;
         }
 
-        // ───────── 최후의 발악(체력 0): 패링 전용 난타 17번 + 마지막 일격 → 쓰러짐 → 좌클릭 연타
+        // ───────── 최후의 발악(체력 0): 패링 전용 난타 12번 + 마지막 일격 → 쓰러짐 → 좌클릭 연타
 
-        const int BARRAGE_N = 17;
+        const int BARRAGE_N = 12;   // 마지막 일격까지 13번(예전 18번에서 약 30% 줄임, 사용자 2026-12-22)
         static readonly float[] BARRAGE_GAPS = { 0.7f, 0.85f, 1.0f, 1.3f }, VOLLEY_GAPS = { 0.65f, 0.8f, 0.95f };
         const float BARRAGE_MIN_GAP = 0.65f, BARRAGE_FLARE = 0.5f, AIR_H = 2.8f, VOLLEY_FLIGHT = 0.42f, MOVE_T = 0.2f, FINAL_GAP = 1.5f, BARRAGE_PUSH_T = 0.45f;
         static readonly string[] MOTIONS = { "dash", "dive", "pass", "blink", "arc", "volley" };
@@ -1086,6 +1092,7 @@ namespace Ptc
         bool finalReady, blinked, thrown;
         Vector3 bFrom, bTo, bAfter, blinkPos, arcC, flyFrom, flyTo;
         Transform fly;
+        CartoonFx.Item flyTrail;
 
         void StartBarrage()
         {
@@ -1125,7 +1132,7 @@ namespace Ptc
                 }
                 if (bp != ctr)
                 {
-                    Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
+                    Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
                     Sfx.Play("vanish", 1.2f, -3f);
                     transform.position = new Vector3(bp.x, 0f, bp.z);
                 }
@@ -1259,8 +1266,8 @@ namespace Ptc
                     if (!blinked)
                     {
                         blinked = true;
-                        Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
-                        Fx.Burst(blinkPos + Vector3.up * 1.2f, SMOKE, 18, 4f, 0.1f, 0.35f, 0f);
+                        Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
+                        CartoonFx.Smoke(blinkPos + Vector3.up * 1.2f, 1.2f, SMOKE, SMOKE_D);
                         Sfx.Play("vanish", 1.5f, -4f);
                     }
                     if (bt < H - 0.12f) return blinkPos;
@@ -1332,7 +1339,7 @@ namespace Ptc
                 float k = Mathf.Clamp01((bt - L) / VOLLEY_FLIGHT);
                 fly.position = Vector3.Lerp(flyFrom, flyTo, k);
                 fly.Rotate(0, 0, 34f, Space.Self);
-                if ((bt % 0.03f) < Time.deltaTime) Fx.Burst(fly.position, new Color(1f, 0.45f, 0.55f), 2, 0.6f, 0.05f, 0.2f, 0f);
+                CartoonFx.FlyTrail(ref flyTrail, fly.position, fly.forward, 1.6f, 0.17f, RED, G.C("9a1040"));
             }
             if (lasers.Count > 0 && lasers[0])
             {
@@ -1368,7 +1375,7 @@ namespace Ptc
             }
             s.ang = ang;
             var u2 = new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang));
-            if (Vector3.Distance(transform.position, M.cam.transform.position) > 4.5f) Fx.Afterimage(transform.position, SCALE * 0.95f, new Color(0.55f, 0.3f, 1f), 0.35f);
+            if (Vector3.Distance(transform.position, M.cam.transform.position) > 4.5f) Ghosts.Snap(vis, GHOST, GHOST_D, 0.35f, false);
             bFrom = pp + u2 * far;
             bTo = pp + u2 * near;
             bAfter = pp - u2 * 3.4f;
@@ -1401,7 +1408,7 @@ namespace Ptc
             flared = false;
             ghostT = 0f;
             Sfx.Play("vanish", Random.Range(1f, 1.4f), -2f);
-            Fx.Burst(bFrom + Vector3.up * 1.4f, SMOKE, 20, 4f, 0.12f, 0.4f, 0f);
+            CartoonFx.Smoke(bFrom + Vector3.up * 1.4f, 1.2f, SMOKE, SMOKE_D);
             poseRate = 14f;
             switch (mv)
             {
@@ -1436,7 +1443,7 @@ namespace Ptc
                         var a = f.position; var b = AimPoint;
                         Tw.Run(this, 0.16f, k => { if (f) f.position = Vector3.Lerp(a, b, k); }, () => { if (f) { Fx.Burst(f.position, Fx.C_YELLOW, 14, 5f, 0.06f); Destroy(f.gameObject); } });
                     }
-                    else { Fx.Burst(f.position, new Color(1f, 0.4f, 0.5f), 14, 5f, 0.06f); Destroy(f.gameObject); }
+                    else { CartoonFx.EnemyPop(f.position, 0.8f, false); Destroy(f.gameObject); }
                 }
                 fly = null;
                 if (mv == "volley3") ClearMarks();   // 투척이 끝나면 레이저 정리
@@ -1447,7 +1454,7 @@ namespace Ptc
                 poseR = new Vector3(-1.5f, 0, 0.6f);
                 if (mv == "dive" || mv == "blink" || mv == "final" || mv == "arc") poseL = new Vector3(-1.5f, 0, -0.6f);
                 twist = -twist;
-                Fx.SlashArc(transform.position + Vector3.up * 1.3f, yaw, new Color(1f, 0.4f, 0.5f), 3.4f, true, bi % 2 == 0 ? 1f : -1f);
+                CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, bi % 2 != 0 ? -1f : 1f, 3.4f, true, false);
                 Sfx.Play("slash_big", Random.Range(0.8f, 0.95f), -2f);
                 parried = G.Flat(p.transform.position - transform.position).magnitude < PARRY_REACH + 1f && p.TryParry(AimPoint);
             }
@@ -1554,9 +1561,11 @@ namespace Ptc
             Sfx.Play("slash_big", 0.7f, 2f);
             Sfx.Play("break", 0.7f);
             Sfx.Play("clash", 0.8f);
-            Fx.Flare(AimPoint, Player.EMP_COL, 9f, true);
-            Fx.Burst(AimPoint, Fx.C_YELLOW, 120, 14f, 0.1f, 0.9f);
-            Fx.Burst(AimPoint, G.C("b06cff"), 60, 9f, 0.12f, 1f);
+            CartoonFx.Star(AimPoint, 4.2f, 0.6f, 14, Fx.C_WHITE, G.C("ffcf4a"), G.C("ff4a42"), 0);
+            CartoonFx.Star(AimPoint, 2.6f, 0.5f, 10, Fx.C_WHITE, G.C("5fdcff"), G.C("2f6bff"), 1, 0.05f);
+            CartoonFx.Focus(AimPoint, 6.5f, 0.5f);
+            Fx.Burst(AimPoint, Fx.C_YELLOW, 50, 14f, 0.1f, 0.9f);
+            Fx.Burst(AimPoint, G.C("b06cff"), 24, 9f, 0.12f, 1f);
             Fx.Ring(transform.position + Vector3.up * 0.2f, Player.EMP_COL, 8f, true);
             // 무릎을 꿇듯 기울었다가 사라짐
             Tw.Run(this, 0.5f, k => { lean = 0.35f * k; bodyY = -0.35f * k; }, null, 0f, true);

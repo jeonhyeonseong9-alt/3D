@@ -250,7 +250,8 @@ namespace Ptc
                 Fx.Ring(transform.position + Vector3.up * 0.15f, new Color(1f, 0.85f, 0.3f), SPIN_R, true);
                 Sfx.Play("smash", 0.8f);
                 Sfx.Play("hit", 0.7f);
-                Fx.Burst(transform.position + Vector3.up * 0.6f, new Color(1f, 0.86f, 0.3f), 50, 9f, 0.08f, 0.6f);
+                CartoonFx.EnemySpin(transform.position + Vector3.up * 0.6f, yaw, SPIN_R);
+                Fx.Burst(transform.position + Vector3.up * 0.6f, new Color(1f, 0.86f, 0.3f), 14, 8f, 0.08f, 0.5f);
                 M.AddShake(0.5f);
                 M.FovKick(0.4f);
                 if (d < SPIN_R + 0.3f)
@@ -279,7 +280,7 @@ namespace Ptc
             var q0 = weaponRot; var q1 = G.R(-1.6f, 0, 0);
             var w = weapon;
             Tw.Run(this, 0.07f, k => { weaponRot = Quaternion.Slerp(q0, q1, k); if (w) w.localRotation = weaponRot; });
-            Fx.SlashArc(transform.position + Vector3.up * 0.7f, yaw, new Color(1f, 0.4f, 0.4f), 2.4f, false, swingDir);
+            CartoonFx.EnemySlash(transform.position + Vector3.up * 0.8f, yaw, swingDir, 2.8f, false, false);
             Sfx.Play("slash", pitch);
             // 패링 판정은 넉넉하게(3.6m, 방향 무관), 맞는 판정은 3.0m 앞쪽
             if (d < 3.6f && p.TryParry(transform.position + Vector3.up * 0.8f)) return true;
@@ -301,6 +302,11 @@ namespace Ptc
         void Charge(float k, float dt)
         {
             float e = 1f - Mathf.Pow(1f - k, 2f);
+            if (Signals.Cartoon)   // 시안: 바닥 표시 하나로
+            {
+                if (!sigMark) sigMark = Telegraph.Make(Telegraph.Kind.Circle, YELLOW);
+                sigMark.Circle(transform.position, SPIN_R, e, k);
+            }
             weaponRot = G.R(0, 0, Mathf.Lerp(0f, -1.7f, e));
             body.localRotation = G.R(0, Mathf.Lerp(0f, 1.1f, e), 0);
             float shake = Mathf.Sin(t * (30f + 40f * k)) * 0.05f * k;
@@ -308,10 +314,11 @@ namespace Ptc
             body.localPosition = new Vector3(body.localPosition.x, 0f, 0f);
             ringMat.SetColor("_BaseColor", new Color(1f, 0.82f, 0.15f, 0.3f + 0.55f * k));
             ring.localScale = Vector3.one * Mathf.Lerp(0.75f, 1f, e);
-            disc.gameObject.SetActive(true);
+            disc.gameObject.SetActive(!Signals.Cartoon);
             discMat.SetColor("_BaseColor", new Color(1f, 0.8f, 0.15f, 0.08f + 0.2f * k));
             disc.localScale = new Vector3(Mathf.Max(e, 0.02f), 1f, Mathf.Max(e, 0.02f));
-            aura.gameObject.SetActive(true);
+            aura.gameObject.SetActive(!Signals.Cartoon);
+            if (Signals.Cartoon) ringMat.SetColor("_BaseColor", Color.clear);
             auraMat.SetColor("_BaseColor", new Color(1f, 0.85f, 0.2f, 0.06f + 0.32f * k));
             aura.localScale = Vector3.one * (0.8f + 0.5f * e + Mathf.Sin(t * 22f) * 0.06f * k);
             sparkT -= dt;
@@ -322,8 +329,12 @@ namespace Ptc
             }
         }
 
+        Telegraph sigMark;
+        void OnDestroy() { if (sigMark) Destroy(sigMark.gameObject); }
+
         void ChargeOff()
         {
+            if (sigMark) { sigMark.Vanish(); sigMark = null; }
             if (aura == null) return;
             aura.gameObject.SetActive(false);
             disc.gameObject.SetActive(false);

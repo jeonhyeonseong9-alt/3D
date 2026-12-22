@@ -184,7 +184,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
-            dashStreak = null;
+            dashOn = false; Ghosts.Clear();
         }
 
         /// 큰 몸(보스)에 밀려남
@@ -553,6 +553,7 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
                 hit = true;
                 if (!e.dead) echo?.Add(e);
+                else if (big) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f);
             }
             if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 튀는 핏방울(궤적은 AttackAnim이 칼을 따라 그림)
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
@@ -581,7 +582,7 @@ h = DashStep(dt);   // 웅크렸다가 튀어 나감
             Fx.Burst(c, Blood.Tint(SPIN_COL), 40, 8f, 0.07f, 0.5f);
             if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
             M.AddShake(0.35f);
-            if (fell) ComicWord.Say(ComicWord.W.Slash, fell.AimPoint + Vector3.up * 0.7f);
+            if (fell) ComicWord.Say(ComicWord.W.Slash, fell.AimPoint + Vector3.up * 1f);
             if (hit) { CartoonFx.Focus(c, 3.6f); M.OnPlayerHitEnemy(true); }   // 집중선: 파랑 7 : 노랑 3
         }
 

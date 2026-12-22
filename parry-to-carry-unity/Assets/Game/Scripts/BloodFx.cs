@@ -141,6 +141,7 @@ namespace Ptc
         const float SPEED = 30f;
         Vector3 from, dir, right;
         float len, t, ghostT;
+        bool stacked;
         CartoonFx.Item main, under;
         readonly HashSet<Enemy> hit = new HashSet<Enemy>();
         static GameMain M => GameMain.I;
@@ -193,7 +194,12 @@ namespace Ptc
                 float along = Vector3.Dot(to, dir), lat = Mathf.Abs(Vector3.Dot(to, right));
                 if (along < prev - 0.6f || along > s + 0.6f || lat > Blood.CLEAVE_W * 0.5f + e.radius) continue;
                 hit.Add(e);
-                Blood.Hit(e, G.Roll(Blood.DMG_CLEAVE) + Blood.BonusDmg, dir, true, heavy: true);
+                int b0 = M.stats["blood_burst"];
+                Blood.NoStack = stacked;   // 한 번 휘두를 때 피로 물든 스택은 1개만
+                Blood.Hit(e, G.Roll(Blood.DMG_CLEAVE) + Blood.BonusDmg, dir, true, heavy: true, spin: true);   // 각성: 강화 평타도 혈흔을 터뜨림
+                Blood.NoStack = false;
+                if (M.stats["blood_burst"] > b0) stacked = true;
+                if (e.dead) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f);
                 LinFx.RazorCuts(e.AimPoint, 4, 2f, true);
                 M.stats["blood_cleave"]++;
             }

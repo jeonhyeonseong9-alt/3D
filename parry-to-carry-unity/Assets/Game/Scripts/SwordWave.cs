@@ -20,7 +20,8 @@ namespace Ptc
         bool hitDone, warned, ending;
         Transform x;
         Light lt;
-        readonly List<Material> mats = new List<Material>();
+        CartoonFx.Item armA, armB;
+        float spin, ghostT;
         readonly HashSet<Enemy> hitSet = new HashSet<Enemy>();
 
         static GameMain M => GameMain.I;
@@ -44,16 +45,6 @@ namespace Ptc
             x = new GameObject("x").transform;
             x.SetParent(transform, false);
             var col = Enemy.YELLOW;
-            foreach (float s in new[] { -1f, 1f })
-            {
-                var m = Toon.Unshaded(Color.Lerp(col, Color.white, 0.25f), Toon.Blend.Add);
-                var bar = Toon.AddMat(x, Toon.Box(new Vector3(LANE_W * 1.05f, 0.16f, 0.08f)), m, Vector3.zero, false);
-                bar.transform.localRotation = Quaternion.Euler(0, 0, 45f * s);
-                var gm = Toon.Unshaded(G.A(col, 0.35f), Toon.Blend.Add);
-                var gl = Toon.AddMat(x, Toon.Box(new Vector3(LANE_W * 1.15f, 0.34f, 0.05f)), gm, Vector3.zero, false);
-                gl.transform.localRotation = Quaternion.Euler(0, 0, 45f * s);
-                mats.Add(m); mats.Add(gm);
-            }
             lt = gameObject.AddComponent<Light>();
             lt.type = LightType.Point; lt.color = col; lt.intensity = 3f; lt.range = 4f; lt.shadows = LightShadows.None;
             x.localScale = Vector3.one * 0.4f;
@@ -69,7 +60,10 @@ namespace Ptc
             var prev = transform.position;
             transform.position += dir * step;
             gone += step;
-            x.localRotation *= Quaternion.Euler(0, 0, dt * 4f * Mathf.Rad2Deg);
+            spin += dt * 4f;
+            CartoonFx.CrossWave(ref armA, ref armB, transform.position, dir, spin, LANE_W * 0.56f * x.localScale.x, reflected);
+            ghostT -= dt;
+            if (ghostT <= 0f) { ghostT = 0.07f; CartoonFx.CrossGhost(transform.position - dir * 0.5f, dir, spin, LANE_W * 0.5f, reflected); }
             var p = M.player;
             if (reflected) HitEnemies(prev, step);
             else if (!hitDone)
@@ -99,7 +93,8 @@ namespace Ptc
         {
             if (M.botOn && !reflected) Debug.Log($"PTC_WAVE end hit={hitDone}");
             ending = true;
-            Fx.Burst(transform.position, Enemy.YELLOW, 20, 5f, 0.07f);
+            CartoonFx.Drop(armA); CartoonFx.Drop(armB); armA = armB = null;
+            if (!reflected) CartoonFx.EnemyPop(transform.position, 1.2f, true);
             Sfx.Play("smash", 1.3f, -6f);
             Tw.Run(this, 0.12f, k => { x.localScale = Vector3.one * Mathf.Lerp(1f, 1.4f, k); lt.intensity = 3f * (1f - k); }, () => Destroy(gameObject));
         }
@@ -113,7 +108,7 @@ namespace Ptc
             transform.rotation = Quaternion.LookRotation(dir, Vector3.up);
             var col = Player.SPIN_COL;
             lt.color = col;
-            foreach (var m in mats) m.SetColor("_BaseColor", G.A(col, m.GetColor("_BaseColor").a));
+            CartoonFx.Drop(armA); CartoonFx.Drop(armB); armA = armB = null;   // 색을 바꿔 다시 그림
             Sfx.Play("clash", 0.8f, 2f);
             Fx.Burst(transform.position, col, 40, 8f, 0.08f, 0.5f);
         }
@@ -134,6 +129,6 @@ namespace Ptc
             }
         }
 
-        void OnDestroy() { if (M) M.waves.Remove(this); }
+        void OnDestroy() { if (armA != null) CartoonFx.Drop(armA); if (armB != null) CartoonFx.Drop(armB); if (M) M.waves.Remove(this); }
     }
 }

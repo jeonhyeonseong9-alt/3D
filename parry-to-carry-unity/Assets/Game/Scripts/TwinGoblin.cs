@@ -141,7 +141,7 @@ namespace Ptc
                 Move(away * DASH_SPEED * (1f - 0.5f * t / DASH_TIME));
                 bool blocked = (transform.position - before).magnitude < DASH_SPEED * dt * 0.3f;
                 ghostT -= dt;
-                if (ghostT <= 0f) { ghostT = 0.05f; Fx.Afterimage(transform.position, 0.75f, new Color(1f, 0.55f, 0.3f), 0.3f); }
+                if (ghostT <= 0f) { ghostT = 0.05f; Ghosts.Snap(vis, G.C("ff9a4a"), G.C("c04a1a"), 0.3f, false); }
                 if (t >= DASH_TIME || (t > 0.1f && blocked)) StartWave();
                 return;
             }
@@ -215,8 +215,8 @@ namespace Ptc
             var r1 = G.R(-1.4f, 0, 0.9f); var l1 = G.R(-1.4f, 0, -0.9f);
             Tw.Run(this, 0.08f, k => { r.localRotation = Quaternion.Slerp(r0, r1, k); l.localRotation = Quaternion.Slerp(l0, l1, k); }, () =>
                 Tw.Run(this, 0.3f, k => { r.localRotation = Quaternion.Slerp(r1, Quaternion.identity, k); l.localRotation = Quaternion.Slerp(l1, Quaternion.identity, k); }, null, 0.3f));
-            Fx.SlashArc(transform.position + Vector3.up * 0.9f, yaw, new Color(1f, 0.85f, 0.3f), 2.2f, true, 1f);
-            Fx.SlashArc(transform.position + Vector3.up * 0.9f, yaw, new Color(1f, 0.85f, 0.3f), 2.2f, true, -1f);
+            CartoonFx.EnemySlash(transform.position + Vector3.up * 0.9f, yaw, 1f, 2.2f, false, true);
+            CartoonFx.EnemySlash(transform.position + Vector3.up * 0.9f, yaw, -1f, 2.2f, false, true);
             Sfx.Play("slash_big", 1.15f);
             Sfx.Play("swoosh", 0.6f);
             M.AddShake(0.25f);

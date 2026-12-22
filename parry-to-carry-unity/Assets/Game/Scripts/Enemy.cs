@@ -148,6 +148,13 @@ namespace Ptc
         /// 공격 타이밍 섬광: 큰 십자 빛 + 전용 효과음(빨강이면 이때 패링, 노랑이면 이때 회피)
         protected void FlashCue(Vector3 pos, string k)
         {
+            if (Signals.Cartoon)   // 시안(사용자 확인 전에는 꺼 둠)
+            {
+                CartoonFx.Cue(pos, k == "blue" ? BLUE : k == "red" ? RED : YELLOW, k == "blue" ? 1.35f : 1f);
+                if (k == "blue") { Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f); }
+                else Sfx.Play(k == "red" ? "glint" : "glint_y");
+                return;
+            }
             if (k == "blue")
             {
                 Fx.Flare(pos, Color.Lerp(BLUE, Color.white, 0.15f), 5f);
@@ -169,7 +176,8 @@ namespace Ptc
             cc.enabled = false;
             M.OnEnemyDown(this);
             Sfx.Play("pop", Random.Range(0.9f, 1.1f));
-            Fx.Burst(AimPoint, G.C("b9a6ff"), 30, 6f, 0.1f, 0.8f);
+            CartoonFx.Smoke(AimPoint, 1f, G.C("c9b8ff"), G.C("7a5cd0"));   // 펑 하고 사라짐
+            Fx.Burst(AimPoint, G.C("b9a6ff"), 12, 6f, 0.1f, 0.7f);
             Tw.Run(this, 0.25f, k =>
             {
                 vis.localScale = k < 0.4f ? Vector3.Lerp(Vector3.one, new Vector3(1.4f, 0.3f, 1.4f), k / 0.4f)

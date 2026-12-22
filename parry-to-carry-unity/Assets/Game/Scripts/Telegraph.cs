@@ -24,8 +24,28 @@ namespace Ptc
             return t;
         }
 
+        // ───────── 시안(Signals.Cartoon): 판 하나에 테두리 · 점무늬 · 차오름을 모두 그림
+        bool toon;
+        Material sig;
+        void Sig(Vector3 pos, Quaternion rot, float w, float l, float fill, float a)
+        {
+            gameObject.SetActive(true);
+            bodyT.SetPositionAndRotation(pos, rot);
+            bodyT.localScale = new Vector3(w * 0.5f, 1f, l * 0.5f);
+            sig.SetVector("_Size", new Vector4(w, l, 0, 0)); sig.SetFloat("_Fill", fill); sig.SetFloat("_A", a);
+        }
+
         void Init()
         {
+            toon = Signals.Cartoon;
+            if (toon)
+            {
+                sig = new Material(Toon.SignalShader);
+                sig.SetColor("_Col", color); sig.SetFloat("_Kind", kind == Kind.Lane ? 0f : kind == Kind.Circle ? 1f : 2f);
+                bodyT = Toon.AddMat(transform, CartoonFx.Plane, sig, Vector3.zero, false).transform;
+                gameObject.SetActive(false);
+                return;
+            }
             if (kind == Kind.Laser)
             {
                 mat = Toon.Unshaded(color, Toon.Blend.Add);
@@ -51,6 +71,12 @@ namespace Ptc
             gameObject.SetActive(true);
             var d = dir.normalized;
             float l = GameMain.I.RayLen(from, d, maxd);
+            if (toon)
+            {
+                var cam = Camera.main;
+                Sig(from + d * l * 0.5f, Quaternion.LookRotation(d, cam ? cam.transform.position - (from + d * Mathf.Min(l, 4f)) : Vector3.up), 0.13f, l, 0f, a);
+                return;
+            }
             bodyT.position = from + d * l * 0.5f;
             bodyT.rotation = Quaternion.LookRotation(d, Mathf.Abs(d.y) < 0.95f ? Vector3.up : Vector3.right);
             bodyT.localScale = new Vector3(1f, 1f, l);
@@ -68,6 +94,7 @@ namespace Ptc
             var d = G.Flat(dir).normalized;
             var f0 = new Vector3(from.x, 0.05f, from.z);
             var rot = Quaternion.LookRotation(d, Vector3.up);
+            if (toon) { Sig(f0 + d * l * 0.5f, rot, w, l, fill, a); return; }
             bodyT.SetPositionAndRotation(f0 + d * l * 0.5f, rot);
             bodyT.localScale = new Vector3(w, 1f, l);
             float fl = Mathf.Max(l * fill, 0.01f);
@@ -83,6 +110,7 @@ namespace Ptc
             if (gone) return;
             gameObject.SetActive(true);
             var c = new Vector3(center.x, 0.05f, center.z);
+            if (toon) { Sig(c, Quaternion.identity, r * 2f, r * 2f, fill, a); return; }
             bodyT.position = c; bodyT.localScale = new Vector3(r, 1f, r);
             float fr = Mathf.Max(r * fill, 0.01f);
             fillT.position = c + Vector3.up * 0.01f; fillT.localScale = new Vector3(fr, 1f, fr);
@@ -95,6 +123,7 @@ namespace Ptc
         {
             if (gone) return;
             gone = true;
+            if (toon) { Destroy(gameObject, dur * 0.4f); return; }
             var a0 = mat.GetColor("_BaseColor").a;
             var f0 = fillMat ? fillMat.GetColor("_BaseColor").a : 0f;
             var d0 = dotMat ? dotMat.GetColor("_BaseColor").a : 0f;

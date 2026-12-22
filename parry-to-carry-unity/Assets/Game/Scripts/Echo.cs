@@ -119,7 +119,7 @@ namespace Ptc
                 bool wasThreat = e.Telegraphing;
                 e.TakeDamage(G.Roll(dmg), dir, false);
                 n++;
-                if (e.dead) continue;
+                if (e.dead) { if (!cut) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f); continue; }   // 공명파는 KABOOM!이 대신함
                 if (e.ArmorNow == "" && !boss) e.knock = pushK < 1f && wasThreat ? Vector3.zero : dir * SHOCK_PUSH * pushK;   // 슈퍼 · 하이퍼아머 · 보스는 안 밀림
                 if (cut && wasThreat && !boss && e.ArmorNow != "hyper") { e.Interrupt(0.6f); M.stats["echo_cut"]++; }
             }
@@ -247,7 +247,7 @@ namespace Ptc
                 hitSet.Add(e);
                 e.TakeDamage(G.Roll(dmg), dir, false);
                 M.stats["echo_wave"]++;
-                if (e.dead) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 0.7f);
+                if (e.dead) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f);
             }
             if (s >= len)
             {
