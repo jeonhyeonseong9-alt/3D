@@ -16,9 +16,11 @@ namespace Ptc
         public static Shader FlareShader => _flare ? _flare : (_flare = Load("Ptc/Flare"));
         static Shader _cartoon;
         public static Shader CartoonShader => _cartoon ? _cartoon : (_cartoon = Load("Ptc/CartoonFx"));
-        static Shader _word, _ghost, _signal, _smear;
+        static Shader _word, _ghost, _signal, _dashGhost, _dashStreak, _mist;
         public static Shader GhostShader => _ghost ? _ghost : (_ghost = Load("Ptc/Ghost"));
-        public static Shader SmearShader => _smear ? _smear : (_smear = Load("Ptc/Smear"));
+        public static Shader DashGhostShader => _dashGhost ? _dashGhost : (_dashGhost = Load("Ptc/DashGhost"));
+        public static Shader DashStreakShader => _dashStreak ? _dashStreak : (_dashStreak = Load("Ptc/DashStreak"));
+        public static Shader MistShader => _mist ? _mist : (_mist = Load("Ptc/Mist"));
         public static Shader SignalShader => _signal ? _signal : (_signal = Load("Ptc/Signal"));
         public static Shader WordShader => _word ? _word : (_word = Load("Ptc/ComicWord"));
 

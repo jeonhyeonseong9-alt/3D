@@ -233,14 +233,17 @@ namespace Ptc
             try { return Draw(shape, pos, size, dur, core, main, deep, layer, delay); }
             finally { raw = false; }
         }
-        const string ER1 = "ff4a5e", ER2 = "8a1248", EY1 = "ffd23a", EY2 = "e0700a";   // 적 빨강(진홍 → 자두) · 노랑(노랑 → 주황)
+        const string ER1 = "ff4a5e", ER2 = "e01848", EY1 = "ffd23a", EY2 = "ff7a12";   // 적 빨강(산호 → 진홍) · 노랑(노랑 → 주황)
 
-        /// 적 베기: 위에서 비스듬히 내려긋는 초승달. dir 1 = 오른쪽 위 → 왼쪽 아래. big(녹타)이면 보라 겹이 뒤따름.
+        /// 적 베기: 위에서 비스듬히 내려긋는 초승달. dir 1 = 오른쪽 위 → 왼쪽 아래.
+        /// 보라 던전에서 묻히지 않게 비슷한 계열을 겹침(사용자 2026-12-23): 바깥 산호빨강 + 가운데 주황 · 노랑 + 안쪽 분홍, 녹타(big)는 안쪽이 밝은 보라.
         public static void EnemySlash(Vector3 pos, float yaw, float dir, float radius, bool big, bool yellow)
         {
-            var a = Foe(SLASH, pos, radius * 1.05f, big ? 0.26f : 0.22f, G.C("fff4ec"), T(yellow ? EY1 : ER1), T(yellow ? EY2 : ER2), 1);
-            var b = big ? Foe(SLASH, pos, radius * 0.84f, 0.28f, T("e6c8ff"), T("a05cff"), T("4a1f9a"), 0) : null;
-            a.width = big ? 0.42f : 0.52f; if (b != null) b.width = 0.34f;
+            float dur = big ? 0.36f : 0.32f;
+            var a = Foe(SLASH, pos, radius * 1.1f, dur, Fx.C_WHITE, T(yellow ? EY1 : ER1) * 1.3f, T(yellow ? EY2 : ER2) * 1.15f, 3);
+            var b = Foe(SLASH, pos, radius * 0.9f, dur + 0.03f, T("fff6c8"), T(yellow ? "fff07a" : "ffb52e") * 1.25f, T(yellow ? "ffb01f" : "ff6a1f") * 1.15f, 2);
+            var c = Foe(SLASH, pos, radius * 0.7f, dur + 0.06f, T(big ? "f6e4ff" : "ffe3ee"), T(big ? "c98bff" : yellow ? "ff9a3a" : "ff8ab4") * 1.2f, T(big ? "8a3dff" : yellow ? "f0501f" : "f0307a"), 1);
+            a.width = big ? 0.4f : 0.46f; b.width = 0.36f; c.width = 0.34f;
             float roll = dir > 0f ? -142f : -38f;
             var rot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, roll);
             float end = Mathf.Min(1.35f, Mathf.Asin(Mathf.Clamp01(pos.y / (radius * Mathf.Abs(Mathf.Sin(roll * Mathf.Deg2Rad))))) + 0.1f);   // 바닥에 닿는 곳까지
@@ -248,18 +251,30 @@ namespace Ptc
             {
                 float h = Mathf.Lerp(-1.25f, end, k);
                 Set(a, pos, rot, 1f, h, h + 1.45f);
-                if (b != null) Set(b, pos, rot, 1f, h - 0.25f, Mathf.Max(h + 1.2f, 0.1f));
-            }, () => { a.held = 0f; if (b != null) b.held = 0f; });
+                Set(b, pos, rot, 1f, h - 0.14f, Mathf.Max(h + 1.3f, 0.1f));
+                Set(c, pos, rot, 1f, h - 0.3f, Mathf.Max(h + 1.1f, 0.1f));
+            }, () =>
+            {
+                a.held = b.held = c.held = 0f;
+                var tip = pos + rot * new Vector3(Mathf.Sin(end), 0f, Mathf.Cos(end)) * radius;   // 칼끝이 멈춘 자리에서 불꽃
+                Fx.Burst(tip, T(yellow ? "ffd23a" : "ffb52e"), big ? 9 : 6, 6f, 0.07f, 0.35f);
+            });
         }
 
-        /// 적 회전베기: 노란 궤적이 한 바퀴 돌고 바닥에 별이 찍힘
+        /// 적 회전베기: 노랑 · 주황 두 겹이 한 바퀴 돌고 바닥에 별이 찍힘
         public static void EnemySpin(Vector3 pos, float yaw, float radius)
         {
-            var a = Foe(SLASH, pos, radius * 1.04f, 0.3f, G.C("fffbe0"), T(EY1), T(EY2), 1);
-            a.width = 0.34f;
+            var a = Foe(SLASH, pos, radius * 1.08f, 0.4f, Fx.C_WHITE, T(EY1) * 1.3f, T(EY2) * 1.15f, 2);
+            var b = Foe(SLASH, pos, radius * 0.78f, 0.42f, T("fff0c0"), T("ffa02a") * 1.2f, T("ff4a2e"), 1);
+            a.width = 0.4f; b.width = 0.4f;
             var rot = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
-            Tw.Run(null, 0.2f, k => { float h = 6.2f * k; Set(a, pos, rot, -1f, h, Mathf.Clamp(h, 0.1f, 5.2f)); }, () => a.held = 0f);
-            var s = Foe(IMPACT, new Vector3(pos.x, 0.07f, pos.z), radius * 0.75f, 0.36f, G.C("fffbe0"), T(EY1), T(EY2), -1);
+            Tw.Run(null, 0.2f, k =>
+            {
+                float h = 6.2f * k;
+                Set(a, pos, rot, -1f, h, Mathf.Clamp(h, 0.1f, 5.2f));
+                Set(b, pos - Vector3.up * 0.1f, rot, -1f, h - 0.4f, Mathf.Clamp(h - 0.4f, 0.1f, 4.8f));
+            }, () => a.held = b.held = 0f);
+            var s = Foe(IMPACT, new Vector3(pos.x, 0.07f, pos.z), radius * 0.85f, 0.42f, Fx.C_WHITE, T(EY1) * 1.25f, T(EY2), -1);
             s.m.SetVector("_P", new Vector4(11, 0, 0, 0)); Flat(s);
         }
 
@@ -326,17 +341,15 @@ namespace Ptc
             Foe(RING, pos, 2.4f, 0.5f, Fx.C_WHITE, T("ff9ade"), T("a05cff"), 0, 0.12f);
         }
 
-        /// 신호 섬광 시안: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색)
+        /// 신호 섬광: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색) 뒤로 같은 색 빛이 번짐. 어두운 색은 섞지 않음(사용자 2026-12-23: 더 밝게)
         public static void Cue(Vector3 pos, Color c, float k)
         {
-            var dk = Color.Lerp(c, G.C("3a0a30"), 0.45f);
-            k *= 1.3f;   // 예전 섬광만큼 눈에 띄게
-            var lg = new GameObject("cueLight"); lg.transform.position = pos;
-            var l = lg.AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = 5f; l.intensity = 6f; l.shadows = LightShadows.None;
-            Tw.Run(lg, 0.3f, e => l.intensity = 6f * (1f - e), () => Object.Destroy(lg));
-            Foe(RING, pos, 1.5f * k, 0.4f, Fx.C_WHITE, c, dk, 598);
-            Foe(IMPACT, pos, 0.95f * k, 0.36f, Fx.C_WHITE, c, dk, 599).m.SetVector("_P", new Vector4(8, 0, 0, 0));
-            Foe(GLINT, pos, 2.2f * k, 0.46f, Fx.C_WHITE, Color.Lerp(c, Color.white, 0.45f), c, 600);
+            var hi = Color.Lerp(c, Color.white, 0.35f) * 1.35f; var mid = c * 1.3f;
+            k *= 1.3f;
+            Fx.Flare(pos, c, 3.4f * k);   // 번지는 빛 + 둘레를 비추는 조명
+            Foe(RING, pos, 1.5f * k, 0.4f, Fx.C_WHITE, hi, mid, 598);
+            Foe(IMPACT, pos, 0.95f * k, 0.36f, Fx.C_WHITE, hi, mid, 599).m.SetVector("_P", new Vector4(8, 0, 0, 0));
+            Foe(GLINT, pos, 2.2f * k, 0.46f, Fx.C_WHITE * 1.5f, Color.Lerp(c, Color.white, 0.6f) * 1.4f, mid, 600);
         }
 
         internal static Mesh Plane => Quad();
@@ -394,13 +407,13 @@ namespace Ptc
 
         // ───────── 칼을 따라가는 궤적: Player가 휘두르는 동안 매 프레임 칼끝 각도를 넘기고, 끝나면 Release → 파먹히며 사라짐
 
-        public class Trail { internal Item a, b; internal float start, head, sign, lagB; internal bool open; }
+        public class Trail { internal Item a, b; internal float start, head, sign, lagB; internal bool open; internal int kind; }
 
         /// kind 0 = 평타, 1 = 강화 평타, 2 = 한 바퀴(회전베기 · 돌려베기). dir = Player.atkDir(1 = 오른쪽 → 왼쪽).
         /// local = 지금 칼끝 각도(몸 앞 = 0, 오른쪽 = +).
         public static Trail Begin(int kind, Vector3 pos, float yaw, float radius, float dir, float local)
         {
-            var tr = new Trail { sign = -dir, open = true };
+            var tr = new Trail { sign = -dir, open = true, kind = kind };
             tr.start = tr.head = local * tr.sign;
             if (kind == 2)   // 바깥 파랑 계열 + 안쪽 빨강 계열(짙은 쪽은 보라로 이어 둘이 어울리게)
             {
@@ -450,6 +463,7 @@ namespace Ptc
             if (tr == null || !tr.open) return;
             tr.open = false;
             tr.a.held = 0f;
+            Mist.Arc(tr.a.t.position, tr.a.t.rotation, tr.a.t.localScale, tr.head, tr.head - tr.start, tr.kind);   // 지나간 자리에 안개
             if (tr.b != null) tr.b.held = 0f;
         }
 

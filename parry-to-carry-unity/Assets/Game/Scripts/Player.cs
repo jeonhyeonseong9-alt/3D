@@ -184,7 +184,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
-            Smear.Clear(); Ghosts.Clear();
+            DashTrail.Clear(); Ghosts.Clear();
         }
 
         /// 큰 몸(보스)에 밀려남

@@ -202,6 +202,7 @@ namespace Ptc
                 hit = true;
             }
             LinFx.Thrust(transform.position + Vector3.up * 0.8f, fwd, reach);
+            Mist.Line(transform.position + Vector3.up * 0.8f + fwd * 0.4f, transform.position + Vector3.up * 0.8f + fwd * reach, 0.55f, 1);
             if (hit) M.OnPlayerHitEnemy(true);
         }
 
@@ -226,11 +227,11 @@ namespace Ptc
             if (biteT < 0f) return null;
             biteT += dt;
             visRotX = Mathf.Lerp(visRotX, -0.32f, G.Damp(18f, dt));   // 앞으로 몸을 던짐
-            if (biteT >= BITE_START + BITE_DASH && !biteHit) { Smear.End(); DoBite(); }
+            if (biteT >= BITE_START + BITE_DASH && !biteHit) { DashTrail.End(); DoBite(); }
             if (biteT >= BITE_END) { biteT = -1f; Pose(REST_SWING, REST_SWORD, 0.2f); return null; }
             if (biteT >= BITE_START && biteT < BITE_START + BITE_DASH)
             {
-                if (!dashOut) DashLaunch(biteDir, 2.4f);
+                if (!dashOut) DashLaunch(biteDir);
                 if (Random.value < 0.6f) Fx.Drop(transform.position + Vector3.up * Random.Range(0.4f, 1.1f), -biteDir * 2f + Vector3.up, Blood.CRIMSON, 0.06f);
                 return biteDir * (Blood.BITE_LEN * Blood.ReachMul / BITE_DASH);
             }
@@ -257,6 +258,7 @@ namespace Ptc
                 hit = true;
             }
             int fell = before - Alive();   // 물기 한 번에 쓰러진 수(같이 터진 혈흔 포함)
+            Mist.Line(biteFrom + Vector3.up * 0.8f, end + biteDir * 1.4f + Vector3.up * 0.8f, 1f, 2);
             if (jaws) jaws.Snap();
             var jp = end + biteDir * 1.25f + Vector3.up * 0.95f;   // 턱 가운데(섬광 · 빛줄기는 턱이 맡음)
             Sfx.Play("smash", 1.25f, -1f);
