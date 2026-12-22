@@ -13,6 +13,7 @@ namespace Ptc
         float shootCd = 1.5f, strafe = 1f, yellowChance = 0.06f, arrowSpeed = 12f, flipCd;
         bool flared;
         Transform bow, nock;
+        static Quaternion BOW_REST => Quaternion.Euler(0, -22f, 0);   // 쉴 때는 활을 살짝 돌려 옆모습이 보이게
         Telegraph laser;
         Vector3 aimDir = Vector3.forward;
 
@@ -40,41 +41,11 @@ namespace Ptc
             arrowSpeed = Mathf.Min(11f + depth * 0.4f, 15f);
             shootCd = Random.Range(0.8f, 2f);
             SetupBase(1.95f, 0.4f);
-            var bone = G.C("f4efe6");
-            var cloak = G.C("5a4a8a");
-            Toon.Add(body, Toon.Cyl(0.22f, 0.4f, 0.75f, 18), cloak, G.P(0, 0.45f, 0));
-            var ribs = Toon.Add(body, Toon.Sphere(0.2f, 14), bone, G.P(0, 0.72f, -0.17f), false);
-            ribs.transform.localScale = new Vector3(1f, 0.8f, 0.4f);
-            for (int i = 0; i < 3; i++)
-                Toon.Add(body, Toon.Box(new Vector3(0.26f, 0.025f, 0.03f)), G.C("8a7fa0"), G.P(0, 0.64f + i * 0.07f, -0.25f), false);
-            // 해골 머리 + 후드
-            var head = Toon.Node(body, "head", G.P(0, 1.2f, 0)).transform;
-            Toon.Add(head, Toon.Sphere(0.33f, 22), bone, Vector3.zero);
-            var hood = Toon.Add(head, Toon.Sphere(0.36f, 22), cloak, G.P(0, 0.08f, 0.17f));
-            hood.transform.localScale = new Vector3(1.05f, 0.95f, 0.85f);
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                var sock = Toon.Add(head, Toon.Sphere(0.085f, 12), G.C("2b2236"), G.P(0.12f * sx, -0.01f, -0.29f), false);
-                sock.transform.localScale = new Vector3(1f, 1.15f, 0.5f);
-                Toon.Add(head, Toon.Sphere(0.025f, 8), G.C("ff9ad1"), G.P(0.12f * sx, -0.01f, -0.33f), true, 2f);
-            }
-            var nose = Toon.Add(head, Toon.Cyl(0f, 0.035f, 0.06f, 3), G.C("2b2236"), G.P(0, -0.1f, -0.32f), false);
-            nose.transform.localRotation = G.R(Mathf.PI, 0, 0);
-            for (int i = 0; i < 4; i++)
-                Toon.Add(head, Toon.Box(new Vector3(0.04f, 0.05f, 0.02f)), Color.white, G.P(-0.075f + i * 0.05f, -0.2f, -0.275f), false);
-            // 활(공격 예고 때 빛나는 재질)
-            bow = Toon.Node(body, "bow", G.P(-0.38f, 0.85f, -0.25f)).transform;
-            var bm = Toon.Mat(G.C("a8693f"), true, 0f, 0.02f);
-            glowMats.Add(bm);
-            var seg = Toon.Cyl(0.03f, 0.03f, 0.2f, 6);
-            for (int i = 0; i < 7; i++)
-            {
-                float a = Mathf.Lerp(-1.05f, 1.05f, i / 6f);
-                var s = Toon.AddMat(bow, seg, bm, G.P(0, Mathf.Sin(a) * 0.48f, -Mathf.Cos(a) * 0.48f + 0.48f - 0.1f));
-                s.transform.localRotation = G.R(a, 0, 0);
-            }
-            var str = Toon.Add(bow, Toon.Cyl(0.006f, 0.006f, 0.82f, 4), Color.white, G.P(0, 0, 0.1f), false);
-            str.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            EnemyModels.ArcherBody(body);
+            var wood = Toon.Mat(G.C("a8693f"));   // 공격 예고 때 빛나는 재질
+            glowMats.Add(wood);
+            bow = EnemyModels.ArcherBow(body, wood);
+            bow.localRotation = BOW_REST;
             nock = Toon.Add(bow, Toon.Cyl(0.015f, 0.015f, 0.6f, 6), G.C("d8c8a8"), G.P(0, 0, -0.1f), false).transform;
             nock.localRotation = G.R(Mathf.PI / 2, 0, 0);
             nock.gameObject.SetActive(false);
@@ -88,6 +59,7 @@ namespace Ptc
             state = "move";
             shootCd = Mathf.Max(shootCd, 1f);
             nock.gameObject.SetActive(false);
+            bow.localRotation = BOW_REST;
             ClearLaser();
         }
 
@@ -100,6 +72,7 @@ namespace Ptc
             kind = kind != "yellow" && Random.value < yellowChance ? "yellow" : "red";
             if (M.forceKind != "") kind = M.forceKind;
             nock.gameObject.SetActive(true);
+            bow.localRotation = Quaternion.identity;   // 겨눌 때는 화살이 앞을 보게
             Sfx.Play(kind == "red" ? "warn" : "warn_spike", 1.15f, -10f);
             ClearLaser();
             laser = Telegraph.Make(Telegraph.Kind.Laser, kind == "red" ? RED : YELLOW);
@@ -185,6 +158,7 @@ namespace Ptc
             t = 0f;
             SetGlow("", 0f);
             nock.gameObject.SetActive(false);
+            bow.localRotation = BOW_REST;
             shootCd = Random.Range(1.8f, 3f);
             Arrow.Fire(Muzzle, aimDir, arrowSpeed * (kind == "yellow" ? YELLOW_SPEED_K : RED_SPEED_K), kind == "yellow", this);
             ClearLaser();

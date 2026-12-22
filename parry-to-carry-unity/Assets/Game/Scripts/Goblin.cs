@@ -30,46 +30,25 @@ namespace Ptc
             maxHp = 35 + depth * 4; hp = maxHp;
             speed = Mathf.Min(2.8f + depth * 0.12f, 4f);
             SetupBase(1.75f, 0.5f);
-            var skin = skinCol;
-            var b = Toon.Add(body, Toon.Sphere(0.52f, 24), skin, G.P(0, 0.62f, 0));
-            b.transform.localScale = new Vector3(1f, 0.95f, 0.95f);
-            var belly = Toon.Add(body, Toon.Sphere(0.36f, 18), Color.Lerp(skin, Color.white, 0.55f), G.P(0, 0.5f, -0.24f), false);
-            belly.transform.localScale = new Vector3(1f, 0.9f, 0.5f);
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                var ear = Toon.Add(body, Toon.Cyl(0f, 0.13f, 0.45f, 12), skin, G.P(0.5f * sx, 0.85f, 0));
-                ear.transform.localRotation = G.R(0, 0, -1.2f * sx);
-                var e = Toon.Add(body, Toon.Sphere(0.11f, 14), G.C("fff3a0"), G.P(0.17f * sx, 0.78f, -0.43f), false);
-                e.transform.localScale = new Vector3(1f, 1.1f, 0.5f);
-                Toon.Add(body, Toon.Sphere(0.05f, 10), G.C("2b2236"), G.P(0.17f * sx, 0.77f, -0.48f), false);
-                var brow = Toon.Add(body, Toon.Box(new Vector3(0.18f, 0.045f, 0.04f)), Color.Lerp(skin, Color.black, 0.6f), G.P(0.17f * sx, 0.92f, -0.45f), false);
-                brow.transform.localRotation = G.R(0, 0, -0.35f * sx);
-                var foot = Toon.Add(body, Toon.Sphere(0.13f, 12), Color.Lerp(skin, Color.black, 0.3f), G.P(0.22f * sx, 0.08f, -0.05f));
-                foot.transform.localScale = new Vector3(1f, 0.6f, 1.3f);
-                var tooth = Toon.Add(body, Toon.Cyl(0f, 0.035f, 0.08f, 6), Color.white, G.P(0.08f * sx, 0.6f, -0.49f), false);
-                tooth.transform.localRotation = G.R(Mathf.PI, 0, 0);
-            }
-            weapon = MakeBlade(G.P(0.55f, 0.6f, -0.05f), 0.62f);
+            EnemyModels.GoblinBody(body, skinCol, IsTwin);
+            weapon = MakeBlade(1f);
             hop = Random.value * Mathf.PI * 2f;
             Decorate();
             CollectMats(body);
         }
 
-        /// 손에 든 칼 하나(손 · 손잡이 · 코등이 · 날). 날 재질은 공격 예고 때 빛남.
-        protected Transform MakeBlade(Vector3 pos, float len)
+        protected virtual bool IsTwin => false;
+
+        /// 손에 든 칼 하나(s = 1 오른손, -1 왼손). 날 재질은 공격 예고 때 빛남.
+        protected Transform MakeBlade(float s)
         {
-            var w = Toon.Node(body, "blade", pos).transform;
-            Toon.Add(w, Toon.Sphere(0.11f, 12), skinCol, Vector3.zero);
-            Toon.Add(w, Toon.Cyl(0.035f, 0.035f, 0.22f, 8), gripCol, G.P(0, 0.1f, 0));
-            Toon.Add(w, Toon.Box(new Vector3(0.24f, 0.04f, 0.06f)), G.C("8a8aa0"), G.P(0, 0.22f, 0));
-            var bm = Toon.Mat(G.C("c9cfe0"), true, 0f, 0.02f);
-            Toon.AddMat(w, Toon.Box(new Vector3(0.14f, len, 0.035f)), bm, G.P(0, 0.22f + len * 0.5f, 0));
-            glowMats.Add(bm);
-            return w;
+            var steel = Toon.Mat(G.C("c9cfe0"));
+            glowMats.Add(steel);
+            return EnemyModels.Blade(body, s, IsTwin, skinCol, gripCol, steel);
         }
 
         /// 하위 클래스가 몸에 꾸밈을 더하는 자리
-        protected virtual void Decorate() { }
+        protected virtual void Decorate() => EnemyModels.StrawHat(body);
 
         public override void Interrupt(float tt)
         {

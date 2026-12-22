@@ -39,21 +39,13 @@ namespace Ptc
             speed = Mathf.Min(speed + 0.4f, 4.4f);
         }
 
+        protected override bool IsTwin => true;
+
         protected override void Decorate()
         {
             bladeR = weapon;
-            bladeL = MakeBlade(G.P(-0.55f, 0.6f, -0.05f), 0.56f);
-            // 빨간 머리띠 + 뒤로 날리는 매듭: 초록 고블린과 한눈에 구별
-            var red = G.C("d8344a");
-            var band = Toon.Add(body, Toon.Cyl(0.47f, 0.5f, 0.11f, 24), red, G.P(0, 0.93f, 0));
-            band.transform.localRotation = G.R(-0.12f, 0, 0);
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                var tail = Toon.Add(body, Toon.Box(new Vector3(0.08f, 0.3f, 0.03f)), red, G.P(0.09f * sx, 0.86f, 0.5f));
-                tail.transform.localRotation = G.R(0.9f, 0, 0.35f * sx);
-                var stripe = Toon.Add(body, Toon.Box(new Vector3(0.14f, 0.035f, 0.03f)), G.C("8a3a2a"), G.P(0.3f * sx, 0.62f, -0.42f), false);
-                stripe.transform.localRotation = G.R(0, 0, 0.5f * sx);
-            }
+            bladeL = MakeBlade(-1f);
+            EnemyModels.RedHood(body);   // 빨간 두건: 초록 고블린과 한눈에 구별
         }
 
         public override void GrantToken()
