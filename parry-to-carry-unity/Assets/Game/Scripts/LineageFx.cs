@@ -3,14 +3,12 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 계열 능력 만화 이펙트: 메아리(잔상 검기 · 겹쳐 퍼지는 파문 · 바닥 금 · 끌림 소용돌이), 혈인(핏방울 튀김).
+    /// 계열 능력 만화 이펙트: 메아리(잔상 검기 · 겹쳐 퍼지는 파문 · 지진 돌덩이 · 끌림 소용돌이), 혈인(핏방울 튀김).
     /// 모두 Ptc/Fx 잉크 모드(정점 색 r = 색 / 잉크, g = 하얗게)로 그림.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class LinFx
     {
         static readonly Color INK = G.C("2a2138"), STONE = G.C("9a8fbf");
-        static Transform vortex;
-        static Material vortexA, vortexB;
         static float vortexK;
 
         // ───────── 메아리
@@ -23,149 +21,71 @@ namespace Ptc
             Tw.Run(null, 0.14f, null, () => Fx.Ring(ground, Echo.COL, r * 0.55f, true));
         }
 
-        /// 진동 한 박자: 바닥에 지그재그 금이 갔다가 사라지고, 돌 부스러기가 튀어 오름
-        public static void QuakeCrack(Vector3 at)
+        static readonly Vector3[] ROCK = { new Vector3(0.34f, 0.75f, 0.3f), new Vector3(0.26f, 0.5f, 0.34f), new Vector3(0.42f, 0.95f, 0.36f) };
+        static Material rockA, rockB;
+
+        /// 지진 돌덩이: 바닥을 뚫고 비스듬히 솟았다가 다시 꺼짐(잉크 테두리 뿔 두 개)
+        public static void QuakeRock(Vector3 at)
         {
-            var mesh = CrackMesh(Random.Range(0, int.MaxValue));
-            var m = Fx.InkMat(Echo.COL);
-            m.SetFloat("_Dis", 1f);   // 점무늬로 걷힘
-            var r = Toon.AddMat(Fx.I.transform, mesh, m, new Vector3(at.x, 0.03f, at.z), false);
-            r.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-            r.transform.localScale = Vector3.one * 0.2f;
-            Tw.Run(r, 0.5f, k =>
-            {
-                r.transform.localScale = Vector3.one * Mathf.Lerp(0.2f, 1f, G.EaseOutCubic(Mathf.Clamp01(k * 4f)));
-                m.SetColor("_BaseColor", G.A(Echo.COL, 1f - G.EaseInQuad(k)));
-            }, () => { Object.Destroy(m); Object.Destroy(mesh); Object.Destroy(r.gameObject); });
-            Fx.Burst(at + Vector3.up * 0.1f, STONE, 4, 3f, 0.07f, 0.45f, -14f);
+            if (!rockA) { rockA = Toon.Mat(STONE, true, 0f, 0.035f); rockB = Toon.Mat(Echo.COL, true, 0.5f, 0.03f); }
+            var g = new GameObject("rock");
+            g.transform.SetParent(Fx.I.transform, false);
+            g.transform.SetPositionAndRotation(at, Quaternion.Euler(Random.Range(-22f, 22f), Random.Range(0f, 360f), Random.Range(-22f, 22f)));
+            var mesh = Toon.Cyl(0.12f, 1f, 1f, 5);
+            var sz = ROCK[Random.Range(0, 3)] * Random.Range(1f, 1.45f);
+            var a = Toon.AddMat(g.transform, mesh, rockA, new Vector3(0, sz.y * 0.35f, 0), false); a.transform.localScale = sz;
+            var b = Toon.AddMat(g.transform, mesh, rockB, new Vector3(sz.x * 1.1f, sz.y * 0.18f, 0.1f), false); b.transform.localScale = sz * 0.5f;
+            var p1 = at; var p0 = at + Vector3.down * sz.y * 1.1f;
+            g.transform.position = p0;
+            Tw.Run(g.transform, 0.46f, k => g.transform.position = Vector3.LerpUnclamped(p0, p1, k < 0.3f ? G.EaseOutBack(k / 0.3f) : 1f - G.EaseInQuad(Mathf.Clamp01((k - 0.5f) / 0.5f))),
+                () => Object.Destroy(g), Random.Range(0f, 0.12f));
+            Fx.Burst(at + Vector3.up * 0.1f, STONE, 2, 3.4f, 0.08f, 0.45f, -14f);
         }
 
-        /// 가운데에서 세 갈래로 뻗는 지그재그 금(반지름 약 1.1m). 잉크 띠 안에 하늘색 빛줄기.
-        static Mesh CrackMesh(int seed)
-        {
-            var rnd = new System.Random(seed);
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            float R() => (float)rnd.NextDouble();
-            void Seg(Vector3 a, Vector3 b, float w, Color c)
-            {
-                var d = (b - a).normalized; var s = new Vector3(-d.z, 0, d.x) * w;
-                int i = v.Count;
-                v.Add(a + s); v.Add(a - s); v.Add(b - s * 0.6f); v.Add(b + s * 0.6f);
-                for (int k = 0; k < 4; k++) col.Add(c);
-                t.Add(i); t.Add(i + 1); t.Add(i + 2); t.Add(i); t.Add(i + 2); t.Add(i + 3);
-            }
-            int arms = 3;
-            for (int a = 0; a < arms; a++)
-            {
-                float ang = (a + R() * 0.5f) / arms * Mathf.PI * 2f;
-                var p = Vector3.zero;
-                float w = 0.07f;
-                for (int s = 0; s < 4; s++)
-                {
-                    ang += (R() - 0.5f) * 1.1f;
-                    var q = p + new Vector3(Mathf.Cos(ang), 0, Mathf.Sin(ang)) * (0.22f + R() * 0.12f);
-                    Seg(p, q, w, new Color(0, 0, 0, 1));                                  // 잉크
-                    Seg(p + Vector3.up * 0.002f, q + Vector3.up * 0.002f, w * 0.4f, new Color(1, 0.5f, 0, 1));   // 빛줄기
-                    p = q; w *= 0.75f;
-                }
-            }
-            var m = new Mesh { name = "crack" };
-            m.SetVertices(v); m.SetColors(col); m.SetTriangles(t, 0);
-            m.RecalculateBounds();
-            return m;
-        }
-
-        /// 바닥에 까는 얇은 만화 고리(XZ 평면, 바깥 반지름 r, 띠 폭 w): 잉크 · 흰 줄 · 색 · 잉크. dashEvery > 0이면 그 수마다 한 칸 비움.
-        /// 매번 새 메시라 쓴 쪽에서 지워야 함.
-        public static Mesh BandRing(float r, float w, int dashEvery)
+        /// 바닥에 까는 삐죽삐죽한 만화 고리(바깥 끝 = r, 띠 폭 약 w): 잉크 · 색 · 흰 줄 · 잉크. 쓴 쪽에서 메시를 지워야 함.
+        public static Mesh JagRing(float r, float w)
         {
             var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            float[] fr = { 0f, 0.2f, 0.35f, 0.8f, 1f };
+            float[] fr = { 0f, 0.22f, 0.62f, 0.8f, 1f };
             Color ink = new Color(0, 0, 0, 1);
-            Color[] cs = { ink, new Color(1, 0.9f, 0, 1), new Color(1, 0, 0, 1), ink };
-            int n = Mathf.Clamp(Mathf.RoundToInt(r * 14f), 48, 160);
+            Color[] cs = { ink, new Color(1, 0, 0, 1), new Color(1, 0.9f, 0, 1), ink };
+            int n = Mathf.RoundToInt(r * 9f) / 2 * 2;
+            var rnd = new System.Random(7);
+            var inR = new float[n]; var outR = new float[n];
             for (int i = 0; i < n; i++)
             {
-                if (dashEvery > 0 && i % dashEvery == dashEvery - 1) continue;
+                float z = i % 2 == 0 ? 1f : 0f, h = (float)rnd.NextDouble();
+                outR[i] = r - (1f - z) * w * (0.5f + 0.5f * h);
+                inR[i] = outR[i] - w * (0.25f + 0.75f * z * h);   // 굵기가 들쭉날쭉
+            }
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
                 float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;
                 var p0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var p1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
                 for (int b = 0; b < 4; b++)
                 {
-                    float r0 = r - w + w * fr[b], r1 = r - w + w * fr[b + 1];
                     int s = v.Count;
-                    v.Add(p0 * r0); v.Add(p0 * r1); v.Add(p1 * r1); v.Add(p1 * r0);
+                    v.Add(p0 * Mathf.Lerp(inR[i], outR[i], fr[b])); v.Add(p0 * Mathf.Lerp(inR[i], outR[i], fr[b + 1]));
+                    v.Add(p1 * Mathf.Lerp(inR[j], outR[j], fr[b + 1])); v.Add(p1 * Mathf.Lerp(inR[j], outR[j], fr[b]));
                     for (int q = 0; q < 4; q++) col.Add(cs[b]);
                     t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
                 }
             }
-            var m = new Mesh { name = "bandRing" };
-            if (v.Count > 65000) m.indexFormat = UnityEngine.Rendering.IndexFormat.UInt32;
+            var m = new Mesh { name = "jagRing" };
             m.SetVertices(v); m.SetColors(col); m.SetTriangles(t, 0);
             m.RecalculateBounds();
             return m;
         }
 
-        /// 끌림 소용돌이: 쥐고 있는 동안 발밑에서 끊긴 고리 두 개가 서로 반대로 돌며 안쪽으로 조여듦.
-        /// 한동안 불리지 않으면(방을 다 깨서 끌림이 안 돌 때 등) 스스로 사라짐(VortexView).
+        static CartoonFx.Item vortex;
+
+        /// 끌림 소용돌이: 쥐고 있는 동안 발밑에서 나선 팔이 돌며 안으로 빨려 듦(CartoonFx VORTEX). 놓거나 안 불리면 저절로 풀려 사라짐.
         public static void Vortex(Vector3 pos, bool on, float dt)
         {
-            vortexK = Mathf.MoveTowards(vortexK, on ? 1f : 0f, dt * (on ? 5f : 3f));
-            if (vortexK <= 0f) { if (vortex) vortex.gameObject.SetActive(false); return; }
-            if (!vortex)
-            {
-                vortex = new GameObject("echoVortex").transform;
-                vortex.gameObject.AddComponent<VortexView>();
-                vortexA = Fx.InkMat(Echo.COL);
-                vortexB = Fx.InkMat(Fx.C_WHITE);
-                vortexA.SetFloat("_Dis", 1f); vortexB.SetFloat("_Dis", 1f);
-                var mesh = DashedRing();
-                Toon.AddMat(vortex, mesh, vortexA, Vector3.zero, false).transform.localScale = Vector3.one * 2.6f;
-                Toon.AddMat(vortex, mesh, vortexB, Vector3.up * 0.005f, false).transform.localScale = Vector3.one * 1.6f;
-            }
-            vortex.gameObject.SetActive(true);
-            VortexView.last = Time.frameCount;
-            vortex.position = new Vector3(pos.x, 0.05f, pos.z);
-            float t = Time.time;
-            var a = vortex.GetChild(0); var b = vortex.GetChild(1);
-            a.localRotation = Quaternion.Euler(0, t * 220f, 0);
-            b.localRotation = Quaternion.Euler(0, -t * 320f, 0);
-            float pulse = 1f - Mathf.Repeat(t * 2.2f, 1f) * 0.25f;   // 바깥에서 안으로 조여드는 느낌
-            a.localScale = Vector3.one * 2.6f * pulse * vortexK;
-            b.localScale = Vector3.one * 1.6f * (1.1f - (pulse - 0.75f)) * vortexK;
-            vortexA.SetColor("_BaseColor", G.A(Echo.COL, vortexK));
-            vortexB.SetColor("_BaseColor", G.A(Fx.C_WHITE, vortexK));
-        }
-
-        /// 소용돌이용 끊긴 고리: 6조각, 조각마다 앞쪽이 굵고 꼬리가 가늘어지는 갈고리 모양(잉크 테두리)
-        static Mesh _dash;
-        static Mesh DashedRing()
-        {
-            if (_dash) return _dash;
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            int pieces = 6, n = 10;
-            for (int p = 0; p < pieces; p++)
-                for (int i = 0; i < n; i++)
-                {
-                    float k0 = (float)i / n, k1 = (float)(i + 1) / n;
-                    float a0 = (p + k0 * 0.7f) / pieces * Mathf.PI * 2f, a1 = (p + k1 * 0.7f) / pieces * Mathf.PI * 2f;
-                    float w0 = 0.04f + 0.12f * k0, w1 = 0.04f + 0.12f * k1;
-                    // 갈고리 꼬리는 안쪽으로 말려 듦
-                    float r0 = 1f - 0.18f * (1f - k0), r1 = 1f - 0.18f * (1f - k1);
-                    var d0 = new Vector3(Mathf.Cos(a0), 0, Mathf.Sin(a0)); var d1 = new Vector3(Mathf.Cos(a1), 0, Mathf.Sin(a1));
-                    foreach (var (wi, c) in new[] { (1f, new Color(0, 0, 0, 1)), (0.55f, new Color(1, 0, 0, 1)) })
-                    {
-                        int s = v.Count;
-                        v.Add(d0 * (r0 - w0 * wi)); v.Add(d0 * (r0 + w0 * wi)); v.Add(d1 * (r1 + w1 * wi)); v.Add(d1 * (r1 - w1 * wi));
-                        for (int q = 0; q < 4; q++) col.Add(c);
-                        float y = wi < 1f ? 0.003f : 0f;
-                        for (int q = 0; q < 4; q++) v[s + q] += Vector3.up * y;
-                        t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
-                    }
-                }
-            _dash = new Mesh { name = "vortexRing" };
-            _dash.SetVertices(v); _dash.SetColors(col); _dash.SetTriangles(t, 0);
-            _dash.RecalculateBounds();
-            return _dash;
+            if (!on) { if (vortex != null) { CartoonFx.Drop(vortex); vortex = null; } vortexK = 0f; return; }
+            vortexK = Mathf.MoveTowards(vortexK, 1f, dt * 5f);
+            CartoonFx.VortexAt(ref vortex, new Vector3(pos.x, 0.05f, pos.z), 4.6f * G.EaseOutCubic(vortexK));
         }
 
         // ───────── 혈인
@@ -192,25 +112,6 @@ namespace Ptc
             }
         }
 
-    }
-
-    /// 소용돌이가 몇 프레임 동안 갱신되지 않으면 숨김(일시정지 · 방 정리 · 층 이동 중)
-    public class VortexView : MonoBehaviour
-    {
-        [System.NonSerialized] public static int last;
-        void LateUpdate()
-        {
-            if (Time.frameCount - last > 2) { LinFx.HideVortex(); }
-        }
-    }
-
-    public static partial class LinFx
-    {
-        public static void HideVortex()
-        {
-            vortexK = 0f;
-            if (vortex) vortex.gameObject.SetActive(false);
-        }
     }
 
     public partial class Fx

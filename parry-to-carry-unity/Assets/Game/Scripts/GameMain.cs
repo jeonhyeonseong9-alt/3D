@@ -65,7 +65,7 @@ namespace Ptc
             // 화면 주사율에 맞춤: 120 고정이면 170Hz 화면에서 어떤 장면은 한 번, 어떤 장면은 두 번 보여 덜컥거림
             QualitySettings.vSyncCount = 1;
             Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };

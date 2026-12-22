@@ -15,7 +15,7 @@ namespace Ptc
         public static readonly Vector2Int DMG_NORMAL = new Vector2Int(8, 12), DMG_BIG = new Vector2Int(17, 23), DMG_SPIN = new Vector2Int(28, 36);
         public static readonly Color SPIN_COL = G.C("7af0ff");
         public const float PARRY_RECOVER = 0.35f, PARRY_BUFFER = 0.35f;
-        const float DODGE_SPEED = 13.5f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
+        const float DODGE_SPEED = 19.9f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
         public const float STAMINA_MAX = 2f, STAMINA_REGEN = 1f;
         public const int MAX_HP = 5;
         static readonly Color SKIN = G.C("ffe1cc"), HAIR = G.C("f2789f"), DRESS = G.C("5b7cff"), BLADE = G.C("dfe8ff");
@@ -28,7 +28,7 @@ namespace Ptc
         public Vector2 botMove;      // 테스트 봇 이동(월드 x, z)
         public bool botHold;         // 테스트 봇이 우클릭을 누르고 있는지
         public float stamina = STAMINA_MAX;
-        float atkCd, atkHitT = -1f, atkT = -1f, atkDir = 1f, atkBuffer, atkT0, atkY0;
+        internal float atkCd, atkHitT = -1f, atkT = -1f, atkDir = 1f, atkBuffer, atkT0, atkY0;
         Quaternion atkQ0;
         bool atkSnd, atkBig, atkSpin;
         public bool parryOn, parryHit;
@@ -55,7 +55,6 @@ namespace Ptc
         Transform swing, sword, legL, legR, tailL, tailR, cape;
         Material bladeMat;
         Transform chargeRing;
-        DodgeSmear smear;   // 회피 궤적: 몸이 늘어난 것 같은 잔상
         Material ringMat;
         // 자세 트윈(뒤로 살짝 넘어갔다 돌아오는 Back 곡선)
         Quaternion poseSwFrom, poseSwTo, poseSdFrom, poseSdTo;
@@ -84,7 +83,6 @@ namespace Ptc
             shieldT = Toon.AddMat(transform, Toon.Sphere(0.85f, 24), shieldMat, new Vector3(0, 0.75f, 0), false).transform;
             shieldT.gameObject.SetActive(false);
             chargeRing.gameObject.SetActive(false);
-            smear = gameObject.AddComponent<DodgeSmear>();
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
         }
@@ -186,7 +184,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
-            if (smear) smear.Clear();
+            dashStreak = null;
         }
 
         /// 큰 몸(보스)에 밀려남
@@ -368,14 +366,9 @@ namespace Ptc
             }
 
             Vector3 h = hv - lastPush;
-            if (dodgeT <= 0f && !Biting) smear.Stop();
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
-            {
-                dodgeT -= dt;
-                h = dodgeDir * DODGE_SPEED * (0.45f + 0.55f * dodgeT / DODGE_TIME);
-                if (dodgeT <= 0f) dodgeRec = 0.05f;
-            }
+h = DashStep(dt);   // 웅크렸다가 튀어 나감
             else
             {
                 float mult = 1f;
@@ -390,6 +383,7 @@ namespace Ptc
             var before = transform.position;
             cc.Move(hv * dt);
             var p = transform.position; p.y = 0f; transform.position = p;
+            DashFollow(Biting ? 1.5f : 1f);
             // 벽에 막힌 만큼은 속도에서 빼서(Godot move_and_slide처럼) 벽을 미는 관성이 쌓이지 않게
             var moved = G.Flat(transform.position - before) / dt;
             if (moved.magnitude < G.Flat(hv).magnitude * 0.98f) hv = moved;
@@ -547,6 +541,7 @@ namespace Ptc
             push += fwd * (big ? 3.2f : 2.2f);
             if (big && Blood.Awakened) { BloodCleave.Fire(transform.position, visYaw); Sfx.Play("slash_big", 0.75f, -2f); return; }   // 부가 능력: 폭 6m 가로 참격
             bool hit = false;
+            var echo = !big && Echo.On ? new System.Collections.Generic.List<Enemy>() : null;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
@@ -556,17 +551,20 @@ namespace Ptc
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
                 Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
-                                hit = true;
+                hit = true;
+                if (!e.dead) echo?.Add(e);
             }
             if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 튀는 핏방울(궤적은 AttackAnim이 칼을 따라 그림)
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (hit) M.OnPlayerHitEnemy(big);
+            if (echo != null && echo.Count > 0) Echo.OnNormalHit(this, echo, fwd, reach);   // 메아리: 궤적이 한 번 더 터짐
         }
 
         void DoSpin()
         {
             M.stats["spin"]++;
             bool hit = false;
+            Enemy fell = null;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
@@ -574,6 +572,7 @@ namespace Ptc
                 if (to.magnitude > SPIN_R * Blood.ReachMul + e.radius) continue;
                 Blood.Hit(e, DmgSpin(), to.magnitude > 0.01f ? to : Forward, true, heavy: true, spin: true);   // 혈인: 혈흔을 터뜨린 뒤 새로 쌓임
                 hit = true;
+                if (e.dead && fell == null) fell = e;
             }
             var c = transform.position + Vector3.up * 0.75f;
             float sr = SPIN_R * Blood.ReachMul;
@@ -582,6 +581,7 @@ namespace Ptc
             Fx.Burst(c, Blood.Tint(SPIN_COL), 40, 8f, 0.07f, 0.5f);
             if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
             M.AddShake(0.35f);
+            if (fell) ComicWord.Say(ComicWord.W.Slash, fell.AimPoint + Vector3.up * 0.7f);
             if (hit) { CartoonFx.Focus(c, 3.6f); M.OnPlayerHitEnemy(true); }   // 집중선: 파랑 7 : 노랑 3
         }
 
@@ -760,11 +760,8 @@ namespace Ptc
             EndCharge();
             cwinT = 0f;
             CancelAttack();
-            squash = -0.15f;
             Pose(REST_SWING, REST_SWORD, 0.1f);
-            Sfx.Play("dash");
-            Fx.Burst(transform.position + Vector3.up * 0.3f, Blood.Tint(Fx.C_CYAN), 10, 3f, 0.08f, 0.4f, 0f);
-            smear.Begin(vis);   // 몸이 지나온 쪽으로 늘어나고 긁힌 선으로 끊김
+            DashGather();
         }
 
         void Pose(Vector3 sw, Vector3 sd, float dur)

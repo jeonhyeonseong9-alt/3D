@@ -25,7 +25,7 @@ namespace Ptc
         public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
         {
             { ECHO, new Info { name = "메아리", glyph = "메", color = G.C("6ad1ff"), ready = true, role = "빠른 잡몹 처리, 넓은 히트박스",
-                rule = "강화 평타가 앞으로 관통 검기를 날리고, 회전베기가 끝나면 둘레에 충격파가 퍼져 적을 밀쳐냅니다.",
+                rule = "평타는 궤적이 한 번 더 터져 두 번 맞고, 강화 평타는 관통 검기를 날립니다. 회전베기가 끝날 때와 패링에 성공할 때마다 둘레에 충격파가 퍼집니다.",
                 resName = "공명파", resonance = "패링 3번마다 큰 충격파가 터져 적의 공격 준비를 끊습니다. 3번째가 차징 패링이면 사방 8갈래 검기가 더해집니다.",
                 engr = new[] { E_FAN, E_QUAKE, E_PULL, E_WIDE } } },
             { BLOOD, new Info { name = "혈인", glyph = "혈", color = G.C("ff5a7a"), role = "한 번에 강한 대미지, 보스에 강함",
@@ -42,7 +42,7 @@ namespace Ptc
         public static readonly Dictionary<string, Engr> ENGR = new Dictionary<string, Engr>
         {
             { E_FAN, new Engr { name = "울림 검기", desc = "강화 평타의 관통 검기가 부채꼴로 3개 날아갑니다. 한 적은 한 번에 검기 1개만 맞습니다." } },
-            { E_QUAKE, new Engr { name = "진동", desc = "회전베기 충격파 뒤 6초 동안 그 자리에 반경 8m 지진이 생겨 0.3초마다 2씩 입힙니다." } },
+            { E_QUAKE, new Engr { name = "진동", desc = "회전베기 충격파 뒤 6초 동안 그 자리에 반경 8m 지진이 생겨 0.3초마다 5씩 입힙니다." } },
             { E_PULL, new Engr { name = "끌림", desc = "차징 패링을 다 모은 채 쥐고 있으면 8m 안 적을 내 둘레로 끌어 모읍니다. 끌려오는 적은 공격 준비가 취소됩니다. 보스는 끌려오지 않습니다." } },
             { E_WIDE, new Engr { name = "넓은 파문", desc = "메아리의 충격파 · 검기 범위가 25% 넓어집니다(공명파 10m → 12.5m)." } },
             { B_DEEP, new Engr { name = "깊은 상처", desc = "혈흔이 주는 대미지의 32% → 38%로 쌓입니다." } },

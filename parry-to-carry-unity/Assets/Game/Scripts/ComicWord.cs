@@ -4,20 +4,26 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 만화 의성어(사용자 2026-12-22). 아직 게임 어디에서도 부르지 않음: 언제 · 어디에 넣을지 사용자 확인 뒤 연결.
-    /// 색 조합 두 가지: 주황 → 보라, 빨강 → 주황(가로로 이어지고 경계는 점무늬). 큰 폭발(KABOOM!)만 보라색 입체 그림자.
-    /// 글자마다 크기 · 기울기를 달리해 단어의 느낌을 냄(커지는 WHAM, 삐뚤빼뚤 CRASH, 내려앉는 THUD, 잘린 SLASH …).
+    /// 만화 의성어(사용자 2026-12-22). 색은 위 → 아래로 이어지고(주황 → 보라, 빨강 → 주황) 경계는 가로로 놓인 점무늬.
+    /// 넣은 곳: SLASH(회전베기 · 메아리 검기로 쓰러뜨림) · BONK(튕긴 화살에 궁수가 쓰러짐) · KABOOM(공명파 · 녹타 최후의 일격)
+    ///   · CRASH(차징 패링으로 녹타가 무너짐) · CHOOOMP(물기로 쓰러뜨림) · GULP / SIGH / GRRR(피로 물든을 쓸 때마다 차례로).
+    /// 움직임은 단어마다 다름: 글자마다 위치 · 회전 · 크기를 매 프레임 계산(Anim).
     public class ComicWord : MonoBehaviour
     {
-        public enum W { Slash, Wham, Crash, Thud, Bonk, Kaboom }
+        public enum W { Slash, Bonk, Kaboom, Crash, Chomp, Gulp, Sigh, Grrr }
 
         static TMP_FontAsset _font;
-        static Dictionary<W, Mesh> meshes = new Dictionary<W, Mesh>();
-        const string LETTERS = "ABCDHKLMNORSTUW!";
+        const string LETTERS = "ABCDGHIKLMNOPRSU!.";
         static readonly Vector2 DEPTH_DIR = new Vector2(0.6f, -0.8f);
 
-        static string Text(W w) => w switch { W.Slash => "SLASH!", W.Wham => "WHAM!", W.Crash => "CRASH!", W.Thud => "THUD!", W.Bonk => "BONK!", _ => "KABOOM!" };
-        static bool RedOrange(W w) => w == W.Wham || w == W.Crash || w == W.Kaboom;
+        static string Text(W w) => w switch
+        {
+            W.Slash => "SLASH!", W.Bonk => "BONK!", W.Kaboom => "KABOOM!", W.Crash => "CRASH!",
+            W.Chomp => "CHOOOMP!", W.Gulp => "GULP...", W.Sigh => "SIGH...", _ => "GRRR...",
+        };
+        static bool OrangePurple(W w) => w == W.Slash || w == W.Bonk;
+        /// 전체 길이(초)
+        static float Life(W w) => w switch { W.Slash => 0.9f, W.Bonk => 0.95f, W.Kaboom => 1.05f, W.Crash => 1.05f, W.Chomp => 1.0f, W.Gulp => 1.35f, W.Sigh => 1.6f, _ => 1.3f };
 
         static TMP_FontAsset Font()
         {
@@ -28,110 +34,264 @@ namespace Ptc
             return _font;
         }
 
-        /// 글자 하나의 놓임새: u = 단어 안 위치 0~1, i = 순서
+        /// 글자 하나의 기본 놓임새: u = 단어 안 위치 0~1, i = 순서
         static (float y, float rot, float sx, float sy, float shear) Style(W w, float u, int i)
         {
             float m = i % 2 == 0 ? 1f : -1f;
             switch (w)
             {
-                case W.Slash: return (0.16f * (u - 0.5f), 0f, 1f, 0.95f + 0.2f * u, 0.32f);
-                case W.Wham: return (0f, 5f - 8f * u, 0.86f + 0.42f * u, 0.8f + 0.62f * u, 0.12f);
+                case W.Slash: return (0f, 0f, 1f, 1.05f, 0.3f);
+                case W.Bonk: return (0.1f * Mathf.Sin(u * Mathf.PI), 9f * m * (1f - u * 0.4f), i == 1 ? 1.2f : 1f, i == 1 ? 1.2f : 1f, 0f);
                 case W.Crash: return (0.09f * m, -10f * m, 1.02f, 1.05f + 0.1f * m, 0f);
-                case W.Thud: return (-0.05f * i, i >= 3 ? -9f : 2f * m, 1.2f, 1.02f, 0f);
-                case W.Bonk: return (0.12f * Mathf.Sin(u * Mathf.PI), 9f * m * (1f - u * 0.4f), i == 1 ? 1.22f : 1f, i == 1 ? 1.22f : 1f, 0f);
+                case W.Chomp: { float o = i >= 2 && i <= 4 ? 1f : 0f; return (0f, 0f, 1f + 0.12f * o, 1f + 0.16f * o, 0f); }
+                case W.Gulp: return (-0.02f * i, 0f, 1f, 1f - 0.12f * u, 0f);
+                case W.Sigh: return (0.05f * Mathf.Sin(u * 5f), 4f * Mathf.Sin(u * 6f), 0.92f, 0.92f, 0.18f);
+                case W.Grrr: return (0.03f * m, 5f * m, 0.95f + 0.2f * u, 0.95f + 0.3f * u, -0.12f);
                 default: return (0f, (0.5f - u) * 22f, 0.9f + 0.32f * Mathf.Sin(u * Mathf.PI), 0.9f + 0.55f * Mathf.Sin(u * Mathf.PI), 0f);
             }
         }
 
-        static Mesh Build(W w)
+        // 글자판 하나(겹 · 반쪽마다 따로): 기준점 c 둘레의 네 꼭짓점
+        struct Quad { public Vector2 c, a, b, d, e, off; public float side; public int i; }
+        readonly List<Quad> quads = new List<Quad>();
+        readonly List<Vector3> verts = new List<Vector3>();
+        Mesh mesh;
+        int count;
+
+        void Build()
         {
-            if (meshes.TryGetValue(w, out var old) && old) return old;
             var f = Font();
             string s = Text(w);
+            count = s.Length;
             float em = 1f / f.faceInfo.pointSize, pad = f.atlasPadding;
             float aw = f.atlasTexture.width, ah = f.atlasTexture.height;
-            // 1) 글자 자리(가운데 맞춤)
-            var quads = new List<(Vector2[] p, Vector2[] uv, Vector2 c, float x0, float x1)>();
+            float cap = f.characterLookupTable['H'].glyph.metrics.horizontalBearingY * em;   // 대문자 높이
+            var uv0 = new List<Vector2>(); var uv1 = new List<Vector4>(); var uv2 = new List<Vector2>(); var tri = new List<int>();
+            var gl = new List<(Vector2 c, Vector2[] o, Vector2[] uv, float[] gy)>();
             float x = 0f;
             for (int i = 0; i < s.Length; i++)
             {
                 var g = f.characterLookupTable[s[i]].glyph;
                 var me = g.metrics; var gr = g.glyphRect;
-                float u = i / (float)(s.Length - 1);
-                var st = Style(w, u, i);
+                var st = Style(w, i / (float)(s.Length - 1), i);
                 float gw = me.width * em * st.sx, gh = me.height * em * st.sy;
                 float px = pad * em * st.sx, py = pad * em * st.sy;
-                var c = new Vector2(x + gw * 0.5f, 0f);
-                var q = new Vector2[4]; var uv = new Vector2[4];
+                float midY = (me.horizontalBearingY - me.height * 0.5f) * em;   // 글줄에서 글자 가운데까지(점은 아래에 붙음)
+                var c = new Vector2(x + gw * 0.5f, (midY - cap * 0.5f) * st.sy + st.y);
+                var o = new Vector2[4]; var uv = new Vector2[4]; var gy = new float[4];
                 for (int k = 0; k < 4; k++)
                 {
                     float kx = k == 0 || k == 3 ? -1f : 1f, ky = k < 2 ? -1f : 1f;
-                    var o = new Vector2(kx * (gw * 0.5f + px), ky * (gh * 0.5f + py));
-                    o.x += o.y * st.shear;
-                    float a = st.rot * Mathf.Deg2Rad;
-                    o = new Vector2(o.x * Mathf.Cos(a) - o.y * Mathf.Sin(a), o.x * Mathf.Sin(a) + o.y * Mathf.Cos(a));
-                    q[k] = c + o + Vector2.up * st.y;
+                    var q = new Vector2(kx * (gw * 0.5f + px), ky * (gh * 0.5f + py));
+                    gy[k] = (midY + ky * (me.height * 0.5f + pad) * em) / cap;      // 글자 안 높이(0 아래 ~ 1 위): 색 경계가 글자마다 가운데에 가로로
+                    q.x += q.y * st.shear;
+                    o[k] = Rot(q, st.rot);
                     uv[k] = new Vector2((kx < 0 ? gr.x - pad : gr.x + gr.width + pad) / aw, (ky < 0 ? gr.y - pad : gr.y + gr.height + pad) / ah);
                 }
-                quads.Add((q, uv, c + Vector2.up * st.y, x, x + gw));
-                x += gw + 0.035f;   // 테두리가 맞닿을 만큼 촘촘하게
+                gl.Add((c, o, uv, gy));
+                x += gw + (s[i] == '.' ? 0.1f : 0.035f);
             }
-            float half = (x - 0.035f) * 0.5f;
-
-            // 2) 겹: 그림자 잉크 → 그림자 색 → 앞면(글자 순서대로, 뒤 글자 테두리가 앞 글자 위로)
-            var v = new List<Vector3>(); var uv0 = new List<Vector2>(); var uv1 = new List<Vector4>(); var uv2 = new List<Vector4>(); var tri = new List<int>();
-            void Put(int i, float layer, Vector2 off, float cutSide)
+            float half = halfW = (x - 0.035f) * 0.5f;
+            bool halves = w == W.Slash || w == W.Chomp;   // 위아래 반쪽을 따로 움직이는 단어
+            float cutA = w == W.Slash ? 0.05f : 0f;
+            var nrm = new Vector2(-Mathf.Sin(cutA), Mathf.Cos(cutA));
+            void Put(int i, float layer, Vector2 off, float side)
             {
-                var (p, uv, c, _, _) = quads[i];
-                var mid = new Vector2(half, 0f);
-                // SLASH: 비스듬한 선으로 위아래가 잘려 어긋남
-                var along = new Vector2(Mathf.Cos(0.2f), Mathf.Sin(0.2f)); var nrm = new Vector2(-along.y, along.x);
-                var sh = cutSide == 0f ? Vector2.zero : along * 0.055f * cutSide;
-                int b = v.Count;
+                var (c0, o, uv, gy) = gl[i];
+                var c = c0 - new Vector2(half, 0f);
+                int b = quads.Count * 4;
+                quads.Add(new Quad { c = c, a = o[0], b = o[1], d = o[2], e = o[3], off = off, side = side, i = i });
                 for (int k = 0; k < 4; k++)
                 {
-                    var q = p[k] - mid;
-                    float cut = cutSide == 0f ? 1f : Vector2.Dot(q, nrm) * cutSide - 0.018f;
-                    float gx = q.x / (half * 2f) + 0.5f;
-                    v.Add(q + off + sh); uv0.Add(uv[k]);
-                    uv1.Add(new Vector4(gx, q.x, q.y, layer));
-                    uv2.Add(new Vector4(cut, c.x - half + off.x + sh.x, c.y + off.y + sh.y, i));
+                    var q = c + o[k];
+                    uv0.Add(uv[k]); uv1.Add(new Vector4(gy[k], q.x, q.y, layer + side * 0.25f));
+                    uv2.Add(new Vector2(side == 0f ? 1f : Vector2.Dot(q, nrm) * side, 0f));
+                    verts.Add(q + off);
                 }
                 tri.Add(b); tri.Add(b + 2); tri.Add(b + 1); tri.Add(b); tri.Add(b + 3); tri.Add(b + 2);
             }
-            if (w == W.Kaboom)
-            {
-                const int N = 16; const float D = 0.24f;
+            if (w == W.Kaboom)   // 큰 폭발만 보라색 입체 그림자(그림자 잉크 → 그림자 색)
                 for (int layer = 0; layer < 2; layer++)
-                    for (int k = N; k >= 1; k--)
-                        for (int i = 0; i < quads.Count; i++) Put(i, layer, DEPTH_DIR * D * k / N, 0f);
-            }
-            for (int i = 0; i < quads.Count; i++)
-                if (w == W.Slash) { Put(i, 2f, Vector2.zero, 1f); Put(i, 2f, Vector2.zero, -1f); }
+                    for (int k = 12; k >= 1; k--)
+                        for (int i = 0; i < count; i++) Put(i, layer, DEPTH_DIR * 0.24f * k / 12f, 0f);
+            for (int i = 0; i < count; i++)
+                if (halves) { Put(i, 2f, Vector2.zero, 1f); Put(i, 2f, Vector2.zero, -1f); }
                 else Put(i, 2f, Vector2.zero, 0f);
-            var m = new Mesh { name = "word_" + w };
-            m.SetVertices(v); m.SetUVs(0, uv0); m.SetUVs(1, uv1); m.SetUVs(2, uv2); m.SetTriangles(tri, 0);
-            m.RecalculateBounds();
-            return meshes[w] = m;
+            mesh = new Mesh { name = "word_" + w };
+            mesh.MarkDynamic();
+            mesh.SetVertices(verts); mesh.SetUVs(0, uv0); mesh.SetUVs(1, uv1); mesh.SetUVs(2, uv2); mesh.SetTriangles(tri, 0);
+            mesh.bounds = new Bounds(Vector3.zero, Vector3.one * 12f);
         }
 
-        Material mat;
-        float age, hold, size, tilt;
+        static Vector2 Rot(Vector2 p, float deg)
+        {
+            float a = deg * Mathf.Deg2Rad, s = Mathf.Sin(a), c = Mathf.Cos(a);
+            return new Vector2(p.x * c - p.y * s, p.x * s + p.y * c);
+        }
+        static float K(float t, float a, float b) => Mathf.Clamp01((t - a) / (b - a));
+        static float Back(float k) => k <= 0f ? 0f : G.EaseOutBack(k);
 
-        /// 공간에 의성어를 띄움. size 1 = 글자 높이 약 0.7m. hold = 다 나온 뒤 머무는 시간(초). 실제 시간 기준이라 히트스톱 중에도 움직임.
-        public static ComicWord Show(W w, Vector3 pos, float size = 1f, float tilt = 6f, float hold = 0.4f)
+        // ───────── 단어마다 다른 움직임
+
+        /// i번째 글자의 (이동, 회전°, 크기). split = 위쪽 반(+1) · 아래쪽 반(-1)이 벌어지는 양.
+        void Anim(int i, out Vector2 off, out float rot, out Vector2 scl, out Vector2 split)
+        {
+            float t = age, u = i / (float)(count - 1), m = i % 2 == 0 ? 1f : -1f;
+            off = Vector2.zero; rot = 0f; scl = Vector2.one; split = Vector2.zero;
+            switch (w)
+            {
+                case W.Slash:   // 옆에서 휙 들어왔다가 → 칼선이 지나가고 → 가로로 반이 잘려 위아래가 서로 미끄러짐
+                {
+                    float k = G.EaseOutCubic(K(t, 0f, 0.1f));
+                    off.x = -1.1f * (1f - k); scl = new Vector2(1f + 0.5f * (1f - k), 1f);
+                    float c = G.EaseOutCubic(K(t, 0.24f, 0.44f));
+                    split = new Vector2(0.2f * c + 0.5f * K(t, 0.62f, 0.9f), 0.055f * c + 0.12f * K(t, 0.62f, 0.9f));
+                    break;
+                }
+                case W.Bonk:   // 위에서 콩 떨어져 납작해졌다가 어질어질 흔들림
+                {
+                    float s = i * 0.02f, k = K(t, s, s + 0.1f);
+                    off.y = 1.1f * (1f - k * k);
+                    float q = K(t, s + 0.1f, s + 0.34f), b = Mathf.Sin(q * Mathf.PI * 2.5f) * (1f - q);
+                    if (k >= 1f) { scl = new Vector2(1f + 0.45f * b, 1f - 0.5f * b); off.y = -0.2f * b + 0.14f * Mathf.Abs(Mathf.Sin(q * Mathf.PI)); }
+                    rot = 13f * Mathf.Sin(t * 17f + i * 0.9f) * K(t, 0.25f, 0.4f) * (1f - K(t, 0.5f, 0.95f) * 0.5f);
+                    break;
+                }
+                case W.Kaboom:   // 점에서 확 터져 커지고 덜덜 떨다가 글자가 사방으로 날아감
+                {
+                    float k = K(t, 0f, 0.13f);
+                    float s = k < 1f ? 1.3f * G.EaseOutCubic(k) : Mathf.Lerp(1.3f, 1f, G.EaseOutCubic(K(t, 0.13f, 0.28f)));
+                    float j = 0.07f * Mathf.Exp(-4f * t);
+                    off = new Vector2(Mathf.Sin(t * 95f + i * 2.1f), Mathf.Cos(t * 83f + i * 3.7f)) * j;
+                    float o = G.EaseInQuad(K(t, 0.72f, 1.05f));
+                    off += new Vector2((u - 0.5f) * 3.4f, 0.7f * m + 0.4f) * o + quadC(i) * (s - 1f);
+                    rot = (u - 0.5f) * -70f * o + 20f * m * o;
+                    scl = Vector2.one * (s + 0.35f * o);
+                    break;
+                }
+                case W.Crash:   // 글자가 하나씩 쾅쾅 박히고, 끝에는 와르르 무너져 떨어짐
+                {
+                    float s = i * 0.035f, k = K(t, s, s + 0.07f);
+                    scl = Vector2.one * Mathf.Lerp(2f, 1f, k); if (k <= 0f) scl = Vector2.zero;
+                    off = new Vector2(0.5f * m, 0.7f) * (1f - k);
+                    if (k >= 1f) off += new Vector2(Mathf.Sin(t * 90f + i), Mathf.Cos(t * 77f + i)) * 0.05f * (1f - K(t, s + 0.07f, s + 0.25f));
+                    float o = K(t, 0.6f + 0.05f * ((i * 3) % 5), 1.05f);
+                    off += new Vector2(0.15f * m * o, -2f * o * o);
+                    rot = -75f * m * o * (0.6f + u);
+                    break;
+                }
+                case W.Chomp:   // 이빨 모양으로 위아래가 벌어졌다가 콱! 한 번 더 우적
+                {
+                    float open = t < 0.16f ? Back(K(t, 0f, 0.13f)) : 1f - K(t, 0.16f, 0.2f);
+                    if (t > 0.4f) open = Mathf.Max(open, 0.45f * Mathf.Sin(K(t, 0.4f, 0.56f) * Mathf.PI));
+                    split.y = 0.42f * open;
+                    float hit = Mathf.Max(Bump(t, 0.2f, 0.16f), 0.6f * Bump(t, 0.56f, 0.14f));
+                    scl = new Vector2(1f + 0.22f * hit, 1f - 0.3f * hit);
+                    off = quadC(i) * 0.12f * hit;
+                    float o = G.EaseInQuad(K(t, 0.8f, 1f));
+                    scl *= 1f - o; off -= quadC(i) * o;
+                    break;
+                }
+                case W.Gulp:   // 꿀꺽: 불룩한 덩어리가 왼쪽 → 오른쪽으로 넘어가고, 글자가 차례로 삼켜짐
+                {
+                    float k = Back(K(t, i * 0.02f, i * 0.02f + 0.12f));
+                    float p = Mathf.Lerp(-0.25f, 1.25f, K(t, 0.25f, 0.8f)), b = Mathf.Exp(-Mathf.Pow((u - p) * 4.2f, 2f));
+                    scl = new Vector2(1f + 0.3f * b, 1f + 0.65f * b) * k;
+                    float o = G.EaseInQuad(K(t, 0.8f + u * 0.25f, 1.05f + u * 0.25f));
+                    scl *= 1f - o; off.y = -0.45f * o; off.x = 0.2f * o;
+                    break;
+                }
+                case W.Sigh:   // 한숨: 힘없이 떠오르며 글자 사이가 벌어지고 천천히 흩어짐
+                {
+                    float k = G.Smooth(K(t, i * 0.06f, i * 0.06f + 0.3f));
+                    scl = Vector2.one * (0.55f + 0.45f * k) * (k > 0f ? 1f : 0f);
+                    off = new Vector2(0.16f * t * (u - 0.3f) * 2f + 0.05f * Mathf.Sin(t * 3.2f + i * 0.7f), 0.34f * t * t + 0.06f * Mathf.Sin(t * 2.6f + i * 0.8f) - 0.12f * (1f - k));
+                    rot = 7f * Mathf.Sin(t * 2.4f + i * 0.6f);
+                    break;
+                }
+                default:   // GRRR: 으르렁 — 낮게 깔려 부들부들 떨며 점점 커짐
+                {
+                    float g = K(t, 0f, 0.95f), a = 0.02f + 0.055f * g;
+                    float n = Mathf.Floor(t * 40f);
+                    off = new Vector2(Mathf.Sin(n * 12.9f + i * 7.1f), Mathf.Sin(n * 78.2f + i * 3.3f)) * a;
+                    rot = 5f * g * Mathf.Sin(n * 37.7f + i * 5.7f);
+                    float s = Back(K(t, i * 0.05f, i * 0.05f + 0.12f)) * Mathf.Lerp(0.8f, 1.15f, g);
+                    float o = K(t, 1.12f, 1.3f);
+                    scl = new Vector2(s * (1f + 0.4f * o), s * (1f - o)); off += quadC(i) * (Mathf.Lerp(0.8f, 1.15f, g) - 1f + 0.4f * o);
+                    break;
+                }
+            }
+        }
+        static float Bump(float t, float at, float len) => t < at ? 0f : 1f - G.EaseOutCubic(Mathf.Clamp01((t - at) / len));
+        Vector2 quadC(int i) { var q = quads[quads.Count - (count - i) * (w == W.Slash || w == W.Chomp ? 2 : 1)]; return new Vector2(q.c.x, 0f); }
+
+        W w;
+        Material mat;
+        float age, size, tilt;
+        bool cutDone;
+        float halfW, shiftY;
+        Vector3 at;
+        const float REF_DIST = 7f;   // 이 거리에서 본 크기로 고정(가까운 보스 머리 위에서도 화면을 넘지 않게)
+
+        /// 화면에서 자리 잡기: 거리와 상관없이 같은 크기, 화면 안에 머물고, 떠 있는 「PARRY!」와 겹치면 위(자리가 없으면 아래)로 비킴
+        void Place(Camera cam)
+        {
+            var vp = cam.WorldToViewportPoint(at);
+            float z = Mathf.Max(vp.z, 1.5f);
+            if (vp.z < 0.5f) vp = new Vector3(0.5f, 0.7f, z);
+            float s = size * z / REF_DIST;
+            float vh = 2f * z * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);   // 그 거리에서 화면 높이(m)
+            float hx = Mathf.Min(0.48f, (halfW + 0.25f) * s / (vh * cam.aspect)), hy = 0.62f * s / vh;
+            if (age < 0.15f)   // 나타나는 동안만 자리를 다시 잡음(카메라가 움직여도 겹치지 않게)
+            {
+                shiftY = 0f;
+                if (Fx.ParryScreen(cam, out var pc, out var ph) && Mathf.Abs(vp.y - pc.y) < hy + ph.y && Mathf.Abs(vp.x - pc.x) < hx + ph.x)
+                {
+                    float up = pc.y + hy + ph.y, down = pc.y - hy - ph.y;
+                    shiftY = (up + hy < 0.97f ? up : down) - vp.y;
+                }
+            }
+            vp.x = Mathf.Clamp(vp.x, hx + 0.01f, 0.99f - hx);
+            vp.y = Mathf.Clamp(vp.y + shiftY, hy + 0.08f, 0.97f - hy);
+            vp.z = z;
+            transform.position = cam.ViewportToWorldPoint(vp);
+            transform.localScale = Vector3.one * s;
+        }
+        static ComicWord cur;
+        static float lastT;
+
+        /// 게임에서 부르는 곳은 모두 이것: 한 번에 하나만. SLASH · BONK는 앞 의성어 뒤 2.5초 안에는 안 뜸(남발 방지), 나머지는 앞 것을 지우고 뜸.
+        public static void Say(W w, Vector3 pos, float size = 1f)
+        {
+            float now = Time.unscaledTime;
+            if (lastT > now) lastT = -10f;   // 새로 플레이를 시작함
+            bool minor = w == W.Slash || w == W.Bonk;
+            if (minor && cur && now - lastT < 2.5f) return;
+            if (minor && now - lastT < 2.5f && lastT > 0f) return;
+            if (cur) Destroy(cur.gameObject);
+            lastT = now;
+            cur = Show(w, pos, size, Random.value < 0.5f ? 5f : -4f);
+            if (GameMain.I.botOn) Debug.Log("PTC_WORD " + w);
+        }
+
+        /// 공간에 의성어를 띄움. size 1 = 글자 높이 약 0.7m. 실제 시간 기준이라 히트스톱 중에도 움직임.
+        public static ComicWord Show(W w, Vector3 pos, float size = 1f, float tilt = 5f)
         {
             var g = new GameObject("word " + w);
             g.transform.SetParent(Fx.I.transform, false);
             g.transform.position = pos;
             var cw = g.AddComponent<ComicWord>();
-            cw.size = size * (w == W.Kaboom ? 1.35f : 1f); cw.tilt = tilt; cw.hold = hold;
+            cw.at = pos;
+            cw.w = w; cw.size = size; cw.tilt = w == W.Slash || w == W.Gulp ? tilt * 0.4f : tilt;
+            cw.Build();
             cw.mat = new Material(Toon.WordShader);
+            cw.mat.renderQueue = 4110;   // 「PARRY!」(4100)보다 앞
             cw.mat.SetTexture("_MainTex", Font().atlasTexture);
-            cw.mat.SetColor("_A", RedOrange(w) ? G.C("f0203c") : G.C("ff7416"));
-            cw.mat.SetColor("_B", RedOrange(w) ? G.C("ff7e16") : G.C("7d30ee"));
+            cw.mat.SetColor("_A", OrangePurple(w) ? G.C("ff7416") : G.C("f0203c"));   // 위
+            cw.mat.SetColor("_B", OrangePurple(w) ? G.C("7d30ee") : G.C("ff7e16"));   // 아래
             cw.mat.SetColor("_Sh", G.C("6a2be0"));
-            g.AddComponent<MeshFilter>().sharedMesh = Build(w);
+            cw.mat.SetFloat("_Zig", w == W.Chomp ? 1f : 0f);
+            g.AddComponent<MeshFilter>().sharedMesh = cw.mesh;
             var r = g.AddComponent<MeshRenderer>();
             r.sharedMaterial = cw.mat;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -142,16 +302,30 @@ namespace Ptc
         void LateUpdate()
         {
             age += Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            const float IN = 0.22f, OUT = 0.2f;
-            float k = Mathf.Clamp01((age - IN - hold) / OUT);
-            mat.SetFloat("_Age", age);
-            mat.SetFloat("_T", k);
-            transform.localScale = Vector3.one * size * (1f + 0.05f * Mathf.Clamp01((age - IN) / Mathf.Max(hold, 0.01f)) + 0.1f * k);
+            float life = Life(w);
+            if (age >= life) { Destroy(gameObject); return; }
+            for (int n = 0, vi = 0; n < quads.Count; n++, vi += 4)
+            {
+                var q = quads[n];
+                Anim(q.i, out var off, out var rot, out var scl, out var split);
+                var c = q.c + off + q.off * scl.x + split * q.side;
+                verts[vi] = c + Rot(Vector2.Scale(q.a, scl), rot); verts[vi + 1] = c + Rot(Vector2.Scale(q.b, scl), rot);
+                verts[vi + 2] = c + Rot(Vector2.Scale(q.d, scl), rot); verts[vi + 3] = c + Rot(Vector2.Scale(q.e, scl), rot);
+            }
+            mesh.SetVertices(verts, 0, verts.Count, UnityEngine.Rendering.MeshUpdateFlags.DontRecalculateBounds);
+            float o = w == W.Sigh ? K(age, 0.75f, life) : w == W.Slash ? K(age, 0.62f, life) : w == W.Kaboom || w == W.Crash ? K(age, life - 0.22f, life) : w == W.Bonk ? K(age, life - 0.2f, life) : 0f;
+            mat.SetFloat("_T", o);
             var cam = Camera.main;
-            if (cam) transform.rotation = cam.transform.rotation * Quaternion.Euler(0, 0, tilt);
-            if (k >= 1f) Destroy(gameObject);
+            if (!cam) return;
+            Place(cam);
+            transform.rotation = cam.transform.rotation * Quaternion.Euler(0, 0, tilt);
+            if (w == W.Slash && !cutDone && age >= 0.2f)   // 반을 가르는 칼선
+            {
+                cutDone = true;
+                CartoonFx.Cut(transform.position - cam.transform.forward * 0.3f, (tilt + 3f) * Mathf.Deg2Rad, 5.4f * transform.localScale.x, 0.26f, Fx.C_WHITE, G.C("ffe08a"), G.C("ff7416"), 700, 0f, 0.38f);
+            }
         }
 
-        void OnDestroy() { if (mat) Destroy(mat); }
+        void OnDestroy() { if (mat) Destroy(mat); if (mesh) Destroy(mesh); if (cur == this) cur = null; }
     }
 }

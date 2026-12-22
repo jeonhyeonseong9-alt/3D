@@ -8,7 +8,7 @@ Shader "Ptc/CartoonFx"
         _C1 ("Main", Color) = (1,0.8,0.3,1)
         _C2 ("Deep", Color) = (1,0.3,0.4,1)
         _Ink ("Ink", Color) = (0.1,0.07,0.16,1)
-        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat", Float) = 0
+        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex", Float) = 0
         _T ("Progress", Float) = 0
         _Seed ("Seed", Float) = 0
         _P ("Param (impact: 가시 수, slash: 몸통 폭 / 길이 / 도는 각)", Vector) = (9,0,0,0)
@@ -172,9 +172,76 @@ Shader "Ptc/CartoonFx"
                 d -= smoothstep(0.5, 1, _T) * (0.15 + 0.6 * N2(p * 7));
             }
 
+            // 곧은 궤적: 머리(위)는 뾰족, 꼬리는 결마다 다르게 끝남. 양옆에 가는 속도선. p.y는 이미 가로 폭 기준 길이로 늘려 둠
+            void Streak(float2 p, float s, out float d, out float tone)
+            {
+                float s0 = pow(_T, 0.8), x = abs(p.x), k = saturate((s - s0) / max(1 - s0, 1e-3));
+                float w = 0.5 * pow(saturate((1 - s) / 0.3), 0.6) * pow(k, 0.55);
+                float ln = smoothstep(0.2, 0.8, N2(float2(p.x * 7 + 11, 1.5)));
+                d = min(w - x, (s - s0 - ln * 0.28 * (1 - s0)) * 0.7);
+                tone = saturate(1 - x / max(w, 1e-3)) * (0.35 + 0.85 * s);
+                for (int j = 0; j < 2; j++)
+                {
+                    float sx = j == 0 ? 0.68 : -0.74, b = 0.12 + 0.3 * H(j + 2.3) + s0 * 0.8, e = 0.62 + 0.25 * H(j + 6.1);
+                    float u = saturate((s - b) / max(e - b, 1e-3));
+                    float l = 0.1 * pow(u, 0.7) * pow(1 - u, 0.4) - abs(p.x - sx);
+                    if (s < b || s > e || e <= b) l = -1;
+                    if (l > d) { d = l; tone = 0.45; }
+                }
+            }
+            // 모으기: 14개의 물방울 선이 바깥에서 가운데로
+            void Gather(float2 p, out float d, out float tone)
+            {
+                const float n = 14;
+                float r = length(p), u = (atan2(p.y, p.x) / 6.2831853 + 0.5) * n, id = floor(u), f = u - id - 0.5 + (H(id + 0.7) - 0.5) * 0.5;
+                float t = saturate(_T * 1.25 - 0.25 * H(id + 2.2)), e = t * t;
+                float r0 = lerp(0.75, 0.1, e), r1 = r0 + 0.3 * sin(saturate(t) * 3.14159) + 0.02;   // r0 = 안쪽 머리
+                float k = saturate((r - r0) / (r1 - r0));
+                d = 0.05 * pow(k, 0.4) * pow(1 - k, 0.9) * 1.8 - abs(f) * 6.2831853 / n * r;
+                if (r < r0 || r > r1) d = -1;
+                tone = 0.35 + 0.7 * (1 - k);
+            }
+            float Zig(float x, float id) { float i = floor(x), f = x - i; return lerp(H(i + id * 17.3), H(i + 1 + id * 17.3), f) - 0.5; }
+            // 바닥 금: 가운데에서 뻗는 지그재그 다섯 갈래, 나중에는 가늘어져 닫힘
+            void CrackS(float2 p, out float d, out float tone)
+            {
+                const float n = 5;
+                float r = length(p), th = atan2(p.y, p.x);
+                float grow = 1 - pow(1 - saturate(_T / 0.16), 3), shut = 1 - pow(saturate((_T - 0.35) / 0.65), 1.3);
+                d = -1; tone = 0;
+                for (int j = 0; j < 5; j++)
+                {
+                    float a0 = (j + 0.6 * H(j + 0.4)) / n * 6.2831853 - 3.14159;
+                    float dl = th - a0 - Zig(r * 6.5, j) * 0.75 * saturate(r * 4); dl -= 6.2831853 * round(dl / 6.2831853);
+                    float R = lerp(0.6, 0.95, H(j + 5.5)) * grow;
+                    float w = 0.085 * pow(saturate(1 - r / max(R, 1e-3)), 0.7) * shut;
+                    float e = r < R && w > 0.002 ? w - abs(dl) * r * 0.8 : -1;
+                    d = max(d, e);
+                }
+                d = max(d, (0.12 * grow * shut - r) * (shut > 0.02 ? 1 : 0) - (shut > 0.02 ? 0 : 1));
+                tone = saturate(d / 0.055) * 1.05;
+            }
+            // 소용돌이: 굵고 가는 나선 팔이 돌며 안으로 흘러 듦. _P.x = 시간
+            void VortexS(float2 p, out float d, out float tone)
+            {
+                const float n = 6; const float K = 1.5;
+                float r = max(length(p), 0.02), lr = log(r), t = _P.x;
+                float u = (atan2(p.y, p.x) + K * lr + t * 3.2) / 6.2831853 * n;
+                float id = floor(u), f = u - id - 0.5; id = id - n * floor(id / n);
+                float big = fmod(id, 2) < 0.5 ? 1 : 0.45;
+                float R = lerp(0.72, 0.98, H(id + 1.1)) * (1 - 0.7 * _T);
+                float w = 0.075 * big * pow(saturate((r - 0.1) / 0.35), 0.8) * pow(saturate((R - r) / 0.4), 0.7);
+                d = r < R ? w - abs(f) * 6.2831853 / n * r * 0.55 : -1;
+                float gap = abs(frac(lr * 0.9 + t * 1.5 + H(id + 3.3)) - 0.5) * 2;   // 안으로 흘러가는 끊김
+                d = min(d, (gap - 0.16) * 0.16 * r * 2 + 0.002) - 0.08 * _T;
+                tone = saturate(d / max(w, 1e-3)) * 1.05;
+            }
+
             half4 frag (V i) : SV_Target
             {
-                float2 p = i.p; float d, tone; half3 c1 = _C1.rgb, c2 = _C2.rgb;
+                float2 p = i.p; float d, tone; bool str = _Shape > 7.5 && _Shape < 8.5;
+                if (str) p.y *= _P.x;   // 궤적: 폭과 길이의 비율을 되돌려 잉크 두께를 고르게
+                half3 c1 = _C1.rgb, c2 = _C2.rgb;
                 float px = max(fwidth(p.x) , fwidth(p.y));
                 if (_Shape < 0.5) Impact(p, d, tone);
                 else if (_Shape < 1.5) RingS(p, d, tone);
@@ -183,14 +250,18 @@ Shader "Ptc/CartoonFx"
                 else if (_Shape < 4.5) Slash(p, d, tone);
                 else if (_Shape < 5.5) { float y; Focus(p, d, tone, y); c1 = c2 = y > 0.5 ? _C2.rgb : _C1.rgb; }
                 else if (_Shape < 6.5) Moon(p, d, tone);
-                else Splat(p, d, tone);
+                else if (_Shape < 7.5) Splat(p, d, tone);
+                else if (_Shape < 8.5) Streak(p, i.p.y * 0.5 + 0.5, d, tone);
+                else if (_Shape < 9.5) Gather(p, d, tone);
+                else if (_Shape < 10.5) CrackS(p, d, tone);
+                else VortexS(p, d, tone);
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);
                 if (_Shape > 4.5 && _Shape < 5.5) g = 1;   // 집중선은 d가 이미 실제 거리(칸 경계에서 튀는 값 방지)
                 float sd = d / g, aa = px * 0.9;
                 float ink = _Shape > 4.5 && _Shape < 5.5 ? _InkW * 0.5 : _InkW;   // 집중선은 테두리도 가늘게
                 float cover = smoothstep(-ink - aa, -ink + aa, sd);
-                if (length(p) > 0.995) cover = 0;
+                if (!str && length(p) > 0.995) cover = 0;
                 clip(cover - 0.01);
                 float fill = smoothstep(-aa, aa, sd);
                 // 색면 경계 둘 다 점무늬(망점): 경계에 가까울수록 윗색 점이 커져 이어 붙음

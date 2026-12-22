@@ -103,6 +103,8 @@ namespace Ptc
             foreach (var m in glowMats) m.SetColor("_EmissionColor", c * (0.6f + amt * 3f) * 0.45f);
         }
 
+        public static bool EchoHit;   // 메아리 평타 2타: 파란 별, 더 밀지 않음
+
         public virtual void TakeDamage(int dmg, Vector3 dir, bool big)
         {
             if (dead) return;
@@ -110,11 +112,11 @@ namespace Ptc
             hp -= dmg;
             if (!alerted) Alert(0.15f);
             if (Quiet) { flash = Mathf.Max(flash, 0.35f); if (hp <= 0) Die(); return; }
-            knock = G.Flat(dir).normalized * (big ? KNOCK_BIG : KNOCK);
+            if (!EchoHit) knock = G.Flat(dir).normalized * (big ? KNOCK_BIG : KNOCK);
             flash = 1f;
             Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f));
-            if (big) CartoonFx.BigHit(AimPoint); else CartoonFx.Hit(AimPoint);
-            M.hud.PopText(AimPoint + Vector3.up * 0.7f, dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize : big ? 0.9f : 0.6f);
+            if (EchoHit) CartoonFx.EchoHit(AimPoint); else if (big) CartoonFx.BigHit(AimPoint); else CartoonFx.Hit(AimPoint);
+            M.hud.PopText(AimPoint + Vector3.up * (EchoHit ? 1.15f : 0.7f), dmg.ToString(), PopTint ?? (big ? G.C("ffcf4a") : Color.white), PopSize > 0f ? PopSize : big ? 0.9f : 0.6f);
             if (ArmorNow == "super") knock = Vector3.zero;
             else if (big && !Blood.NoFlinch && flinchT <= 0f) { Interrupt(0.6f); flinchT = FLINCH_IMMUNE; }   // 한 번 끊기면 2.5초 동안은 다시 안 끊김(연타로 계속 묶이지 않게)
             if (hp <= 0) Die();

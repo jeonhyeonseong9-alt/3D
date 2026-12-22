@@ -214,7 +214,7 @@ namespace Ptc
             biteFrom = transform.position;
             if (jaws) Destroy(jaws.gameObject);
             jaws = BloodJaws.Open(transform);
-            smear.Begin(vis);
+            dashOut = false;
             Sfx.Play("swoosh", 0.55f, -2f);
             Pose(PARRY_SWING, WIND_SWORD, 0.08f);
             M.stats["spin"]++;
@@ -230,6 +230,7 @@ namespace Ptc
             if (biteT >= BITE_END) { biteT = -1f; Pose(REST_SWING, REST_SWORD, 0.2f); return null; }
             if (biteT >= BITE_START && biteT < BITE_START + BITE_DASH)
             {
+                if (!dashOut) DashLaunch(biteDir, 1.5f);
                 if (Random.value < 0.6f) Fx.Drop(transform.position + Vector3.up * Random.Range(0.4f, 1.1f), -biteDir * 2f + Vector3.up, Blood.CRIMSON, 0.06f);
                 return biteDir * (Blood.BITE_LEN * Blood.ReachMul / BITE_DASH);
             }
@@ -240,7 +241,7 @@ namespace Ptc
         {
             biteHit = true;
             var end = transform.position;
-            bool hit = false;
+            bool hit = false, fell = false;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
@@ -251,6 +252,7 @@ namespace Ptc
                 if (Vector3.Distance(ep, a + ab * u) > 1.3f + e.radius) continue;   // 턱 폭 2m에 맞춤
                 Blood.Hit(e, G.Roll(Blood.DMG_BITE) + Blood.BonusDmg, biteDir, true, heavy: true, spin: true);
                 hit = true;
+                fell |= e.dead;
             }
             if (jaws) jaws.Snap();
             var jp = end + biteDir * 1.25f + Vector3.up * 0.95f;   // 턱 가운데(섬광 · 빛줄기는 턱이 맡음)
@@ -259,6 +261,7 @@ namespace Ptc
             Fx.Burst(jp, Blood.CRIMSON, 26, 7f, 0.08f, 0.5f);
             Fx.Burst(jp, Blood.HOT, 10, 5f, 0.06f, 0.4f);
             LinFx.BloodSplat(jp, 1.3f);
+            if (fell) ComicWord.Say(ComicWord.W.Chomp, jp + Vector3.up * 0.9f, 1.15f);
             M.AddShake(0.45f);
             if (hit)
             {

@@ -55,6 +55,10 @@ namespace Ptc
             M.stats["blood_frenzy"]++;
             p.ApplyBloodLook(true);
             LinFx.Frenzy(p, uses == AWAKE_USES);
+            // 쓸 때마다 GULP → SIGH → GRRR 차례로. 각성하는 4번째는 크게 으르렁.
+            bool awake = uses == AWAKE_USES;
+            var word = awake ? ComicWord.W.Grrr : ((uses - 1) % 3) switch { 0 => ComicWord.W.Gulp, 1 => ComicWord.W.Sigh, _ => ComicWord.W.Grrr };
+            ComicWord.Say(word, p.transform.position + Vector3.up * (awake ? 2.5f : 2.2f), awake ? 1.45f : 1f);
             if (M.botOn) Debug.Log($"PTC_BLOOD frenzy uses={uses} reach={ReachMul:0.00} bonus={BonusDmg} awake={Awakened}");
             return true;
         }

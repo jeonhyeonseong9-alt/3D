@@ -89,6 +89,7 @@ namespace Ptc
                 if (target != null && !target.dead && Vector3.Distance(transform.position, target.AimPoint) < 0.8f)
                 {
                     Blood.Hit(target, G.Roll(heavyBack ? HEAVY_DEFLECT_DMG : DEFLECT_DMG), vel, true);   // 튕겨 낸 화살도 플레이어 공격(혈흔)
+                    if (target.dead && target is Archer) ComicWord.Say(ComicWord.W.Bonk, target.AimPoint + Vector3.up * 0.7f);
                     Kill(false);
                     return;
                 }

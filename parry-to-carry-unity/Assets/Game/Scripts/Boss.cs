@@ -616,6 +616,7 @@ namespace Ptc
                     if (p.TryParry(AimPoint, true))
                     {
                         heavyParried++;
+                        ComicWord.Say(ComicWord.W.Crash, AimPoint + Vector3.up * 0.9f, 1.4f);   // 차징 패링으로 자세가 무너짐
                         LogStrike(mv, d, hurt0, par0);
                         var kv = -to.normalized * 4f;
                         Interrupt(1.5f);
@@ -635,6 +636,7 @@ namespace Ptc
                 var kv = -to.normalized * 4f;
                 Interrupt(1.3f);
                 knock = kv;
+                if (p.lastParryCharged) ComicWord.Say(ComicWord.W.Crash, AimPoint + Vector3.up * 0.9f, 1.4f);
                 stunVisible = true;
                 return;
             }
@@ -1548,6 +1550,7 @@ namespace Ptc
             M.AddShake(1f);
             M.FovKick(1f);
             M.Hitstop(0.18f);
+            ComicWord.Say(ComicWord.W.Kaboom, AimPoint + Vector3.up * 1f, 1.6f);   // 최후의 일격
             Sfx.Play("slash_big", 0.7f, 2f);
             Sfx.Play("break", 0.7f);
             Sfx.Play("clash", 0.8f);

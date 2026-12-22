@@ -7,7 +7,7 @@ namespace Ptc
     /// 방향: 번지는 빛 대신 납작한 색면 3단(경계는 망점) + 얇은 잉크, 흐려지지 않고 파먹혀 조각나며 사라짐.
     public partial class CartoonFx : MonoBehaviour
     {
-        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7;
+        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11;
 
         internal class Item { public Transform t; public MeshRenderer r; public Material m; public float age, dur, delay, head, len, width, held; }
         readonly List<Item> live = new List<Item>();
@@ -50,10 +50,10 @@ namespace Ptc
             m.SetFloat("_Shape", shape); m.SetFloat("_T", 0f); m.SetFloat("_Seed", Random.value);
             m.SetColor("_C0", core); m.SetColor("_C1", main); m.SetColor("_C2", deep);
             m.SetFloat("_InkW", Mathf.Clamp(0.03f / size, 0.008f, 0.03f));   // 크기가 달라도 선 굵기는 비슷하게
-            bool flat = shape == SLASH || shape == MOON || shape == SPLAT;   // 공간에 눕는 판(나머지는 화면을 봄)
+            bool flat = shape == SLASH || shape == MOON || shape == SPLAT || shape == STREAK || shape == CRACK || shape == VORTEX;   // 공간에 눕는 판(나머지는 화면을 봄)
             m.SetFloat("_Bill", flat ? 0f : 1f);
             m.SetFloat("_ZT", flat ? 4f : 8f);
-            m.renderQueue = shape == SPLAT ? 2990 : 3400 + layer;
+            m.renderQueue = shape == SPLAT || shape == CRACK || shape == VORTEX ? 2990 : 3400 + layer;
             it.r.enabled = delay <= 0f;
             it.t.gameObject.SetActive(true);
             I.live.Add(it);
@@ -147,6 +147,83 @@ namespace Ptc
         /// 칼선 하나: 가운데 pos, 화면 안에서 ang(라디안), 길이 len
         public static void Cut(Vector3 pos, float ang, float len, float dur, Color core, Color main, Color deep, int layer = 2, float delay = 0f, float thick = 1f) =>
             Draw(CUT, pos, len * 0.52f, dur, core, main, deep, layer, delay).m.SetVector("_P", new Vector4(thick, ang, 0, 0));
+
+        /// 메아리 평타 2타: 맞은 자리의 작은 파란 별
+        public static void EchoHit(Vector3 pos)
+        {
+            var p = Near(pos, 0.55f);
+            Draw(IMPACT, p, 0.95f, 0.28f, Fx.C_WHITE, T(B1), T(B2), 1).m.SetVector("_P", new Vector4(7, 0, 0, 0));
+            Fx.Burst(p, T(B1), 3, 6f, 0.05f, 0.3f);
+        }
+
+        /// 메아리 평타 2타: 방금 휘두른 궤적이 파랗게 한 번 더 터짐
+        public static void EchoArc(Vector3 pos, float yaw, float radius, float dir)
+        {
+            float sign = -dir;
+            var it = Draw(SLASH, pos, radius, 0.26f, Fx.C_WHITE, T(B1), T(B2), 1);
+            it.width = 0.3f;
+            Set(it, pos, Quaternion.Euler(4f, yaw * Mathf.Rad2Deg, -11f * sign), sign, 1.2f, 2.5f);
+            it.held = 0f;
+        }
+
+        /// 힘을 모음: 물방울꼴 선들이 가운데로 빨려 듦
+        public static void Gather(Vector3 pos, float size, float dur) => Draw(GATHER, Near(pos, 0.3f), size, dur, Fx.C_WHITE, T(B1), T(B2), 2);
+
+        /// 바닥에 눕힌 별(박차고 나간 자리)
+        public static void GroundStar(Vector3 at, float size, float dur)
+        {
+            var it = Draw(IMPACT, new Vector3(at.x, 0.07f, at.z), size, dur, Fx.C_WHITE, T(B1), T(B2), -1);
+            it.m.SetVector("_P", new Vector4(9, 0, 0, 0)); Flat(it);
+        }
+
+        /// 바닥을 따라 번지는 땅울림(반지름 r까지)
+        public static void GroundWave(Vector3 at, float r)
+        {
+            var it = Draw(RING, new Vector3(at.x, 0.06f, at.z), r * 1.06f, 0.55f, Fx.C_WHITE, T(B1), T(B2), -1);
+            Flat(it);
+        }
+        static void Flat(Item it) { it.m.SetFloat("_Bill", 0f); it.m.SetFloat("_ZT", 4f); it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0); }
+
+        /// 바닥이 갈라짐(반지름 약 size)
+        public static void Crack(Vector3 at, float size, float dur)
+        {
+            var it = Draw(CRACK, new Vector3(at.x, 0.045f + Random.value * 0.01f, at.z), size, dur, Fx.C_WHITE, T(B1), T(B2));
+            it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
+        }
+
+        /// 곧은 궤적 한 줄(a = 꼬리, b = 머리): 진행 방향을 축으로 카메라를 보게 눕힘. hold = 매 프레임 StreakTo로 늘림.
+        internal static Item Streak(Vector3 a, Vector3 b, float halfW, float dur, bool hold)
+        {
+            var it = Draw(STREAK, a, halfW, dur, Fx.C_WHITE, T(B1), T(B2), -2);
+            StreakTo(it, a, b, halfW);
+            if (!hold) it.held = 0f;
+            return it;
+        }
+
+        internal static void StreakTo(Item it, Vector3 a, Vector3 b, float halfW)
+        {
+            it.held = 0.3f;
+            var d = b - a; float len = Mathf.Max(d.magnitude, 0.05f); d /= len;
+            var mid = (a + b) * 0.5f;
+            var cam = Camera.main;
+            var view = cam ? (cam.transform.position - mid).normalized : Vector3.up;
+            float open = Mathf.Clamp01(Vector3.Dot(-d, G.Flat(view).normalized));   // 앞으로 달리면 꼬리가 카메라 쪽 → 몸을 가리지 않게 가늘고 낮게
+            float w = halfW * (1f - 0.45f * open);
+            it.t.SetPositionAndRotation(mid + Vector3.up * (0.6f - 0.35f * open), Quaternion.LookRotation(d, view));
+            it.t.localScale = new Vector3(w, 1f, len * 0.5f);
+            it.m.SetVector("_P", new Vector4(len * 0.5f / w, 0, 0, 0));
+        }
+
+        /// 끌림 소용돌이(계속 부르는 동안 유지)
+        internal static void VortexAt(ref Item it, Vector3 pos, float size)
+        {
+            if (it == null || it.held <= 0f) it = Draw(VORTEX, pos, size, 0.3f, Fx.C_WHITE, T(B1), T(B2));
+            it.held = 0.12f;
+            it.t.position = pos;
+            it.t.localScale = Vector3.one * Mathf.Max(size, 0.05f);
+            it.m.SetFloat("_InkW", 0.011f);
+            it.m.SetVector("_P", new Vector4(Time.time % 100f, 0, 0, 0));
+        }
 
         /// 바닥 핏자국(반지름 약 size)
         public static void Splat(Vector3 at, float size, float life)
@@ -266,7 +343,7 @@ namespace Ptc
             if (I.free.Count + I.live.Count >= 28) return;
             var cam = Camera.main;
             var at = cam ? cam.transform.position + cam.transform.forward * 3f : Vector3.zero;
-            for (int i = 0; i < 28; i++) Draw(i % 8, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
+            for (int i = 0; i < 28; i++) Draw(i % 12, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
         }
     }
 }

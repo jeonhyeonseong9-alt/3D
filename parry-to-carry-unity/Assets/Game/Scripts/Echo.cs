@@ -6,11 +6,12 @@ namespace Ptc
 {
     /// 메아리 계열(기획서 「계열과 각인 · 메아리」).
     /// 기본 규칙: 강화 평타가 앞으로 10m 반달 관통 검기(8~11, 폭 1m · 높이 3.6m). 회전베기가 끝날 때 반경 6m 충격파(7~9)로 적을 밀쳐냄.
-    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 8m 지진, 0.3초마다 2)
+    /// 각인: 울림 검기(부채꼴 3개, 한 적은 1개만) · 진동(충격파 뒤 6초 동안 그 자리에 반경 8m 지진, 0.3초마다 5)
     ///       · 끌림(차징이 다 모인 뒤(0.6초) 쥐고 있는 동안 블랙홀처럼 바로 둘레까지 끌어옴(몹몰이). 끌려오는 동안 공격 준비는 취소, 둘레에 선 적은 공격함. 보스 제외)
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
-    /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 반경 10m 충격파(13~17), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
-    ///       3번째가 차징 패링이면 사방 8갈래 검기(각 9~11)를 더함.
+    /// 패링 · 차징 패링에 성공할 때마다도 같은 충격파(약하게 밀침, 공격 준비 중인 적은 안 밀림). 평타에 맞은 적은 궤적이 한 번 더 터져 4~6을 더 받음(히트스톱 없음).
+    /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 충격파 대신 반경 10m 충격파(17~21), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
+    ///       3번째가 차징 패링이면 사방 8갈래 검기(각 13~15)를 더함.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Echo
     {
@@ -18,11 +19,13 @@ namespace Ptc
         public const float WAVE_LEN = 10f, WAVE_SPEED = 24f, WAVE_W = 1f, WAVE_H = 3.6f, FAN_DEG = 22f;
         public const float SHOCK_R = 6f, SHOCK_PUSH = 9f;
         public const float QUAKE_R = 8f, QUAKE_TIME = 6f, QUAKE_TICK = 0.3f;
-        public const int QUAKE_DMG = 2;
+        public const int QUAKE_DMG = 5;
         public const float PULL_R = 8f, PULL_SPEED = 8f, PULL_KEEP_R = 16f, PULL_STOP_PAD = 0.4f, PULL_ACCEL = 1.2f;
         public const float RES_R = 10f, RES_WAVE_LEN = 8f, WIDE = 1.25f;
         public static readonly Vector2Int DMG_WAVE = new Vector2Int(8, 11), DMG_SHOCK = new Vector2Int(7, 9);
-        public static readonly Vector2Int DMG_RES = new Vector2Int(13, 17), DMG_RES_WAVE = new Vector2Int(9, 11);
+        public static readonly Vector2Int DMG_RES = new Vector2Int(17, 21), DMG_RES_WAVE = new Vector2Int(13, 15);
+        public static readonly Vector2Int DMG_TWIN = new Vector2Int(4, 6);
+        public const float TWIN_DELAY = 0.12f, PARRY_PUSH_K = 0.4f;
         public const int RES_EVERY = 3;
 
         static GameMain M => GameMain.I;
@@ -53,14 +56,43 @@ namespace Ptc
             if (M.HasEngr(Lineage.E_QUAKE)) EchoQuake.Begin(c, QUAKE_R * Wide);
         }
 
-        /// 공명 「공명파」: 패링 3번마다(차징 패링 포함). 3번째가 차징 패링이면 8갈래 검기.
+        /// 평타 2타: 맞은 적에게 잠깐 뒤 궤적이 파랗게 한 번 더 터짐(4~6, 히트스톱 · 밀림 없음)
+        public static void OnNormalHit(Player p, List<Enemy> hits, Vector3 dir, float reach)
+        {
+            float yaw = p.VisYaw, side = p.atkDir;
+            Tw.Run(M, 0.01f, null, () =>
+            {
+                if (!On || p.hp <= 0) return;
+                CartoonFx.EchoArc(p.transform.position + Vector3.up * 0.85f, yaw, reach * 1.12f, side);
+                Sfx.Play("hit_enemy", 1.5f, -8f);
+                foreach (var e in hits)
+                {
+                    if (e == null || e.dead) continue;
+                    Enemy.EchoHit = true; Enemy.PopTint = COL; Enemy.PopSize = 0.55f;
+                    try { e.TakeDamage(G.Roll(DMG_TWIN), dir, false); }
+                    finally { Enemy.EchoHit = false; Enemy.PopTint = null; Enemy.PopSize = 0f; }
+                    M.stats["echo_twin"]++;
+                }
+            }, TWIN_DELAY);
+        }
+
+        /// 패링 · 차징 패링마다 충격파. 공명 「공명파」: 패링 3번마다(차징 패링 포함). 3번째가 차징 패링이면 8갈래 검기.
         public static void OnParry(Player p, bool charged)
         {
-            if (!On || !M.Resonance) return;
-            M.resCount++;
-            if (M.resCount < RES_EVERY) return;
-            M.resCount = 0;
+            if (!On) return;
             var c = p.transform.position;
+            if (M.Resonance) M.resCount++;
+            if (!M.Resonance || M.resCount < RES_EVERY)
+            {
+                if (M.boss != null && M.boss.InBarrage) { Fx.Ring(c + Vector3.up * 0.12f, COL, SHOCK_R * 0.6f, true); return; }   // 난타: 보스가 무적이라 고리만
+                int k = Blast(c, SHOCK_R * Wide, DMG_SHOCK, false, PARRY_PUSH_K);
+                M.stats["echo_parry"] += k;
+                Sfx.Play("smash", 1.25f, -10f);
+                return;
+            }
+            M.resCount = 0;
+            // 「PARRY!」와 겹치지 않게 조금 뒤, 머리 위 높은 곳에
+            Tw.Run(M, 0.1f, null, () => ComicWord.Say(ComicWord.W.Kaboom, c + Vector3.up * 2.6f, 1f), 0f, true);
             int n = Blast(c, RES_R * Wide, DMG_RES, true);
             M.stats["echo_res"]++;
             if (charged)
@@ -74,7 +106,7 @@ namespace Ptc
         }
 
         /// 둘레 충격파: 반경 r 안 적에게 대미지 + 밀쳐냄. cut = 준비 중인 공격 끊기(보스 제외).
-        static int Blast(Vector3 c, float r, Vector2Int dmg, bool cut)
+        static int Blast(Vector3 c, float r, Vector2Int dmg, bool cut, float pushK = 1f)
         {
             int n = 0;
             foreach (var e in M.enemies.ToArray())
@@ -88,7 +120,7 @@ namespace Ptc
                 e.TakeDamage(G.Roll(dmg), dir, false);
                 n++;
                 if (e.dead) continue;
-                if (e.ArmorNow == "" && !boss) e.knock = dir * SHOCK_PUSH;   // 슈퍼 · 하이퍼아머 · 보스는 안 밀림
+                if (e.ArmorNow == "" && !boss) e.knock = pushK < 1f && wasThreat ? Vector3.zero : dir * SHOCK_PUSH * pushK;   // 슈퍼 · 하이퍼아머 · 보스는 안 밀림
                 if (cut && wasThreat && !boss && e.ArmorNow != "hyper") { e.Interrupt(0.6f); M.stats["echo_cut"]++; }
             }
             // 바닥을 따라 퍼지는 파문(가장자리가 범위)
@@ -100,6 +132,8 @@ namespace Ptc
         }
 
         // 끌림에 붙잡힌 적: 한 번 8m 안에 들어오면, 쥐고 있는 동안은 멀어져도(16m까지) 계속 끌려옴
+        static float pullFx;
+        static int pullN;
         static readonly HashSet<Enemy> caught = new HashSet<Enemy>();
 
         /// 끌림(몹몰이): 차징이 다 모인 뒤(우클릭 0.6초) 쥐고 있는 동안 블랙홀처럼 주변 적을 플레이어 바로 둘레까지 끌어옴. 보스 제외.
@@ -134,9 +168,20 @@ namespace Ptc
                 float sp = PULL_SPEED + d * PULL_ACCEL;   // 멀리 있을수록 빨리 빨려 옴
                 e.PullStep(to / d * Mathf.Min(sp * dt, d - stop));
             }
-            if (caught.Count > 0 && Random.value < dt * 12f) Fx.Converge(pp + Vector3.up * 0.9f, COL, 3f);
-            if (caught.Count > 0 && Random.value < dt * 20f)
-                foreach (var e in caught) { Fx.Burst(e.transform.position + Vector3.up * 0.5f, COL, 1, 1.2f, 0.05f, 0.25f, 0f); break; }
+            pullFx -= dt;
+            if (caught.Count == 0 || pullFx > 0f) return;
+            pullFx = 0.09f;
+            // 끌려오는 적마다 돌아가며: 몸에서 플레이어 쪽으로 빨려 드는 줄기
+            int at = pullN++ % caught.Count, n = 0;
+            foreach (var e in caught)
+            {
+                if (n++ != at) continue;
+                var to = G.Flat(pp - e.transform.position);
+                if (to.magnitude < 2.6f) break;
+                var a = e.transform.position + new Vector3(to.z, 0f, -to.x).normalized * Random.Range(-0.5f, 0.5f) + Vector3.up * Random.Range(0.1f, 0.6f);
+                CartoonFx.Streak(a, a + to.normalized * Mathf.Min(to.magnitude * 0.7f, 2.6f), 0.24f, 0.3f, false);
+                break;
+            }
         }
     }
 
@@ -202,6 +247,7 @@ namespace Ptc
                 hitSet.Add(e);
                 e.TakeDamage(G.Roll(dmg), dir, false);
                 M.stats["echo_wave"]++;
+                if (e.dead) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 0.7f);
             }
             if (s >= len)
             {
@@ -220,15 +266,16 @@ namespace Ptc
         }
     }
 
-    /// 진동: 충격파 자리에 6초 동안 반경 8m 지진(0.3초마다 2). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
+    /// 진동: 충격파 자리에 6초 동안 반경 8m 지진(0.3초마다 5). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.
     /// 잦은 약한 피해라 숫자 · 소리 · 밀림 없이(Enemy.Quiet) 적이 살짝 번쩍이기만 함.
     public class EchoQuake : MonoBehaviour
     {
         [System.NonSerialized] static EchoQuake cur;
         float r, t, tick;
         int floor0;
-        Material disc, rim;
-        Transform rimT, innerT;
+        Material rim;
+        Transform rimT;
+        int beatN;
 
         static GameMain M => GameMain.I;
 
@@ -245,12 +292,11 @@ namespace Ptc
 
         void Build()
         {
-            disc = Toon.Unshaded(new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, 0f));
-            Toon.AddMat(transform, Toon.Cyl(r, r, 0.02f, 48), disc, Vector3.zero, false);
-            // 범위 테두리: 잉크 · 흰 줄 · 하늘색 띠의 얇은 고리 + 안쪽에 반대로 도는 끊긴 고리
-            rim = Fx.InkMat(G.A(Echo.COL, 0f));
-            rimT = Toon.AddMat(transform, LinFx.BandRing(r, 0.36f, 0), rim, new Vector3(0, 0.03f, 0), false).transform;
-            innerT = Toon.AddMat(transform, LinFx.BandRing(r * 0.62f, 0.22f, 3), rim, new Vector3(0, 0.035f, 0), false).transform;
+            // 범위 테두리: 땅이 뜯긴 것처럼 삐죽삐죽한 고리(바깥 끝 = 범위)
+            rim = Fx.InkMat(G.A(Echo.COL, 1f));
+            rim.SetFloat("_Dis", 1f);
+            rimT = Toon.AddMat(transform, LinFx.JagRing(r, 0.7f), rim, Vector3.zero, false).transform;
+            CartoonFx.Crack(transform.position, r * 0.5f, 0.7f);   // 시작: 가운데에서 크게 갈라짐
         }
 
         void Update()
@@ -262,11 +308,9 @@ namespace Ptc
             float left = Echo.QUAKE_TIME - t;
             float a = Mathf.Clamp01(t / 0.3f) * Mathf.Clamp01(left / 0.8f);   // 켜지고 꺼질 때 부드럽게
             float beat = 1f - Mathf.Clamp01(tick / Echo.QUAKE_TICK);           // 0.3초마다 한 번씩 울컥
-            disc.SetColor("_BaseColor", new Color(Echo.COL.r, Echo.COL.g, Echo.COL.b, (0.012f + 0.02f * beat) * a));
-            rim.SetColor("_BaseColor", G.A(Echo.COL, (0.55f + 0.35f * beat) * a));
-            rimT.localRotation = Quaternion.Euler(0, t * 12f, 0);
-            innerT.localRotation = Quaternion.Euler(0, -t * 30f, 0);
-            innerT.localScale = Vector3.one * (1f + 0.06f * beat);   // 박자마다 울컥
+            rim.SetColor("_BaseColor", G.A(Echo.COL, a));
+            rimT.localPosition = new Vector3(Mathf.Sin(t * 71f), 0f, Mathf.Cos(t * 63f)) * 0.05f * (1f - beat);   // 박자마다 부르르
+            rimT.localScale = Vector3.one * (1f + 0.02f * (1f - beat));
             tick += dt;
             if (tick >= Echo.QUAKE_TICK) { tick -= Echo.QUAKE_TICK; Hit(); }
             if (left <= 0f) Destroy(gameObject);
@@ -287,11 +331,14 @@ namespace Ptc
                 }
             }
             finally { Enemy.Quiet = false; }
-            // 바닥에 금이 갔다 사라지고 돌 부스러기가 튐
-            for (int i = 0; i < 2; i++)
+            // 박자마다: 바닥이 갈라지고 돌덩이가 솟았다 꺼짐. 두 박자마다 땅울림이 가운데에서 테두리까지 번짐.
+            if (beatN++ % 2 == 0) CartoonFx.GroundWave(c, r);
+            for (int i = 0; i < 6; i++)
             {
-                var o = Random.insideUnitCircle * r * 0.9f;
-                LinFx.QuakeCrack(c + new Vector3(o.x, 0f, o.y));
+                var o = Random.insideUnitCircle * r * 0.88f;
+                var at = c + new Vector3(o.x, 0f, o.y);
+                if (i == 0) CartoonFx.Crack(at, Random.Range(1.3f, 1.8f), 0.6f);
+                LinFx.QuakeRock(at + new Vector3(Random.Range(-0.4f, 0.4f), 0f, Random.Range(-0.4f, 0.4f)));
             }
         }
 
@@ -299,8 +346,6 @@ namespace Ptc
         {
             if (cur == this) cur = null;
             if (rimT) Destroy(rimT.GetComponent<MeshFilter>().sharedMesh);
-            if (innerT) Destroy(innerT.GetComponent<MeshFilter>().sharedMesh);
-            if (disc) Destroy(disc);
             if (rim) Destroy(rim);
         }
     }
