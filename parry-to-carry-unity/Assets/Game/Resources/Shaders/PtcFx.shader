@@ -10,6 +10,7 @@ Shader "Ptc/Fx"
         [Enum(UnityEngine.Rendering.CompareFunction)] _ZTest ("ZTest", Float) = 4
         _ZWrite ("ZWrite", Float) = 0
         _InkMode ("Ink Mode", Float) = 0
+        _Dis ("Dot Dissolve", Float) = 0
     }
     SubShader
     {
@@ -27,7 +28,7 @@ Shader "Ptc/Fx"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 half4 _BaseColor;
-                float _Src; float _Dst; float _ZTest; float _ZWrite; float _InkMode;
+                float _Src; float _Dst; float _ZTest; float _ZWrite; float _InkMode; float _Dis;
             CBUFFER_END
             struct A { float4 pos : POSITION; half4 col : COLOR; };
             struct V { float4 cs : SV_POSITION; half4 col : COLOR; };
@@ -38,7 +39,13 @@ Shader "Ptc/Fx"
                 {
                     half3 col = lerp(_BaseColor.rgb, half3(1, 1, 1), i.col.g);
                     half3 ink = half3(0.024h, 0.016h, 0.04h);   // 2a2138(선형 색)
-                    return half4(lerp(ink, col, saturate(i.col.r)), i.col.a * _BaseColor.a);
+                    half a = i.col.a * _BaseColor.a;
+                    if (_Dis > 0.5)   // 투명해지는 대신 점무늬로 걷힘
+                    {
+                        float2 q = i.cs.xy * (720.0 / _ScreenParams.y) / 5.0; q = float2(q.x + q.y, q.x - q.y) * 0.7071;
+                        a = (half)smoothstep(-0.12, 0.12, a * 1.24 - 0.12 - length(frac(q) - 0.5) * 1.4142);
+                    }
+                    return half4(lerp(ink, col, saturate(i.col.r)), a);
                 }
                 return i.col * _BaseColor;
             }

@@ -55,7 +55,7 @@ namespace Ptc
         Transform swing, sword, legL, legR, tailL, tailR, cape;
         Material bladeMat;
         Transform chargeRing;
-        TrailRenderer trailInk, trailCol;   // 회피 궤적(잉크 테두리 + 흰 → 하늘 → 분홍)
+        DodgeSmear smear;   // 회피 궤적: 몸이 늘어난 것 같은 잔상
         Material ringMat;
         // 자세 트윈(뒤로 살짝 넘어갔다 돌아오는 Back 곡선)
         Quaternion poseSwFrom, poseSwTo, poseSdFrom, poseSdTo;
@@ -84,36 +84,9 @@ namespace Ptc
             shieldT = Toon.AddMat(transform, Toon.Sphere(0.85f, 24), shieldMat, new Vector3(0, 0.75f, 0), false).transform;
             shieldT.gameObject.SetActive(false);
             chargeRing.gameObject.SetActive(false);
-            BuildTrail();
+            smear = gameObject.AddComponent<DodgeSmear>();
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
-        }
-
-        /// 회피 궤적: 허리 높이에서 몸 뒤로 늘어지는 띠 두 겹(뒤에 잉크, 앞에 색). 회피 중에만 그림.
-        void BuildTrail()
-        {
-            TrailRenderer Make(string name, float width, Gradient g, int queue)
-            {
-                var tr = Toon.Node(transform, name, new Vector3(0, 0.75f, 0)).AddComponent<TrailRenderer>();
-                tr.time = 0.24f; tr.minVertexDistance = 0.06f; tr.emitting = false;
-                tr.widthMultiplier = width;
-                tr.widthCurve = new AnimationCurve(new Keyframe(0f, 1f), new Keyframe(0.7f, 0.55f), new Keyframe(1f, 0f));
-                tr.colorGradient = g;
-                tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                tr.numCapVertices = 3;
-                var m = Toon.Unshaded(Color.white);
-                m.renderQueue = queue;
-                tr.sharedMaterial = m;
-                return tr;
-            }
-            var ink = new Gradient();
-            ink.SetKeys(new[] { new GradientColorKey(G.C("2a2138"), 0f), new GradientColorKey(G.C("2a2138"), 1f) },
-                new[] { new GradientAlphaKey(0.85f, 0f), new GradientAlphaKey(0.6f, 0.6f), new GradientAlphaKey(0f, 1f) });
-            var col = new Gradient();
-            col.SetKeys(new[] { new GradientColorKey(Fx.C_WHITE, 0f), new GradientColorKey(Fx.C_CYAN, 0.35f), new GradientColorKey(Fx.C_PINK, 1f) },
-                new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.6f), new GradientAlphaKey(0f, 1f) });
-            trailInk = Make("dodgeTrailInk", 0.95f, ink, 2990);
-            trailCol = Make("dodgeTrail", 0.72f, col, 2995);
         }
 
         Transform Add(Transform p, Mesh m, Color c, Vector3 pos, bool outline = true) => Toon.Add(p, m, c, pos, outline).transform;
@@ -213,7 +186,7 @@ namespace Ptc
             transform.position = p;
             cc.enabled = true;
             push = Vector3.zero; hv = Vector3.zero;
-            if (trailCol) { trailCol.Clear(); trailInk.Clear(); }
+            if (smear) smear.Clear();
         }
 
         /// 큰 몸(보스)에 밀려남
@@ -395,7 +368,7 @@ namespace Ptc
             }
 
             Vector3 h = hv - lastPush;
-            if (trailCol) trailCol.emitting = trailInk.emitting = dodgeT > 0f;   // 회피 중에만 궤적
+            if (dodgeT <= 0f && !Biting) smear.Stop();
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
             {
@@ -609,7 +582,7 @@ namespace Ptc
             Fx.Burst(c, Blood.Tint(SPIN_COL), 40, 8f, 0.07f, 0.5f);
             if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
             M.AddShake(0.35f);
-            if (hit) M.OnPlayerHitEnemy(true);
+            if (hit) { CartoonFx.Focus(c, 3.6f); M.OnPlayerHitEnemy(true); }   // 집중선: 파랑 7 : 노랑 3
         }
 
         /// pre = 이미 버튼을 누르고 있던 시간(시전은 누른 순간부터 시작된 것으로 침)
@@ -702,7 +675,8 @@ namespace Ptc
                     charged = true;
                     SetBladeGlow(Blood.Stained ? Blood.HOT : SPIN_COL, 3f);
                     Sfx.Play("charge", 1.6f, -4f);
-                    Fx.Burst(transform.position + Vector3.up * 0.9f, Blood.Stained ? Blood.HOT : SPIN_COL, 24, 4f, 0.06f, 0.4f, 0f);
+                    Fx.Burst(transform.position + Vector3.up * 0.9f, Blood.Stained ? Blood.HOT : SPIN_COL, 14, 4f, 0.06f, 0.4f, 0f);
+                    CartoonFx.Glint(bladeRoot.TransformPoint(new Vector3(0f, 0.9f, 0f)), 0.75f, Blood.Stained ? Blood.HOT : SPIN_COL);   // 칼끝 반짝
                 }
                 else if (charged) SetBladeGlow(Blood.Stained ? Blood.HOT : SPIN_COL, 2.4f + Mathf.Sin(time * 18f) * 0.8f);
                 return;
@@ -790,8 +764,7 @@ namespace Ptc
             Pose(REST_SWING, REST_SWORD, 0.1f);
             Sfx.Play("dash");
             Fx.Burst(transform.position + Vector3.up * 0.3f, Blood.Tint(Fx.C_CYAN), 10, 3f, 0.08f, 0.4f, 0f);
-            Fx.Ring(transform.position + Vector3.up * 0.06f, Blood.Tint(Fx.C_WHITE), 1.4f, true);   // 박차고 나간 자리의 먼지 고리
-            Fx.Afterimage(transform.position, 0.85f, Blood.Tint(Fx.C_CYAN), 0.3f);
+            smear.Begin(vis);   // 몸이 지나온 쪽으로 늘어나고 긁힌 선으로 끊김
         }
 
         void Pose(Vector3 sw, Vector3 sd, float dur)

@@ -8,8 +8,6 @@ namespace Ptc
     /// 색은 Blood의 검붉은 팔레트(와인 · 선홍 · 밝은 핏빛 · 옅은 핏빛 흰색 · 형광 분홍). 모두 Ptc/Fx 잉크 모드.
     public static partial class LinFx
     {
-        static Mesh _razor;
-
         // ───────── 혈액 베기 궤적
 
         /// 혈액을 휘두른 궤적: 끈적하게 울퉁불퉁한 바깥 가장자리(잉크) · 진한 핏빛 몸 · 끊긴 흰 광택 · 꼬리로 갈수록 옅어짐.
@@ -73,47 +71,8 @@ namespace Ptc
         }
 
         /// 선 하나(가운데 pos, 화면 안에서 ang도, 길이 len)
-        static void Razor(Vector3 pos, float ang, float len, Color c, float life)
-        {
-            var cam = Camera.main;
-            if (!cam) return;
-            var m = Fx.InkMat(c, false);
-            m.renderQueue = 3995;
-            var r = Toon.AddMat(Fx.I.transform, RazorMesh(), m, pos, false);
-            var t = r.transform;
-            var q = cam.transform.rotation * Quaternion.Euler(0, 0, ang);
-            t.rotation = q;
-            var axis = q * Vector3.right;
-            Tw.Run(r, life, k =>
-            {
-                float grow = Mathf.Clamp01(k / 0.15f);
-                float thin = 1f - Mathf.Clamp01((k - 0.3f) / 0.7f);
-                t.position = pos + axis * len * 0.15f * k;   // 그어진 방향으로 살짝 미끄러짐
-                t.localScale = new Vector3(len * G.EaseOutCubic(grow), 0.5f + 0.5f * thin, 1f);
-                m.SetColor("_BaseColor", G.A(c, thin));
-            }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); }, 0f, true);
-        }
-
-        /// 길이 1(x), 두께 약 0.07의 양끝이 뾰족한 선: 잉크 · 색 · 흰 심
-        static Mesh RazorMesh()
-        {
-            if (_razor) return _razor;
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            void Dia(float w, Color c, float z)
-            {
-                int s = v.Count;
-                v.Add(new Vector3(-0.5f, 0, z)); v.Add(new Vector3(0, w, z)); v.Add(new Vector3(0.5f, 0, z)); v.Add(new Vector3(0, -w, z));
-                for (int i = 0; i < 4; i++) col.Add(c);
-                t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
-            }
-            Dia(0.04f, new Color(0, 0, 0, 1), 0f);
-            Dia(0.026f, new Color(1, 0, 0, 1), 0f);
-            Dia(0.011f, new Color(1, 1, 0, 1), 0f);
-            _razor = new Mesh { name = "razor" };
-            _razor.SetVertices(v); _razor.SetColors(col); _razor.SetTriangles(t, 0);
-            _razor.RecalculateBounds();
-            return _razor;
-        }
+        static void Razor(Vector3 pos, float ang, float len, Color c, float life) =>
+            CartoonFx.Cut(pos, ang * Mathf.Deg2Rad, len, life, Blood.PALE, c, Blood.WINE, 2, 0f, 0.55f);
 
         /// 가로 참격을 날리는 순간: 앞쪽 폭 w에 걸쳐 가는 참격선이 그물처럼 엇갈려 번쩍임
         public static void CleaveNet(Vector3 from, Vector3 dir, float w)
@@ -131,19 +90,7 @@ namespace Ptc
 
         // ───────── 바닥 핏자국(방울 없이)
 
-        static void Splat(Vector3 at, float size, float life)
-        {
-            var m = Fx.InkMat(Blood.COL);
-            var r = Toon.AddMat(Fx.I.transform, SplatMesh(Random.Range(0, SPLAT_N)), m, new Vector3(at.x, 0.035f, at.z), false);
-            var t = r.transform;
-            t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-            Tw.Run(r, life, k =>
-            {
-                float s = k < 0.08f ? Mathf.Lerp(0.3f, 1.1f, k / 0.08f) : Mathf.Lerp(1.1f, 1f, Mathf.Clamp01((k - 0.08f) / 0.1f));
-                t.localScale = Vector3.one * size * s;
-                m.SetColor("_BaseColor", G.A(Blood.COL, 1f - Mathf.Clamp01((k - 0.55f) / 0.45f)));
-            }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); });
-        }
+        static void Splat(Vector3 at, float size, float life) => CartoonFx.Splat(at, size, life);
 
         // ───────── 피로 물든 사용
 
@@ -152,10 +99,11 @@ namespace Ptc
         {
             var c = p.transform.position;
             var chest = c + Vector3.up * 0.9f;
-            BloodSplat(chest, awaken ? 2.2f : 1.6f);
+            BloodSplat(chest, awaken ? 1.7f : 1.3f);
             Fx.Ring(c + Vector3.up * 0.1f, Blood.CRIMSON, awaken ? 4.5f : 3.2f, true);
             Tw.Run(null, 0.06f, null, () => Fx.Ring(c + Vector3.up * 0.12f, Blood.PALE, awaken ? 3.4f : 2.4f, true));
-            Fx.Flare(chest, Blood.CRIMSON, awaken ? 7f : 4.5f, true);
+            CartoonFx.Star(chest, awaken ? 2.1f : 1.6f, 0.4f, 12, Blood.PALE, Blood.CRIMSON, Blood.WINE);
+            CartoonFx.Halo(chest, awaken ? 2.7f : 2f, 0.45f, Blood.PALE, Blood.HOT, Blood.WINE, 1, 0.06f);
             int n = awaken ? 40 : 26;
             for (int i = 0; i < n; i++)
             {
@@ -176,7 +124,7 @@ namespace Ptc
                 Fx.Ring(c + Vector3.up * 0.14f, Blood.HOT, 5.5f, true);
                 Fx.ImpactLines(chest, G.A(Blood.CRIMSON, 0.9f), 3.2f);
                 RazorCuts(chest, 6, 2.6f, true);
-                Fx.Flare(chest + Vector3.up * 0.4f, Blood.HOT, 5f, true);
+                CartoonFx.Star(chest + Vector3.up * 0.4f, 1.3f, 0.34f, 9, Fx.C_WHITE, Blood.HOT, Blood.CRIMSON, 2, 0.05f);
             }
         }
     }
@@ -193,9 +141,8 @@ namespace Ptc
         const float SPEED = 30f;
         Vector3 from, dir, right;
         float len, t, ghostT;
-        Material mat, mat2;
+        CartoonFx.Item main, under;
         readonly HashSet<Enemy> hit = new HashSet<Enemy>();
-        [System.NonSerialized] static Mesh blade;
         static GameMain M => GameMain.I;
 
         public static void Fire(Vector3 from, float yaw)
@@ -206,52 +153,20 @@ namespace Ptc
             if (NavMesh.Raycast(a, a + dir * len, out var nh, NavMesh.AllAreas)) len = Mathf.Max(nh.distance, 1.2f);
             var w = new GameObject("bloodCleave").AddComponent<BloodCleave>();
             w.from = a; w.dir = dir; w.right = new Vector3(dir.z, 0, -dir.x); w.len = len;
-            w.Build(yaw);
+            w.Build();
             LinFx.CleaveNet(a, dir, Blood.CLEAVE_W);
         }
 
-        /// 가로로 긴 초승달(XZ 평면, 폭 1 · 앞으로 0.16 불룩): 앞 날은 흰 심, 몸은 선홍, 테두리 잉크, 양끝 가늘게
-        static Mesh Blade()
-        {
-            if (blade) return blade;
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            int n = 36;
-            float[] fr = { -1f, -0.55f, 0.1f, 0.55f, 1f };   // 뒤 잉크 → 몸 → 흰 날 → 앞 잉크
-            Color[] cs = { new Color(0, 0, 0, 1), new Color(1, 0, 0, 0.95f), new Color(1, 1, 0, 1), new Color(0, 0, 0, 1) };
-            for (int i = 0; i < n; i++)
-            {
-                float x0 = Mathf.Lerp(-0.5f, 0.5f, (float)i / n), x1 = Mathf.Lerp(-0.5f, 0.5f, (float)(i + 1) / n);
-                float Bow(float x) => 0.16f * (1f - 4f * x * x);
-                float Th(float x) => 0.07f * Mathf.Pow(1f - 4f * x * x, 0.6f) + 0.004f;
-                for (int b = 0; b < 4; b++)
-                {
-                    int s = v.Count;
-                    v.Add(new Vector3(x0, 0, Bow(x0) + fr[b] * Th(x0))); v.Add(new Vector3(x0, 0, Bow(x0) + fr[b + 1] * Th(x0)));
-                    v.Add(new Vector3(x1, 0, Bow(x1) + fr[b + 1] * Th(x1))); v.Add(new Vector3(x1, 0, Bow(x1) + fr[b] * Th(x1)));
-                    for (int q = 0; q < 4; q++) col.Add(cs[b]);
-                    t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
-                }
-            }
-            blade = new Mesh { name = "cleave" };
-            blade.SetVertices(v); blade.SetColors(col); blade.SetTriangles(t, 0);
-            blade.RecalculateBounds();
-            return blade;
-        }
+        // 가로로 긴 초승달 두 겹: 앞 = 밝은 핏빛, 뒤 · 아래 = 와인색. 뒤쪽 가장자리는 갈기갈기.
+        const float FACE = 0.3f, HALF = Blood.CLEAVE_W * 0.52f;
 
-        void Build(float yaw)
+        void Build()
         {
-            transform.position = from + Vector3.up * 0.95f;
-            transform.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
-            mat = Fx.InkMat(Blood.CRIMSON); mat.renderQueue = 3002;
-            mat2 = Fx.InkMat(G.A(Blood.HOT, 0.6f)); mat2.renderQueue = 3001;
-            var a = Toon.AddMat(transform, Blade(), mat, Vector3.zero, false).transform;
-            a.localScale = new Vector3(Blood.CLEAVE_W, 1f, Blood.CLEAVE_W);
-            var b = Toon.AddMat(transform, Blade(), mat2, new Vector3(0, 0.3f, -0.25f), false).transform;   // 위로 겹친 분홍 날
-            b.localScale = new Vector3(Blood.CLEAVE_W * 0.85f, 1f, Blood.CLEAVE_W * 0.8f);
-            var c = Toon.AddMat(transform, Blade(), mat2, new Vector3(0, -0.35f, -0.4f), false).transform;
-            c.localScale = new Vector3(Blood.CLEAVE_W * 0.7f, 1f, Blood.CLEAVE_W * 0.7f);
-            transform.localScale = new Vector3(0.5f, 1f, 1f);
+            var p = from + Vector3.up * 0.95f;
+            under = CartoonFx.Moon(p, dir, FACE, HALF * 0.5f, 0.34f, 0.2f, 0.24f, Blood.CRIMSON, Blood.WINE, BLOOD_DEEP, 0, true);
+            main = CartoonFx.Moon(p, dir, FACE, HALF * 0.5f, 0.34f, 0.24f, 0.24f, Blood.PALE, Blood.CRIMSON, Blood.WINE, 1, true);
         }
+        static Color BLOOD_DEEP = G.C("5a0a22");
 
         void Update()
         {
@@ -260,16 +175,14 @@ namespace Ptc
             t += dt;
             float s = Mathf.Min(t * SPEED, len);
             transform.position = from + dir * s + Vector3.up * 0.95f;
-            transform.localScale = new Vector3(Mathf.Lerp(0.5f, 1f, Mathf.Min(t * 12f, 1f)), 1f, 1f);   // 날아가며 확 벌어짐
-            float k = s / Mathf.Max(len, 0.01f);
-            float fade = 1f - Mathf.Pow(k, 4f);
-            mat.SetColor("_BaseColor", G.A(Blood.CRIMSON, fade));
-            mat2.SetColor("_BaseColor", G.A(Blood.HOT, 0.6f * fade));
+            float grow = HALF * Mathf.Lerp(0.5f, 1f, Mathf.Min(t * 12f, 1f));   // 날아가며 확 벌어짐
+            CartoonFx.Carry(main, transform.position, dir, FACE, grow);
+            CartoonFx.Carry(under, transform.position - dir * 0.45f + Vector3.down * 0.3f, dir, FACE, grow * 0.86f);
             ghostT -= dt;
             if (ghostT <= 0f && s < len)
             {
-                ghostT = 0.03f;
-                LinFx.Ghost(Blade(), transform.position, transform.rotation, new Vector3(Blood.CLEAVE_W * transform.localScale.x, 1f, Blood.CLEAVE_W), Blood.CRIMSON);
+                ghostT = 0.07f;
+                CartoonFx.Moon(transform.position - dir * 0.8f, dir, FACE, grow * 0.8f, 0.34f, 0.12f, 0.2f, Blood.CRIMSON, Blood.WINE, BLOOD_DEEP, -1, false);
             }
             if (Random.value < 0.7f)
                 Fx.Drop(transform.position + right * Random.Range(-2.8f, 2.8f), dir * 3f + Vector3.up * Random.Range(0f, 2f), Random.value < 0.3f ? Blood.PALE : Blood.CRIMSON, 0.06f);
@@ -285,10 +198,8 @@ namespace Ptc
                 M.stats["blood_cleave"]++;
             }
             if (hit.Count > 0 && t < dt * 1.5f) M.OnPlayerHitEnemy(true);
-            if (s >= len) Destroy(gameObject);
+            if (s >= len) { CartoonFx.Drop(main); CartoonFx.Drop(under); Destroy(gameObject); }
         }
-
-        void OnDestroy() { if (mat) Destroy(mat); if (mat2) Destroy(mat2); }
     }
 
     /// 뱀파이어 물기: 플레이어 앞에 빛나는 이빨 두 줄(윗줄 양끝은 긴 송곳니)이 벌어진 채 따라가다가
@@ -299,12 +210,12 @@ namespace Ptc
         Transform upper, lower, follow;
         float t, snapT = -1f;
         bool snapped;
-        readonly List<Material> cores = new List<Material>(), halos = new List<Material>();
+        readonly List<Material> cores = new List<Material>(), halos = new List<Material>(), inks = new List<Material>();
         [System.NonSerialized] static Mesh fang;
 
         const float W = 1.0f;          // 이빨 줄 반폭(전체 폭 2m)
         const float OPEN_UP = 0.62f, OPEN_DN = -0.62f;   // 벌렸을 때 윗줄 · 아랫줄 잇몸 선 높이(중심 기준)
-        static readonly Color CORE = new Color(1f, 0.88f, 0.92f), HALO = new Color(1f, 0.3f, 0.55f);
+        static readonly Color CORE = new Color(1f, 0.88f, 0.92f), HALO = new Color(1f, 0.3f, 0.55f), INK = G.C("2a2138");
 
         public static BloodJaws Open(Transform player)
         {
@@ -360,17 +271,18 @@ namespace Ptc
                 float h = fangT ? 0.95f : top ? (side ? 0.55f : 0.42f - 0.08f * (1f - Mathf.Abs(u))) : (side ? 0.48f : 0.38f);
                 float w = fangT ? 0.26f : 0.22f;
                 var p = new Vector3(u * span, 0f, -0.3f * u * u);    // 말굽처럼 양끝이 뒤로 휨
-                foreach (bool halo in new[] { true, false })
+                for (int lay = 0; lay < 3; lay++)   // 뒤에서부터 잉크 테두리 · 형광 분홍 · 옅은 심(납작한 색면)
                 {
-                    var m = halo ? Toon.Unshaded(G.A(HALO, 0.55f), Toon.Blend.Add) : Toon.Unshaded(CORE, Toon.Blend.Alpha);
-                    m.renderQueue = halo ? 3101 : 3100;
-                    (halo ? halos : cores).Add(m);
-                    var g = Toon.AddMat(row, Fang(), m, p, false).transform;
-                    float grow = halo ? 1.55f : 1f;
-                    g.localScale = new Vector3(w * grow, h * (halo ? 1.12f : 1f), w * grow);
+                    var m = Fx.InkMat(lay == 0 ? INK : lay == 1 ? HALO : CORE);
+                    m.SetFloat("_Dis", 1f);
+                    m.renderQueue = 3099 + lay;
+                    (lay == 0 ? inks : lay == 1 ? halos : cores).Add(m);
+                    var g = Toon.AddMat(row, Fx.Tinted(Fang()), m, p, false).transform;
+                    float grow = lay == 0 ? 1.75f : lay == 1 ? 1.4f : 0.85f;
+                    g.localScale = new Vector3(w * grow, h * (lay == 0 ? 1.2f : lay == 1 ? 1.1f : 0.92f), w * grow);
                     // 윗줄은 아래로, 아랫줄은 위로. 바깥 이빨은 살짝 안쪽으로 기움.
                     g.localRotation = Quaternion.Euler(0, 0, (top ? 180f : 0f) + u * (top ? 10f : -10f));
-                    if (halo) g.localPosition = p + (top ? Vector3.up : Vector3.down) * h * 0.06f;
+                    if (lay < 2) g.localPosition = p + (top ? Vector3.up : Vector3.down) * h * 0.05f;
                 }
             }
             return row;
@@ -401,7 +313,8 @@ namespace Ptc
         void SetGlow(float a, float halo)
         {
             foreach (var m in cores) if (m) m.SetColor("_BaseColor", G.A(CORE, a));
-            foreach (var m in halos) if (m) m.SetColor("_BaseColor", G.A(Color.Lerp(HALO, Blood.CRIMSON, 1f - halo), 0.55f * a * (0.6f + 0.4f * halo)));
+            foreach (var m in halos) if (m) m.SetColor("_BaseColor", G.A(Color.Lerp(HALO, Blood.CRIMSON, 1f - halo), a));
+            foreach (var m in inks) if (m) m.SetColor("_BaseColor", G.A(INK, a));
         }
 
         void Update()
@@ -430,8 +343,8 @@ namespace Ptc
             {
                 snapped = true;
                 var p = transform.position;
-                Fx.Flare(p, Blood.HOT, 4.2f);
-                Fx.ImpactLines(p, G.A(new Color(1f, 0.55f, 0.75f), 0.95f), 2.8f);
+                CartoonFx.Star(p, 2.1f, 0.4f, 11, Fx.C_WHITE, Blood.HOT, Blood.CRIMSON);
+                CartoonFx.Focus(p, 3.2f);
                 Fx.Burst(p, CORE, 16, 9f, 0.05f, 0.35f);
                 Fx.Burst(p, Blood.HOT, 18, 6f, 0.07f, 0.45f);
             }
@@ -445,6 +358,6 @@ namespace Ptc
             }
         }
 
-        void OnDestroy() { foreach (var m in cores) if (m) Destroy(m); foreach (var m in halos) if (m) Destroy(m); }
+        void OnDestroy() { foreach (var m in cores) if (m) Destroy(m); foreach (var m in halos) if (m) Destroy(m); foreach (var m in inks) if (m) Destroy(m); }
     }
 }

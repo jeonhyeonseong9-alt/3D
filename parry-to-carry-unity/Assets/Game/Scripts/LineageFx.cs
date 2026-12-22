@@ -23,26 +23,12 @@ namespace Ptc
             Tw.Run(null, 0.14f, null, () => Fx.Ring(ground, Echo.COL, r * 0.55f, true));
         }
 
-        /// 검기가 지나간 자리에 남는 잔상(옅은 하늘색 반달이 잠깐 남았다 사라짐)
-        public static void Ghost(Mesh crescent, Vector3 pos, Quaternion rot, Vector3 scale, Color? color = null)
-        {
-            var gc = color ?? Echo.COL;
-            var m = Fx.InkMat(G.A(gc, 0.4f));
-            var r = Toon.AddMat(Fx.I.transform, crescent, m, pos, false);
-            r.transform.rotation = rot;
-            r.transform.localScale = scale;
-            Tw.Run(r, 0.2f, k =>
-            {
-                m.SetColor("_BaseColor", G.A(gc, 0.4f * (1f - k)));
-                r.transform.localScale = new Vector3(scale.x * (1f + 0.25f * k), scale.y * (1f - 0.3f * k), scale.z);
-            }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); });
-        }
-
         /// 진동 한 박자: 바닥에 지그재그 금이 갔다가 사라지고, 돌 부스러기가 튀어 오름
         public static void QuakeCrack(Vector3 at)
         {
             var mesh = CrackMesh(Random.Range(0, int.MaxValue));
             var m = Fx.InkMat(Echo.COL);
+            m.SetFloat("_Dis", 1f);   // 점무늬로 걷힘
             var r = Toon.AddMat(Fx.I.transform, mesh, m, new Vector3(at.x, 0.03f, at.z), false);
             r.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
             r.transform.localScale = Vector3.one * 0.2f;
@@ -131,6 +117,7 @@ namespace Ptc
                 vortex.gameObject.AddComponent<VortexView>();
                 vortexA = Fx.InkMat(Echo.COL);
                 vortexB = Fx.InkMat(Fx.C_WHITE);
+                vortexA.SetFloat("_Dis", 1f); vortexB.SetFloat("_Dis", 1f);
                 var mesh = DashedRing();
                 Toon.AddMat(vortex, mesh, vortexA, Vector3.zero, false).transform.localScale = Vector3.one * 2.6f;
                 Toon.AddMat(vortex, mesh, vortexB, Vector3.up * 0.005f, false).transform.localScale = Vector3.one * 1.6f;
@@ -145,8 +132,8 @@ namespace Ptc
             float pulse = 1f - Mathf.Repeat(t * 2.2f, 1f) * 0.25f;   // 바깥에서 안으로 조여드는 느낌
             a.localScale = Vector3.one * 2.6f * pulse * vortexK;
             b.localScale = Vector3.one * 1.6f * (1.1f - (pulse - 0.75f)) * vortexK;
-            vortexA.SetColor("_BaseColor", G.A(Echo.COL, 0.85f * vortexK));
-            vortexB.SetColor("_BaseColor", G.A(Fx.C_WHITE, 0.7f * vortexK));
+            vortexA.SetColor("_BaseColor", G.A(Echo.COL, vortexK));
+            vortexB.SetColor("_BaseColor", G.A(Fx.C_WHITE, vortexK));
         }
 
         /// 소용돌이용 끊긴 고리: 6조각, 조각마다 앞쪽이 굵고 꼬리가 가늘어지는 갈고리 모양(잉크 테두리)
@@ -187,16 +174,7 @@ namespace Ptc
         /// 화면을 보는 판은 쓰지 않음(대미지 숫자 뒤에 스티커처럼 보이지 않게).
         public static void BloodSplat(Vector3 at, float size)
         {
-            var m = Fx.InkMat(Blood.COL);
-            var r = Toon.AddMat(Fx.I.transform, SplatMesh(Random.Range(0, SPLAT_N)), m, new Vector3(at.x, 0.035f, at.z), false);
-            var t = r.transform;
-            t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-            Tw.Run(r, 1.1f, k =>
-            {
-                float s = k < 0.07f ? Mathf.Lerp(0.3f, 1.12f, k / 0.07f) : Mathf.Lerp(1.12f, 1f, Mathf.Clamp01((k - 0.07f) / 0.1f));
-                t.localScale = Vector3.one * size * s;
-                m.SetColor("_BaseColor", G.A(Blood.COL, 1f - Mathf.Clamp01((k - 0.55f) / 0.45f)));
-            }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); });
+            CartoonFx.Splat(at, size, 1.1f);
             for (int i = 0; i < 8; i++)
             {
                 var d = Random.onUnitSphere; d.y = Mathf.Abs(d.y) * 0.6f + 0.35f;
@@ -214,49 +192,6 @@ namespace Ptc
             }
         }
 
-        const int SPLAT_N = 3;
-        static Mesh[] _splats = new Mesh[SPLAT_N];   // readonly + 초기값이면 AutoStaticsCleanup 생성기가 실패해 전체 정적 초기화가 빠짐
-
-        /// 둥근 핏자국(XZ 평면, 가운데 반지름 약 0.8): 울퉁불퉁한 큰 방울 + 둘레 작은 방울들, 각각 잉크 테두리.
-        /// 가운데 위쪽에 흰 반짝임. 그리는 순서(잉크 → 색 → 반짝임)대로 겹침.
-        static Mesh SplatMesh(int variant)
-        {
-            if (_splats[variant]) return _splats[variant];
-            var rnd = new System.Random(17 + variant * 31);
-            float R() => (float)rnd.NextDouble();
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            var blobs = new List<(Vector3 c, float r, float p1, float p2)>();
-            float ph = R() * 6.28f;
-            blobs.Add((Vector3.zero, 0.8f, ph, R() * 6.28f));
-            int sat = 5 + rnd.Next(3);
-            for (int i = 0; i < sat; i++)
-            {
-                float a = (i + R() * 0.6f) / sat * Mathf.PI * 2f, d = 1.05f + R() * 0.45f;
-                blobs.Add((new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * d, 0.08f + R() * 0.12f, R() * 6.28f, R() * 6.28f));
-            }
-            void Disc(Vector3 c, float rad, float p1, float p2, float grow, Color edge, Color mid, bool wobble)
-            {
-                const int n = 28;
-                int c0 = v.Count;
-                v.Add(c); col.Add(mid);
-                for (int i = 0; i < n; i++)
-                {
-                    float a = i * Mathf.PI * 2f / n;
-                    float w = wobble ? 1f + 0.14f * Mathf.Sin(3f * a + p1) + 0.07f * Mathf.Sin(5f * a + p2) : 1f;
-                    v.Add(c + new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * (rad * w + grow)); col.Add(edge);
-                }
-                for (int i = 0; i < n; i++) { t.Add(c0); t.Add(c0 + 1 + (i + 1) % n); t.Add(c0 + 1 + i); }
-            }
-            var ink = new Color(0, 0, 0, 1);
-            foreach (var b in blobs) Disc(b.c, b.r, b.p1, b.p2, 0.07f, ink, ink, b.r > 0.5f);                          // 잉크 테두리
-            foreach (var b in blobs) Disc(b.c, b.r, b.p1, b.p2, 0f, new Color(1, 0, 0, 1), new Color(1, 0.18f, 0, 1), b.r > 0.5f);   // 핏빛
-            Disc(new Vector3(-0.28f, 0, 0.26f), 0.13f, 0, 0, 0f, new Color(1, 1, 0, 1), new Color(1, 1, 0, 1), false);      // 반짝임
-            Disc(new Vector3(-0.08f, 0, 0.4f), 0.05f, 0, 0, 0f, new Color(1, 1, 0, 1), new Color(1, 1, 0, 1), false);
-            var m = new Mesh { name = "bloodSplat" };
-            m.SetVertices(v); m.SetColors(col); m.SetTriangles(t, 0);
-            m.RecalculateBounds();
-            return _splats[variant] = m;
-        }
     }
 
     /// 소용돌이가 몇 프레임 동안 갱신되지 않으면 숨김(일시정지 · 방 정리 · 층 이동 중)

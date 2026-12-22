@@ -40,17 +40,6 @@ namespace Ptc
             bladeMat.SetColor("_BaseColor", Color.Lerp(bladeBase, Blood.CRIMSON, 0.75f * red));
             if (bladeEdgeMat) bladeEdgeMat.SetColor("_BaseColor", Color.Lerp(edgeBase, Blood.SCARLET, 0.7f * red));
             if (flash) bloodFlash = 1f;
-            if (trailCol)
-            {
-                var g = new Gradient();
-                if (uses > 0)
-                    g.SetKeys(new[] { new GradientColorKey(Blood.PALE, 0f), new GradientColorKey(Blood.CRIMSON, 0.45f), new GradientColorKey(Blood.WINE, 1f) },
-                        new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.6f), new GradientAlphaKey(0f, 1f) });
-                else
-                    g.SetKeys(new[] { new GradientColorKey(Fx.C_WHITE, 0f), new GradientColorKey(Fx.C_CYAN, 0.45f), new GradientColorKey(Fx.C_PINK, 1f) },
-                        new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0.9f, 0.6f), new GradientAlphaKey(0f, 1f) });
-                trailCol.colorGradient = g;
-            }
             if (Blood.On && uses >= Blood.AWAKE_USES && bloodParts.Count == 0) BuildAwakened();
             if (!flash) SetBladeGlow(Blood.SCARLET, uses > 0 ? 0.8f : 0f);
         }
@@ -225,6 +214,7 @@ namespace Ptc
             biteFrom = transform.position;
             if (jaws) Destroy(jaws.gameObject);
             jaws = BloodJaws.Open(transform);
+            smear.Begin(vis);
             Sfx.Play("swoosh", 0.55f, -2f);
             Pose(PARRY_SWING, WIND_SWORD, 0.08f);
             M.stats["spin"]++;

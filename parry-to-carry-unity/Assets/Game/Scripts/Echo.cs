@@ -147,9 +147,7 @@ namespace Ptc
         float len, t, ghostT;
         Vector2Int dmg;
         HashSet<Enemy> hitSet;
-        Transform blade;
-        Material mat, glow;
-        [System.NonSerialized] static Mesh crescent, crescentInk;
+        CartoonFx.Item main, under;
 
         static GameMain M => GameMain.I;
 
@@ -160,57 +158,17 @@ namespace Ptc
             if (NavMesh.Raycast(a, a + dir * len, out var hit, NavMesh.AllAreas)) len = Mathf.Max(hit.distance, 0.8f);   // 벽까지만
             var w = new GameObject("echoWave").AddComponent<EchoWave>();
             w.from = a; w.dir = dir; w.len = len; w.dmg = dmg; w.hitSet = hitSet;
-            w.Build(yaw);
+            w.Build();
         }
 
-        /// 반달 칼날 메시(폭 2 · 높이 1 · 깊이 1 단위): 바깥 호(앞으로 불룩)와 안쪽 호 사이를 채운 윗면 + 바깥 벽.
-        /// 양 끝은 낮고 가늘어지며, 가운데가 가장 높고 두꺼움.
-        /// 만화 잉크 모드 정점 색: 앞 날(바깥 위)은 흰 날, 안쪽은 색, 아래는 옅어짐. ink = 전부 잉크(테두리용 사본).
-        static Mesh Crescent(bool ink = false)
-        {
-            const int N = 28;
-            var v = new List<Vector3>(); var tr = new List<int>(); var col = new List<Color>();
-            for (int i = 0; i <= N; i++)
-            {
-                float th = Mathf.Lerp(-Mathf.PI * 0.5f, Mathf.PI * 0.5f, (float)i / N);
-                float s = Mathf.Sin(th), c = Mathf.Cos(th);
-                float h = 0.3f + 0.7f * Mathf.Sqrt(c);
-                v.Add(new Vector3(s, h, c));                 // 바깥 위
-                v.Add(new Vector3(s * 0.94f, h, c * 0.35f)); // 안쪽 위
-                v.Add(new Vector3(s, 0f, c));                // 바깥 아래
-                float end = Mathf.Clamp01(c * 3f);           // 양 끝은 옅게
-                if (ink) { col.Add(new Color(0, 0, 0, end)); col.Add(new Color(0, 0, 0, end)); col.Add(new Color(0, 0, 0, 0.6f * end)); }
-                else { col.Add(new Color(1, 0.75f, 0, end)); col.Add(new Color(1, 0, 0, 0.9f * end)); col.Add(new Color(1, 0f, 0, 0.55f * end)); }
-            }
-            for (int i = 0; i < N; i++)
-            {
-                int a = i * 3, b = a + 3;
-                tr.AddRange(new[] { a, b, a + 1, a + 1, b, b + 1 });          // 윗면
-                tr.AddRange(new[] { a, a + 1, b, a + 1, b + 1, b });          // 윗면(뒷면)
-                tr.AddRange(new[] { a + 2, b + 2, a, a, b + 2, b });          // 바깥 벽
-                tr.AddRange(new[] { a + 2, a, b + 2, a, b, b + 2 });          // 바깥 벽(뒷면)
-            }
-            var m = new Mesh { name = ink ? "echoCrescentInk" : "echoCrescent" };
-            m.SetVertices(v); m.SetColors(col); m.SetTriangles(tr, 0); m.RecalculateBounds();
-            return m;
-        }
+        // 검기 = 앞으로 불룩한 초승달 두 겹: 앞 = 흰 날 · 하늘, 뒤 · 아래 = 파랑 · 남보라. 꼬리는 결대로 갈라짐.
+        const float FACE = 0.55f, HALF = Echo.WAVE_W * 1.45f;
 
-        void Build(float yaw)
+        void Build()
         {
-            if (!crescent) crescent = Crescent();
-            if (!crescentInk) crescentInk = Crescent(true);
-            transform.position = from;
-            transform.rotation = Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f);
-            blade = new GameObject("blade").transform;
-            blade.SetParent(transform, false);
-            // 만화 검기: 흰 날 · 하늘색 몸 + 조금 크게 뒤에 깐 잉크 테두리
-            mat = Fx.InkMat(Echo.COL); mat.renderQueue = 3002;
-            glow = Fx.InkMat(Color.white); glow.renderQueue = 3001;
-            var core = Toon.AddMat(blade, crescent, mat, Vector3.zero, false).transform;
-            core.localScale = new Vector3(Echo.WAVE_W * 0.5f, Echo.WAVE_H, 0.7f);
-            var halo = Toon.AddMat(blade, crescentInk, glow, new Vector3(0f, -0.05f, -0.08f), false).transform;
-            halo.localScale = new Vector3(Echo.WAVE_W * 0.58f, Echo.WAVE_H * 1.07f, 0.82f);
-            blade.localScale = Vector3.one * 0.4f;
+            var p = from + Vector3.up * 0.95f;
+            under = CartoonFx.Moon(p, dir, FACE, HALF * 0.4f, 0.95f, 0.7f, 0.2f, Echo.COL, G.C("2f6bff"), G.C("4a2be0"), 0, true);
+            main = CartoonFx.Moon(p, dir, FACE, HALF * 0.4f, 0.95f, 0.85f, 0.22f, Fx.C_WHITE, Echo.COL, G.C("2f6bff"), 1, true);
         }
 
         void Update()
@@ -220,16 +178,19 @@ namespace Ptc
             t += dt;
             float s = Mathf.Min(t * Echo.WAVE_SPEED, len);
             transform.position = from + dir * s;
-            float k = s / Mathf.Max(len, 0.01f);
-            blade.localScale = Vector3.one * Mathf.Lerp(0.4f, 1f, Mathf.Min(t * 10f, 1f));   // 휘두르는 순간 확 커짐
-            float fade = 1f - Mathf.Pow(k, 3f);
-            mat.SetColor("_BaseColor", G.A(Echo.COL, fade));
-            glow.SetColor("_BaseColor", G.A(Color.white, fade));
-            // 지나간 자리에 옅은 잔상을 띄엄띄엄 남김(속도감)
+            float grow = HALF * Mathf.Lerp(0.4f, 1f, Mathf.Min(t * 10f, 1f));   // 휘두르는 순간 확 커짐
+            var at = transform.position + Vector3.up * 0.95f;
+            CartoonFx.Carry(main, at, dir, FACE, grow);
+            CartoonFx.Carry(under, at - dir * 0.55f + Vector3.down * 0.15f, dir, FACE, grow * 0.8f);
+            // 지나간 자리에 가는 초승달을 띄엄띄엄 남김(속도감)
             ghostT -= dt;
-            if (ghostT <= 0f && s < len) { ghostT = 0.035f; LinFx.Ghost(crescent, blade.GetChild(0).position, blade.rotation, blade.GetChild(0).lossyScale); }
+            if (ghostT <= 0f && s < len)
+            {
+                ghostT = 0.09f;
+                CartoonFx.Moon(at - dir * 1.3f, dir, FACE, grow * 0.6f, 0.95f, 0.3f, 0.2f, Echo.COL, G.C("2f6bff"), G.C("4a2be0"), -1, false);
+            }
             if (Random.value < 0.5f)
-                Fx.Burst(transform.position + transform.right * Random.Range(-0.4f, 0.4f) + Vector3.up * Random.Range(0.3f, Echo.WAVE_H), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
+                Fx.Burst(transform.position + new Vector3(dir.z, 0, -dir.x) * Random.Range(-0.4f, 0.4f) + Vector3.up * Random.Range(0.5f, 1.4f), Echo.COL, 2, 1.2f, 0.05f, 0.25f, 0f);
             // 지나온 구간(prev ~ s)에 닿은 적(폭 1m)
             var a = from + dir * Mathf.Max(prev - 0.4f, 0f);
             var b = from + dir * (s + 0.6f);
@@ -245,6 +206,7 @@ namespace Ptc
             if (s >= len)
             {
                 Fx.Burst(transform.position + Vector3.up * 1f, Echo.COL, 8, 2.5f, 0.06f, 0.3f, 0f);
+                CartoonFx.Drop(main); CartoonFx.Drop(under);
                 Destroy(gameObject);
             }
         }
@@ -256,8 +218,6 @@ namespace Ptc
             float u = l > 0.0001f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / l) : 0f;
             return Vector3.Distance(p, a + ab * u);
         }
-
-        void OnDestroy() { if (mat) Destroy(mat); if (glow) Destroy(glow); }
     }
 
     /// 진동: 충격파 자리에 6초 동안 반경 8m 지진(0.3초마다 2). 새 충격파가 나오면 이전 지진은 끝나고 새 자리로.

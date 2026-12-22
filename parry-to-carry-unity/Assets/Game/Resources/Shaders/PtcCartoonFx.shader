@@ -8,7 +8,7 @@ Shader "Ptc/CartoonFx"
         _C1 ("Main", Color) = (1,0.8,0.3,1)
         _C2 ("Deep", Color) = (1,0.3,0.4,1)
         _Ink ("Ink", Color) = (0.1,0.07,0.16,1)
-        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash", Float) = 0
+        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat", Float) = 0
         _T ("Progress", Float) = 0
         _Seed ("Seed", Float) = 0
         _P ("Param (impact: 가시 수, slash: 몸통 폭 / 길이 / 도는 각)", Vector) = (9,0,0,0)
@@ -101,7 +101,7 @@ Shader "Ptc/CartoonFx"
                 float x1 = lerp(-0.6, 0.97, 1 - pow(1 - saturate(_T / 0.25), 3));
                 float x0 = lerp(-0.97, 0.9, pow(saturate((_T - 0.15) / 0.85), 1.6));
                 float u = saturate((p.x - x0) / max(x1 - x0, 1e-3));
-                float w = 0.085 * pow(u, 0.8) * pow(1 - u, 0.45) * 1.9 * (1 - _T * 0.5);
+                float w = 0.085 * (_P.x > 0 ? _P.x : 1) * pow(u, 0.8) * pow(1 - u, 0.45) * 1.9 * (1 - _T * 0.5);
                 d = w - abs(p.y + 0.05 * (p.x * p.x - 0.4));
                 if (p.x < x0 || p.x > x1) d = -1;
                 tone = saturate(d / max(w, 1e-3)) * 1.3;
@@ -127,19 +127,69 @@ Shader "Ptc/CartoonFx"
                 tone = saturate((r - inR) / max(w, 1e-3)) * (0.55 + 0.6 * saturate(s)) - 0.12 * n;
             }
 
+            // 집중선: 바깥이 굵고 가운데로 뾰족한 선 40개. 10개마다 3개가 _C2(노랑), 나머지 7개가 _C1(파랑)
+            void Focus(float2 p, out float d, out float tone, out float yel)
+            {
+                const float n = 40;
+                float r = length(p), u = (atan2(p.y, p.x) / 6.2831853 + 0.5) * n;
+                float id = floor(u), f = u - id - 0.5;
+                float q = fmod(id, 10);
+                yel = (q == 0 || q == 4 || q == 7) ? 1 : 0;
+                f += (H(id + 0.7) - 0.5) * 0.6;
+                float r1 = lerp(0.6, 0.8 + 0.18 * H(id + 0.3), 1 - pow(1 - saturate(_T / 0.22), 3));
+                float r0 = lerp(0.36 + 0.34 * H(id + 7.1), r1, pow(saturate((_T - 0.3) / 0.7), 1.4));   // 안쪽 끝이 바깥으로 물러나며 사라짐
+                float k = saturate((r - r0) / max(r1 - r0, 1e-3));
+                float w = (0.007 + 0.02 * H(id + 3.3) * H(id + 5.1)) * pow(k, 0.7) * pow(saturate((1 - k) / 0.4), 0.8) * 1.5;   // 양 끝이 뾰족
+                d = w - abs(f) * 6.2831853 / n * r;
+                if (r < r0 || r > r1) d = -1;
+                tone = 0.45 + 0.5 * (1 - k);                                // 뾰족한 안쪽 끝이 흼
+            }
+            // 날아가는 초승달(검기 · 가로 참격): 앞 날은 매끈, 뒤는 결을 따라 갈기갈기. _P = (앞으로 불룩한 정도, 두께)
+            void Moon(float2 p, out float d, out float tone)
+            {
+                float x = p.x / 0.95, q = saturate(1 - x * x);
+                float dd = _P.x * (q - 0.5) + _P.y * 0.3 - p.y;             // 앞 날에서 뒤로 들어온 거리
+                float w = _P.y * pow(q, 0.6);
+                float n = N2(float2(p.x * 15, dd * 1.6)) * 0.6 + N2(float2(p.x * 36 + 5, dd * 2.6)) * 0.4;
+                d = min(dd, w * (0.35 + 1.25 * n) * (1 - 0.6 * _T) - dd) - _P.y * 1.25 * _T * n;
+                if (q <= 0.001) d = -1;
+                tone = saturate(1 - dd / max(w * 1.15, 1e-3)) * 1.1 - 0.1 * n;
+            }
+            // 바닥 핏자국: 울퉁불퉁한 웅덩이 + 둘레 방울. 마를 때 구멍이 나며 사라짐
+            void Splat(float2 p, out float d, out float tone)
+            {
+                p /= lerp(0.35, 1, 1 - pow(1 - saturate(_T / 0.09), 3));
+                float r = length(p), a = atan2(p.y, p.x), s = _Seed * 6.2831853;
+                float R = 0.5 + 0.08 * sin(a * 3 + s) + 0.06 * sin(a * 5 - s * 3) + 0.1 * pow(saturate(0.5 + 0.5 * sin(a * 4 + s * 5)), 6);
+                d = (R - r) * 0.8;
+                for (int j = 0; j < 6; j++)
+                {
+                    float t = (j + H(j + 0.2) * 0.7) / 6 * 6.2831853;
+                    d = max(d, 0.03 + 0.07 * H(j + 4.4) - length(p - float2(cos(t), sin(t)) * (0.7 + 0.17 * H(j + 9.1))));
+                }
+                tone = 0.12 + saturate(d / 0.2) * 0.42;
+                tone += 0.6 * smoothstep(0.03, -0.02, length((p - float2(-0.17, 0.19)) * float2(1, 1.5)) - 0.09);   // 반짝임
+                d -= smoothstep(0.5, 1, _T) * (0.15 + 0.6 * N2(p * 7));
+            }
+
             half4 frag (V i) : SV_Target
             {
-                float2 p = i.p; float d, tone;
+                float2 p = i.p; float d, tone; half3 c1 = _C1.rgb, c2 = _C2.rgb;
                 float px = max(fwidth(p.x) , fwidth(p.y));
                 if (_Shape < 0.5) Impact(p, d, tone);
                 else if (_Shape < 1.5) RingS(p, d, tone);
                 else if (_Shape < 2.5) Glint(p, d, tone);
                 else if (_Shape < 3.5) Cut(p, d, tone);
-                else Slash(p, d, tone);
+                else if (_Shape < 4.5) Slash(p, d, tone);
+                else if (_Shape < 5.5) { float y; Focus(p, d, tone, y); c1 = c2 = y > 0.5 ? _C2.rgb : _C1.rgb; }
+                else if (_Shape < 6.5) Moon(p, d, tone);
+                else Splat(p, d, tone);
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);
+                if (_Shape > 4.5 && _Shape < 5.5) g = 1;   // 집중선은 d가 이미 실제 거리(칸 경계에서 튀는 값 방지)
                 float sd = d / g, aa = px * 0.9;
-                float cover = smoothstep(-_InkW - aa, -_InkW + aa, sd);
+                float ink = _Shape > 4.5 && _Shape < 5.5 ? _InkW * 0.5 : _InkW;   // 집중선은 테두리도 가늘게
+                float cover = smoothstep(-ink - aa, -ink + aa, sd);
                 if (length(p) > 0.995) cover = 0;
                 clip(cover - 0.01);
                 float fill = smoothstep(-aa, aa, sd);
@@ -148,7 +198,7 @@ Shader "Ptc/CartoonFx"
                 float dv = length(frac(q) - 0.5) * 1.4142;
                 float da = 0.12;
                 float k1 = saturate((tone - 0.18) / 0.26), k2 = saturate((tone - 0.58) / 0.24);
-                half3 c = lerp(_C2.rgb, _C1.rgb, smoothstep(-da, da, k1 * 1.24 - 0.12 - dv));
+                half3 c = lerp(c2, c1, smoothstep(-da, da, k1 * 1.24 - 0.12 - dv));
                 c = lerp(c, _C0.rgb, smoothstep(-da, da, k2 * 1.24 - 0.12 - dv));
                 c = lerp(_Ink.rgb, c, fill);
                 return half4(c, cover);

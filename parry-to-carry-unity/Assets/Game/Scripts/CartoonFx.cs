@@ -7,7 +7,7 @@ namespace Ptc
     /// 방향: 번지는 빛 대신 납작한 색면 3단(경계는 망점) + 얇은 잉크, 흐려지지 않고 파먹혀 조각나며 사라짐.
     public partial class CartoonFx : MonoBehaviour
     {
-        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4;
+        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7;
 
         internal class Item { public Transform t; public MeshRenderer r; public Material m; public float age, dur, delay, head, len, width, held; }
         readonly List<Item> live = new List<Item>();
@@ -30,7 +30,7 @@ namespace Ptc
         {
             if (Blood.Stained)   // 피로 물든 뒤: 모두 핏빛 3단(뒤에 깔리는 겹은 더 어둡게)
             {
-                core = Blood.PALE; main = layer == 0 ? Blood.CRIMSON : Blood.SCARLET; deep = layer == 0 ? Blood.WINE : BLOOD_DEEP;
+                core = Blood.PALE; main = layer == 0 ? Blood.CRIMSON : Blood.SCARLET; deep = shape == FOCUS ? Blood.PALE : layer == 0 ? Blood.WINE : BLOOD_DEEP;
             }
             var it = I.free.Count > 0 ? I.free.Pop() : null;
             if (it == null)
@@ -50,9 +50,10 @@ namespace Ptc
             m.SetFloat("_Shape", shape); m.SetFloat("_T", 0f); m.SetFloat("_Seed", Random.value);
             m.SetColor("_C0", core); m.SetColor("_C1", main); m.SetColor("_C2", deep);
             m.SetFloat("_InkW", Mathf.Clamp(0.03f / size, 0.008f, 0.03f));   // 크기가 달라도 선 굵기는 비슷하게
-            m.SetFloat("_Bill", shape == SLASH ? 0f : 1f);
-            m.SetFloat("_ZT", shape == SLASH ? 4f : 8f);
-            m.renderQueue = 3400 + layer;
+            bool flat = shape == SLASH || shape == MOON || shape == SPLAT;   // 공간에 눕는 판(나머지는 화면을 봄)
+            m.SetFloat("_Bill", flat ? 0f : 1f);
+            m.SetFloat("_ZT", flat ? 4f : 8f);
+            m.renderQueue = shape == SPLAT ? 2990 : 3400 + layer;
             it.r.enabled = delay <= 0f;
             it.t.gameObject.SetActive(true);
             I.live.Add(it);
@@ -90,32 +91,93 @@ namespace Ptc
             return cam ? pos + (cam.transform.position - pos).normalized * k : pos;
         }
 
-        /// 평타: 작은 가시 별. 노랑 메인, 진분홍 가장자리, 하늘색 조각.
+        /// 평타: 작은 가시 별. 강화 평타의 빨강 계열과 같은 색 조합(흰 → 노랑 → 빨강).
         public static void Hit(Vector3 pos)
         {
             var p = Near(pos, 0.5f);
-            Draw(IMPACT, p, 1.05f, 0.3f, Fx.C_WHITE, T("ffc62e"), T("ff4f6d")).m.SetVector("_P", new Vector4(8, 0, 0, 0));
-            Fx.Burst(p, B("7af0ff"), 5, 6f, 0.05f, 0.35f);
+            Draw(IMPACT, p, 1.05f, 0.3f, Fx.C_WHITE, T(R1), T(R2)).m.SetVector("_P", new Vector4(8, 0, 0, 0));
+            Fx.Burst(p, B("ffb03a"), 5, 6f, 0.05f, 0.35f);
         }
+
+        // 색 조합(사용자 2026-12-22): 평타 = 빨강 계열. 강화 평타 · 회전베기 = 빨강 계열 + 파랑 계열을 함께.
+        const string R1 = "ffcf4a", R2 = "ff4a42", B1 = "5fdcff", B2 = "2f6bff";
 
         static int bigFrame = -1;
 
-        /// 강화 평타: 파랑 가시 별 뒤에 보라 별, 그 위를 가르는 칼선 두 줄. 한 번에 여럿이 맞으면 첫 적에만 크게, 나머지는 파랑 별 + 칼선 하나.
+        /// 강화 평타 · 회전베기 타격: 빨강 계열 큰 별 위에 파랑 별, 그 위를 가르는 칼선 두 줄(하늘 · 노랑).
+        /// 한 번에 여럿이 맞으면 첫 적에만 크게, 나머지는 번갈아 파랑 / 빨강 별 + 칼선 하나.
         public static void BigHit(Vector3 pos)
         {
             var p = Near(pos, 0.5f);
             bool first = bigFrame != Time.frameCount;
             bigFrame = Time.frameCount;
+            bigN = first ? 0 : bigN + 1;
             float a = Random.Range(0.35f, 0.95f);
             if (first)
             {
-                Draw(IMPACT, p, 1.55f, 0.38f, T("e0c8ff"), T("a56bff"), T("7a3cf0"), 0, 0.04f).m.SetVector("_P", new Vector4(9, 0, 0, 0));
-                Draw(CUT, p, 1.6f, 0.28f, Fx.C_WHITE, T("d08bff"), T("8a4dff"), 3, 0.06f).m.SetVector("_P", new Vector4(0, Mathf.PI - a, 0, 0));
+                Draw(IMPACT, p, 1.7f, 0.38f, T("fff0b0"), T(R1), T(R2), 0, 0.03f).m.SetVector("_P", new Vector4(9, 0, 0, 0));
+                Draw(CUT, p, 1.6f, 0.28f, Fx.C_WHITE, T(R1), T(R2), 3, 0.06f).m.SetVector("_P", new Vector4(0, Mathf.PI - a, 0, 0));
             }
-            Draw(IMPACT, p, first ? 1.25f : 0.95f, 0.32f, Fx.C_WHITE, T("4cb8ff"), T("2f6bff"), 1).m.SetVector("_P", new Vector4(8, 0, 0, 0));
-            Draw(CUT, p, first ? 1.8f : 1.2f, 0.28f, Fx.C_WHITE, T("7af0ff"), T("2f6bff"), 2).m.SetVector("_P", new Vector4(0, first ? a : Random.Range(0f, Mathf.PI), 0, 0));
-            Fx.Burst(p, B("7af0ff"), first ? 10 : 5, 8f, 0.06f, 0.4f);
+            bool red = bigN % 2 == 1;
+            Draw(IMPACT, p, first ? 1.15f : 0.95f, 0.32f, Fx.C_WHITE, T(red ? R1 : B1), T(red ? R2 : B2), 1).m.SetVector("_P", new Vector4(8, 0, 0, 0));
+            Draw(CUT, p, first ? 1.8f : 1.2f, 0.28f, Fx.C_WHITE, T(red ? B1 : "7af0ff"), T(B2), 2).m.SetVector("_P", new Vector4(0, first ? a : Random.Range(0f, Mathf.PI), 0, 0));
+            Fx.Burst(p, B("7af0ff"), first ? 7 : 3, 8f, 0.06f, 0.4f);
+            Fx.Burst(p, B("ffb03a"), first ? 5 : 2, 8f, 0.06f, 0.4f);
         }
+        static int bigN;
+
+        /// 아주 센 한 방(회전베기 · 물기)의 집중선: 파랑 7 : 노랑 3. size = 바깥 끝까지의 반지름.
+        public static void Focus(Vector3 pos, float size = 3.4f, float dur = 0.34f) =>
+            Draw(FOCUS, pos, size, dur, Fx.C_WHITE, T("2f9bff"), T("ffd23a"), -3);
+
+        /// 한 가지 색 집중선(패링 · 큰 연출)
+        public static void Lines(Vector3 pos, float size, Color c) => Draw(FOCUS, pos, size, 0.26f, Fx.C_WHITE, G.A(c, 1f), G.A(c, 1f), -3);
+
+        /// 별 하나(큰 연출용)
+        public static void Star(Vector3 pos, float size, float dur, int spikes, Color core, Color main, Color deep, int layer = 0, float delay = 0f) =>
+            Draw(IMPACT, Near(pos, 0.5f), size, dur, core, main, deep, layer, delay).m.SetVector("_P", new Vector4(spikes, 0, 0, 0));
+
+        /// 퍼지는 고리(화면을 봄). 바닥 고리(Fx.Ring)와는 다름.
+        public static void Halo(Vector3 pos, float size, float dur, Color core, Color main, Color deep, int layer = 0, float delay = 0f) =>
+            Draw(RING, Near(pos, 0.3f), size, dur, core, main, deep, layer, delay);
+
+        /// 반짝(기를 다 모았을 때 등)
+        public static void Glint(Vector3 pos, float size, Color edge) => Draw(GLINT, Near(pos, 0.4f), size, 0.32f, Fx.C_WHITE, Fx.C_WHITE, edge, 4);
+
+        /// 칼선 하나: 가운데 pos, 화면 안에서 ang(라디안), 길이 len
+        public static void Cut(Vector3 pos, float ang, float len, float dur, Color core, Color main, Color deep, int layer = 2, float delay = 0f, float thick = 1f) =>
+            Draw(CUT, pos, len * 0.52f, dur, core, main, deep, layer, delay).m.SetVector("_P", new Vector4(thick, ang, 0, 0));
+
+        /// 바닥 핏자국(반지름 약 size)
+        public static void Splat(Vector3 at, float size, float life)
+        {
+            var it = Draw(SPLAT, new Vector3(at.x, 0.035f + Random.value * 0.01f, at.z), size * 1.35f, life, Blood.PALE, Blood.CRIMSON, Blood.WINE);
+            it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
+        }
+
+        // ───────── 날아가는 초승달(메아리 검기 · 혈인 가로 참격)
+
+        /// half = 반폭(m), bow = 앞으로 불룩한 정도, th = 두께(둘 다 반폭 기준). 들고 가는 동안 Carry, 끝나면 Drop.
+        internal static Item Moon(Vector3 pos, Vector3 dir, float face, float half, float bow, float th, float dur, Color core, Color main, Color deep, int layer, bool hold)
+        {
+            var it = Draw(MOON, pos, half, dur, core, main, deep, layer);
+            it.m.SetVector("_P", new Vector4(bow, th, 0, 0));
+            Carry(it, pos, dir, face, half);
+            if (!hold) it.held = 0f;
+            return it;
+        }
+
+        /// face 0 = 바닥과 나란히, 1 = 카메라를 봄(진행 방향은 그대로)
+        internal static void Carry(Item it, Vector3 pos, Vector3 dir, float face, float half)
+        {
+            it.held = 0.3f;
+            var cam = Camera.main;
+            var up = cam ? Vector3.Lerp(Vector3.up, (cam.transform.position - pos).normalized, face) : Vector3.up;
+            it.t.SetPositionAndRotation(pos, Quaternion.LookRotation(dir, up));
+            it.t.localScale = Vector3.one * half;
+        }
+
+        internal static void Drop(Item it) { it.held = 0f; }
 
         /// 패링: 노랑 큰 별 + 분홍 고리 + 흰 반짝. 차징 = 회전베기와 같은 하늘 · 파랑 별에 보라 · 분홍 고리(사용자 2026-12-22).
         public static void Parry(Vector3 pos, bool charged)
@@ -147,18 +209,22 @@ namespace Ptc
         {
             var tr = new Trail { sign = -dir, open = true };
             tr.start = tr.head = local * tr.sign;
-            if (kind == 2)
+            if (kind == 2)   // 바깥 파랑 계열 + 안쪽 빨강 계열(짙은 쪽은 보라로 이어 둘이 어울리게)
             {
-                tr.a = Draw(SLASH, pos, radius * 1.08f, 0.34f, Fx.C_WHITE, T("5fdcff"), T("2f6bff"), 1);
-                tr.b = Draw(SLASH, pos, radius * 0.78f, 0.36f, T("ffc4ec"), T("b06bff"), T("6a2be0"), 0);
-                tr.a.width = 0.36f; tr.b.width = 0.34f; tr.lagB = 0.55f;
+                tr.a = Draw(SLASH, pos, radius * 1.08f, 0.34f, Fx.C_WHITE, T(B1), T(B2), 1);
+                tr.b = Draw(SLASH, pos, radius * 0.8f, 0.36f, T("ffe08a"), T("ff5a42"), T("a02be0"), 0);
+                tr.a.width = 0.36f; tr.b.width = 0.36f; tr.lagB = 0.5f;
+            }
+            else if (kind == 1)   // 바깥 빨강 계열 + 안쪽 파랑 계열
+            {
+                tr.a = Draw(SLASH, pos, radius * 1.08f, 0.26f, Fx.C_WHITE, T(R1), T(R2), 1);
+                tr.b = Draw(SLASH, pos, radius * 0.76f, 0.28f, T("c8f4ff"), T("3a9bff"), T("5a35e8"), 0);
+                tr.a.width = 0.4f; tr.b.width = 0.34f; tr.lagB = 0.28f;
             }
             else
             {
-                tr.a = kind == 1
-                    ? Draw(SLASH, pos, radius * 1.08f, 0.26f, Fx.C_WHITE, T("ffcf4a"), T("ff5a4a"), 1)
-                    : Draw(SLASH, pos, radius * 1.05f, 0.2f, Fx.C_WHITE, T("7af0ff"), T("3a7bff"), 1);
-                tr.a.width = kind == 1 ? 0.46f : 0.4f;
+                tr.a = Draw(SLASH, pos, radius * 1.05f, 0.2f, Fx.C_WHITE, T(R1), T(R2), 1);
+                tr.a.width = 0.4f;
             }
             Follow(tr, kind, pos, yaw, local);
             return tr;
@@ -200,7 +266,7 @@ namespace Ptc
             if (I.free.Count + I.live.Count >= 28) return;
             var cam = Camera.main;
             var at = cam ? cam.transform.position + cam.transform.forward * 3f : Vector3.zero;
-            for (int i = 0; i < 28; i++) Draw(i % 5, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
+            for (int i = 0; i < 28; i++) Draw(i % 8, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
         }
     }
 }
