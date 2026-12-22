@@ -57,6 +57,7 @@ namespace Ptc
                     for (int k = 0; k < nv; k++) nor[k] = V3(r);
                     for (int k = 0; k < nv; k++) uv[k] = new Vector2(r.ReadSingle(), r.ReadSingle());
                     if (p.name == "body") WidenBackOfHead(pos, nor);
+                    Deepen(p, pos, nor);
                     int ns = r.ReadInt32();
                     var m = new Mesh { name = "aster_" + p.name, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                     m.vertices = pos; m.normals = nor; m.uv = uv;
@@ -76,7 +77,7 @@ namespace Ptc
                     parts[p.name] = p;
                 }
                 int na = r.ReadInt32();
-                for (int i = 0; i < na; i++) anchors[Str(r)] = V3(r);
+                for (int i = 0; i < na; i++) { var an = Str(r); var av = V3(r); av.z -= Back(av.z); anchors[an] = av; }
             }
             if (!eyes) eyes = Resources.Load<Texture2D>("Models/AsterEyes");
             return true;
@@ -126,6 +127,24 @@ namespace Ptc
                 pos[i] = new Vector3(v.x * s, v.y, v.z);
                 var n = nor[i];
                 nor[i] = new Vector3(n.x / s, n.y, n.z).normalized;
+            }
+        }
+
+        /// 옆에서 본 몸 두께를 뒤쪽으로 아주 조금 늘림(사용자 조정 2026-12-23, 「용사 수정」 그림의 화살표). 앞면은 그대로, 묶은 머리는 모양 그대로 밀리기만 함.
+        /// 망토는 어깨에 겹치는 부분만 몸과 똑같이 움직이고(다르게 움직이면 겹친 면이 어긋나 점선이 생김), 뒤로 펄럭이는 부분은 모양 그대로 밀리기만 함. 검 · 손도 모양은 그대로.
+        public const float DEEPEN = 0.09f;
+        static float Back(float z) => DEEPEN * Mathf.Clamp(0.12f - z, 0f, 0.3f);
+        static void Deepen(Part p, Vector3[] pos, Vector3[] nor)
+        {
+            if (p.name == "blade" || p.name == "hilt") return;   // 손을 따라감
+            float pz = p.pivot.z;
+            if (p.name != "body") p.pivot.z = pz - Back(pz);   // 몸은 늘 원점에 붙으므로 기준점을 옮기면 다리 · 망토와 어긋남
+            if (p.name == "hand") return;
+            for (int i = 0; i < pos.Length; i++)
+            {
+                float z = pz + pos[i].z;
+                pos[i].z = z - Back(z) - p.pivot.z;
+                if (z < 0.12f && z > -0.18f) nor[i] = new Vector3(nor[i].x, nor[i].y, nor[i].z / (1f + DEEPEN)).normalized;
             }
         }
 
