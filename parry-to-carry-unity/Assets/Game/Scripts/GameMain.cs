@@ -62,7 +62,9 @@ namespace Ptc
         void Awake()
         {
             I = this;
-            Application.targetFrameRate = 120;
+            // 화면 주사율에 맞춤: 120 고정이면 170Hz 화면에서 어떤 장면은 한 번, 어떤 장면은 두 번 보여 덜컥거림
+            QualitySettings.vSyncCount = 1;
+            Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
             foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
@@ -178,6 +180,7 @@ namespace Ptc
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
             lineage = null; engr.Clear(); resCount = 0; engrFloor = -1; huddle = false;   // 계열 · 각인도 모두 잃음
             Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
+            CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
             slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
@@ -941,28 +944,8 @@ namespace Ptc
             if (charged) stats["parry_charged"]++;
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
             // 혈인 피로 물든 뒤에는 플레이어 이펙트가 검붉은색(Blood.Tint). 적 신호 색은 그대로.
-            // 패링 = 원래 노랑 빛 + 스토어 분홍 고리 · 붉은 칼선. 차징 패링 = 스토어 빨강 · 파랑 고리만(흰 번쩍임 · 노랑 조각 없음, 사용자 결정 2026-12-22).
-            bool storeCharged = charged && StoreFx.Spawn(StoreFx.CPARRY, pos, StoreFx.CPARRY_SCALE);
-            if (!charged)   // 노랑 빛보다 카메라 쪽에 띄워 분홍 고리 · 칼선이 빛에 묻히지 않게
-            {
-                var cam = Camera.main;
-                var toCam = cam ? (cam.transform.position - pos).normalized : Vector3.zero;
-                StoreFx.Spawn(StoreFx.PARRY, pos + toCam * 0.6f, StoreFx.PARRY_SCALE);
-            }
-            if (!storeCharged)
-            {
-                Fx.Flare(pos, Blood.Tint(new Color(1f, 0.85f, 0.45f)), 5.5f, true);
-                Fx.Burst(pos, Blood.Tint(Fx.C_YELLOW), 70, 11f, 0.07f, 0.7f);
-                Fx.Burst(pos, Blood.Stained ? Blood.HOT : Fx.C_PINK, 30, 7f, 0.05f, 0.5f);
-                Fx.Ring(pos, Blood.Tint(Fx.C_YELLOW), 3.2f);
-                Fx.Ring(pos, Blood.Tint(Color.white), 2f);
-            }
-            Fx.Ring(player.transform.position + Vector3.up * 0.1f, Blood.Tint(Fx.C_YELLOW), 3.6f, true);
-            if (charged)
-            {
-                Fx.Ring(pos, Blood.Stained ? Blood.HOT : Player.SPIN_COL, 4.2f);
-                Fx.Burst(pos, Blood.Stained ? Blood.HOT : Player.SPIN_COL, 50, 10f, 0.07f, 0.6f);
-            }
+            CartoonFx.Parry(pos, charged);   // 패링 = 노랑 별 · 분홍 고리, 차징 = 회전베기와 같은 하늘 · 보라 · 분홍
+            Fx.Ring(player.transform.position + Vector3.up * 0.1f, Blood.Tint(charged ? Player.SPIN_COL : Fx.C_YELLOW), charged ? 4.2f : 3.6f, true);
             if (Blood.Stained) LinFx.BloodDrip(pos, 6);
             bool barrage = boss != null && boss.InBarrage;
             Fx.ParryText(pos, charged, barrage);

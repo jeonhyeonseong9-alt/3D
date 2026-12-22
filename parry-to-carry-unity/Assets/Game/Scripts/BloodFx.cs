@@ -8,7 +8,7 @@ namespace Ptc
     /// 색은 Blood의 검붉은 팔레트(와인 · 선홍 · 밝은 핏빛 · 옅은 핏빛 흰색 · 형광 분홍). 모두 Ptc/Fx 잉크 모드.
     public static partial class LinFx
     {
-        static Mesh _bloodArc, _razor;
+        static Mesh _razor;
 
         // ───────── 혈액 베기 궤적
 
@@ -16,12 +16,7 @@ namespace Ptc
         /// 궤적을 따라 핏방울이 바깥으로 흩뿌려지고 바닥에 작은 핏자국이 남음. rich = 부가 능력(분홍 겹 궤적 · 반짝임 더).
         public static void BloodArc(Vector3 pos, float yaw, float radius, bool big, float dir, bool rich)
         {
-            ArcLayer(pos, yaw, radius, big, dir, Blood.CRIMSON, 0f, 1f);
-            if (rich)
-            {
-                ArcLayer(pos + Vector3.up * 0.12f, yaw, radius * 1.08f, big, dir, Blood.HOT, 0.035f, 0.55f);   // 한 박자 늦게 따라오는 분홍 겹
-                ArcLayer(pos - Vector3.up * 0.1f, yaw, radius * 0.86f, big, dir, Blood.WINE, 0.02f, 0.8f);
-            }
+            dir = -dir;   // 칼은 오른쪽 → 왼쪽(atkDir 1)으로 돎. 궤적 자체는 CartoonFx가 칼을 따라 그리고, 여기는 튀는 핏방울 · 핏자국만
             float tilt = big ? 0.12f : 0f;
             var rot0 = G.R(tilt, -yaw + 0.25f * dir, -0.15f * dir);
             int drops = (big ? 12 : 8) + (rich ? 6 : 0);
@@ -31,7 +26,7 @@ namespace Ptc
                 var lp = new Vector3(Mathf.Sin(a) * dir, 0, Mathf.Cos(a)) * radius * Random.Range(0.85f, 1.05f);
                 var wp = pos + rot0 * lp;
                 var outw = (wp - pos).normalized;
-                var tan = rot0 * new Vector3(Mathf.Cos(a) * dir, 0, -Mathf.Sin(a)) * -1f;
+                var tan = rot0 * new Vector3(Mathf.Cos(a) * dir, 0, -Mathf.Sin(a));
                 var v = outw * Random.Range(1.5f, 3.5f) + tan * Random.Range(1f, 3f) + Vector3.up * Random.Range(0.5f, 2.5f);
                 var c = i % 5 == 0 ? Blood.PALE : i % 2 == 0 ? Blood.CRIMSON : Blood.WINE;
                 Tw.Run(null, 0.01f, null, () => Fx.Drop(wp, v, c, Random.Range(0.05f, big ? 0.11f : 0.08f)), Random.Range(0.02f, 0.12f));
@@ -51,71 +46,6 @@ namespace Ptc
                 }
         }
 
-        static void ArcLayer(Vector3 pos, float yaw, float radius, bool big, float dir, Color c, float delay, float alpha)
-        {
-            var m = Fx.InkMat(G.A(c, 0f));
-            var r = Toon.AddMat(Fx.I.transform, BloodArcMesh(), m, pos, false);
-            var t = r.transform;
-            float gy = -yaw;
-            float tilt = big ? 0.12f : 0f;
-            float dur = big ? 0.34f : 0.28f;
-            t.localScale = Vector3.zero;
-            Tw.Run(r, dur, k =>
-            {
-                float ry = Mathf.Lerp(gy - 0.35f * dir, gy + 0.25f * dir, G.EaseOutQuad(k));
-                t.localRotation = G.R(tilt, ry, -0.15f * dir);
-                t.localScale = new Vector3(dir, 1f, 1f) * radius * Mathf.Lerp(0.85f, 1.05f, k);
-                // 끈적하게: 끝나 갈 때 바로 사라지지 않고 조금 남았다가 옅어짐
-                m.SetColor("_BaseColor", G.A(c, alpha * (1f - Mathf.Clamp01((k - 0.45f) / 0.55f))));
-            }, () => { Object.Destroy(m); Object.Destroy(r.gameObject); }, delay);
-        }
-
-        /// 혈액 궤적 메시(반지름 1, -1.5 ~ 1.5 rad). 바깥 가장자리가 출렁이고 군데군데 방울이 매달림.
-        static Mesh BloodArcMesh()
-        {
-            if (_bloodArc) return _bloodArc;
-            var rnd = new System.Random(5);
-            var v = new List<Vector3>(); var col = new List<Color>(); var t = new List<int>();
-            int n = 44;
-            var bump = new float[n + 1];
-            for (int i = 0; i <= n; i++) bump[i] = 0.04f * Mathf.Sin(i * 0.9f) + 0.025f * Mathf.Sin(i * 2.3f + 1f);
-            // 매달린 방울(바깥으로 볼록하게 튀어나온 곳)
-            for (int j = 0; j < 6; j++)
-            {
-                int c = 8 + rnd.Next(n - 10);
-                for (int i = Mathf.Max(0, c - 2); i <= Mathf.Min(n, c + 2); i++) bump[i] += 0.09f * (1f - Mathf.Abs(i - c) / 2.5f);
-            }
-            float[] rs = { 0.5f, 0.76f, 0.9f, 0.95f, 1f };
-            for (int i = 0; i < n; i++)
-            {
-                float k0 = (float)i / n, k1 = (float)(i + 1) / n;
-                float a0 = Mathf.Lerp(-1.5f, 1.5f, k0), a1 = Mathf.Lerp(-1.5f, 1.5f, k1);
-                bool gloss = (i / 3) % 3 != 2;   // 흰 광택은 끊어지며 이어짐
-                for (int b = 0; b < 4; b++)
-                {
-                    float R(float rr, int ii, float kk) => Mathf.Lerp(rr, 1f, (1f - kk) * 0.6f) + (rr > 0.9f ? bump[ii] * kk : 0f);
-                    float in0 = R(rs[b], i, k0), out0 = R(rs[b + 1], i, k0), in1 = R(rs[b], i + 1, k1), out1 = R(rs[b + 1], i + 1, k1);
-                    Color Band(float k, bool inner) => b switch
-                    {
-                        0 => new Color(1, 0, 0, (inner ? 0f : 0.6f) * k),
-                        1 => new Color(1, 0.05f, 0, 0.95f * k),
-                        2 => gloss ? new Color(1, 0.75f, 0, Mathf.Min(1f, k * 1.3f)) : new Color(1, 0.05f, 0, Mathf.Min(1f, k * 1.3f)),
-                        _ => new Color(0, 0, 0, Mathf.Min(1f, k * 1.5f)),
-                    };
-                    var d0 = new Vector3(Mathf.Sin(a0), 0, Mathf.Cos(a0)); var d1 = new Vector3(Mathf.Sin(a1), 0, Mathf.Cos(a1));
-                    int s = v.Count;
-                    v.Add(d0 * in0); col.Add(Band(k0, true));
-                    v.Add(d0 * out0); col.Add(Band(k0, false));
-                    v.Add(d1 * out1); col.Add(Band(k1, false));
-                    v.Add(d1 * in1); col.Add(Band(k1, true));
-                    t.Add(s); t.Add(s + 1); t.Add(s + 2); t.Add(s); t.Add(s + 2); t.Add(s + 3);
-                }
-            }
-            _bloodArc = new Mesh { name = "bloodArc" };
-            _bloodArc.SetVertices(v); _bloodArc.SetColors(col); _bloodArc.SetTriangles(t, 0);
-            _bloodArc.RecalculateNormals(); _bloodArc.RecalculateBounds();
-            return _bloodArc;
-        }
 
         // ───────── 면도날 참격선(가는 선이 순식간에 그어졌다 사라짐)
 

@@ -225,7 +225,7 @@ namespace Ptc
         public void ResetState()
         {
             hp = MAX_HP; stamina = STAMINA_MAX;
-            atkT = -1f; atkHitT = -1f; atkBuffer = 0f; parryOn = false; parryCd = 0f; parryBuffer = 0f;
+            EndTrail(); atkT = -1f; atkHitT = -1f; atkBuffer = 0f; parryOn = false; parryCd = 0f; parryBuffer = 0f;
             chargeT = -1f; charged = false; cwinT = 0f; spinReady = false; dodgeT = 0f; invuln = 0f; staggerT = 0f;
             push = Vector3.zero; hv = Vector3.zero; lastPush = Vector3.zero;
             SetEmpowered(false);
@@ -466,7 +466,7 @@ namespace Ptc
             }
             else if (dodgeRec > 0f) fast = true;
             if (atkT >= 0f && atkT < Chain) { atkBuffer = 0.35f; return; }
-            atkDir = atkT >= 0f ? -atkDir : 1f;
+            atkDir = atkT >= 0f && !turned ? -atkDir : 1f;   // 한 바퀴 돈 뒤에는 칼이 다시 오른쪽
             // 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌
             var camFwd = G.Fwd(M.camYaw);
             Enemy best = null;
@@ -492,6 +492,7 @@ namespace Ptc
                 atkDir = step == 1 ? -1f : 1f;
             }
             poseT = -1f;
+            EndTrail();
             atkT0 = fast ? ATK_WIND * 0.75f : 0f;
             atkT = atkT0;
             atkCd = Chain - atkT0;
@@ -503,7 +504,26 @@ namespace Ptc
             Sfx.Play("swoosh", 0.7f, -8f);
         }
 
-        void CancelAttack() { atkHitT = -1f; atkT = -1f; atkBuffer = 0f; }
+        void CancelAttack() { EndTrail(); atkHitT = -1f; atkT = -1f; atkBuffer = 0f; }
+
+        CartoonFx.Trail trail;
+        /// 이번 공격이 한 바퀴 도는 동작인지(회전베기 · 혈인 돌려베기)
+        bool turned => atkSpin || atkKind == 2;
+
+        /// 베기 이펙트가 실제 칼끝을 따라가게: 휘두르기 시작할 때 만들고, 휘두르는 동안 각도를 넘김
+        void FollowTrail()
+        {
+            if (atkT < ATK_WIND) return;
+            if (atkT >= ATK_SWEEP_END) { EndTrail(); return; }
+            var tip = bladeRoot.TransformPoint(new Vector3(0f, 1.2f, 0f)) - transform.position;
+            float local = Mathf.Atan2(tip.x, tip.z) - visYaw;
+            var pos = transform.position + Vector3.up * 0.7f;
+            int kind = turned ? 2 : atkBig ? 1 : 0;
+            if (trail == null) trail = CartoonFx.Begin(kind, pos, visYaw, (atkSpin ? SPIN_R : turned ? 2.6f : atkBig ? 3.1f : 2.5f) * Blood.ReachMul, atkDir, local);
+            else CartoonFx.Follow(trail, kind, pos, visYaw, local);
+        }
+
+        void EndTrail() { if (trail != null) { CartoonFx.Release(trail); trail = null; } }
 
         /// 대검 궤적: 예비 동작 → 큰 원을 그리며 휘두르기 → 관성으로 조금 더 돌다 멈춤. 몸도 휘두르는 쪽으로 실림.
         void AttackAnim()
@@ -530,16 +550,18 @@ namespace Ptc
                 }
                 float k = (atkT - ATK_WIND) / (ATK_SWEEP_END - ATK_WIND);
                 yaw = Mathf.Lerp(back, end, G.Smooth(k));
-                if (atkSpin || atkKind == 2) yaw = back - Mathf.PI * 2f * atkDir * G.Smooth(k);
+                if (turned) yaw = back + Mathf.PI * 2f * atkDir * G.Smooth(k);   // 평타와 같은 쪽으로 한 바퀴(사용자 2026-12-22: 반대로)
                 sword.localRotation = Quaternion.Slerp(qWind, qSweep, Mathf.Min(k * 1.8f, 1f));
             }
             else
             {
                 float k = (atkT - ATK_SWEEP_END) / (ATK_ANIM - ATK_SWEEP_END);
+                if (turned) end = back + Mathf.PI * 2f * atkDir;
                 yaw = Mathf.Lerp(end, end + 0.3f * atkDir, 1f - (1f - k) * (1f - k));
                 sword.localRotation = qSweep;
             }
             swing.localRotation = G.R(0, yaw, 0);
+            FollowTrail();
             float bodyK = Mathf.Sin(Mathf.PI * Mathf.Clamp01(atkT / ATK_ANIM));
             visRotX = -0.14f * bodyK;
             visRotZ = 0.1f * bodyK * atkDir;
@@ -561,11 +583,9 @@ namespace Ptc
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
                 Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
-                if (big && !hit) Fx.Flare(e.AimPoint, Blood.Tint(new Color(1f, 0.82f, 0.5f)), 3.6f, true);   // 강한 타격: 빛 가장자리 망점(첫 적에 한 번)
-                hit = true;
+                                hit = true;
             }
-            if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 혈액으로 휘두름
-            else Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : Fx.C_CYAN, reach, big, atkDir);
+            if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 튀는 핏방울(궤적은 AttackAnim이 칼을 따라 그림)
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (hit) M.OnPlayerHitEnemy(big);
         }
@@ -583,11 +603,8 @@ namespace Ptc
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;
-            StoreFx.Spin(c);   // 스토어 이펙트 여러 색 겹(없으면 아래 원래 이펙트만)
-            if (hit) Fx.Flare(c, Blood.Tint(new Color(0.6f, 0.85f, 1f)), 3.2f, true);   // 회전베기 빛 + 망점
             float sr = SPIN_R * Blood.ReachMul;
-            if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, 1f, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, 1f, false); }
-            else { Fx.SlashArc(c, visYaw, SPIN_COL, sr, true, 1f); Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, sr, true, 1f); }
+            if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, atkDir, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, atkDir, false); }
             Fx.Ring(transform.position + Vector3.up * 0.15f, Blood.Tint(SPIN_COL), sr, true);
             Fx.Burst(c, Blood.Tint(SPIN_COL), 40, 8f, 0.07f, 0.5f);
             if (Echo.On) Tw.Run(this, 0.01f, null, () => Echo.OnSpinEnd(this), ATK_SWEEP_END - ATK_HIT_T);   // 메아리: 회전이 끝날 때 충격파
@@ -886,7 +903,10 @@ namespace Ptc
             Pose(new Vector3(0, 1.1f * finDir, 0), new Vector3(-Mathf.PI / 2f + 0.2f, 0f, -Mathf.PI / 2f * finDir), 0.07f);
             push += Forward * 0.6f;
             squash = 0.08f;
-            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, EMP_COL, 2.6f, false, finDir);
+            var at = transform.position + Vector3.up * 0.75f;
+            float dir = finDir, fy = visYaw;
+            var tr = CartoonFx.Begin(1, at, fy, 2.6f, dir, 1.5f * dir);
+            Tw.Run(this, 0.08f, k => CartoonFx.Follow(tr, 1, at, fy, Mathf.Lerp(1.5f, -1.4f, k) * dir), () => CartoonFx.Release(tr));
             Sfx.Play("slash", Random.Range(0.95f, 1.2f), -3f);
         }
 

@@ -57,7 +57,7 @@ namespace Ptc
             M.stats["blood_dmg"] += amt;
             AddStack();   // 피로 물든: 혈흔이 터질 때마다 스택(한 번 휘두를 때 1개)
             LinFx.BloodSplat(at, 1.1f);   // 만화 핏방울 튀김 + 집중선 + 떨어지는 방울
-            if (!(StoreFx.UseBlood && StoreFx.Spawn(StoreFx.BLOOD, at, 1.1f))) Fx.Burst(at, COL, 12, 5f, 0.07f, 0.4f, -10f);
+            Fx.Burst(at, COL, 12, 5f, 0.07f, 0.4f, -10f);
             Sfx.Play("smash", 1.35f, -5f);
             if (M.Resonance)
             {

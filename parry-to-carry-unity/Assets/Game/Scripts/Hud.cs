@@ -378,10 +378,15 @@ namespace Ptc
             bannerT = 0f; bannerHold = hold;
         }
 
+        readonly Stack<Text> popFree = new Stack<Text>();
+        float textT;
+        readonly List<Enemy> gone = new List<Enemy>();
+
         public void PopText(Vector3 world, string s, Color c, float k)
         {
-            var t = Label(worldLayer, s, 44, c, TextAnchor.MiddleCenter, F_DISP);
-            t.rectTransform.sizeDelta = new Vector2(400, 60);
+            Text t;   // 숫자는 자주 떠서 다시 씀(새로 만들면 메모리가 쌓여 정리할 때 프레임이 튐)
+            if (popFree.Count > 0) { t = popFree.Pop(); t.text = s; t.color = c; t.rectTransform.localScale = Vector3.zero; }
+            else { t = Label(worldLayer, s, 44, c, TextAnchor.MiddleCenter, F_DISP); t.rectTransform.sizeDelta = new Vector2(400, 60); }
             pops.Add(new Pop { r = t.rectTransform, t = t, world = world, k = k, c = c });
         }
 
@@ -445,8 +450,13 @@ namespace Ptc
             float pk = p.ParryReadyK();
             parryFill.fillAmount = pk;
             parryFill.color = p.ChargedActive || p.charged ? Player.SPIN_COL : (pk >= 1f ? G.C("ffd27a") : new Color(1f, 0.82f, 0.48f, 0.45f));
-            stat.text = m.level ? $"{GameMain.FloorName(m.floor)}     남은 적 {m.Remaining}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}" : "";
-            lin.text = LineageText();
+            textT -= rd;
+            if (textT <= 0f)   // 글자는 0.1초마다만 새로 만듦
+            {
+                textT = 0.1f;
+                stat.text = m.level ? $"{GameMain.FloorName(m.floor)}     남은 적 {m.Remaining}     처치 {m.stats["kills"]}     패링 {m.stats["parry"]}" : "";
+                lin.text = LineageText();
+            }
             clickHint.gameObject.SetActive(!m.botOn && !m.Paused && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);
 
             flashA = Mathf.Max(flashA - rd * flashDecay, 0f);
@@ -480,7 +490,7 @@ namespace Ptc
                 b.stun.gameObject.SetActive(e.stunVisible && e.stun > 0f);
                 SetBloodSeg(b.blood, e);
             }
-            var gone = new List<Enemy>();
+            gone.Clear();
             foreach (var kv in bars) if (kv.Key == null || kv.Key.dead) { Destroy(kv.Value.r.gameObject); gone.Add(kv.Key); }
             foreach (var g in gone) bars.Remove(g);
 
@@ -494,7 +504,7 @@ namespace Ptc
                 float a = 1f - Mathf.Clamp01((pp.age - 0.32f) / 0.4f);
                 if (pp.age > 0.67f || !ToScreen(pp.world + Vector3.up * rise, out var lp2))
                 {
-                    if (pp.age > 0.67f) { Destroy(pp.r.gameObject); pops.RemoveAt(i); }
+                    if (pp.age > 0.67f) { pp.t.text = ""; popFree.Push(pp.t); pops.RemoveAt(i); }
                     continue;
                 }
                 pp.r.anchoredPosition = lp2;

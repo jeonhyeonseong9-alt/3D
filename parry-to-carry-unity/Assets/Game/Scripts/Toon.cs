@@ -14,6 +14,8 @@ namespace Ptc
         public static Shader ToonShader => _toon ? _toon : (_toon = Load("Ptc/Toon"));
         public static Shader FxShader => _fx ? _fx : (_fx = Load("Ptc/Fx"));
         public static Shader FlareShader => _flare ? _flare : (_flare = Load("Ptc/Flare"));
+        static Shader _cartoon;
+        public static Shader CartoonShader => _cartoon ? _cartoon : (_cartoon = Load("Ptc/CartoonFx"));
 
         static Shader Load(string n)
         {
