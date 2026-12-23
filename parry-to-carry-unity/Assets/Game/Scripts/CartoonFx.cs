@@ -237,11 +237,10 @@ namespace Ptc
         const string W1 = "ffffff", W2 = "b3bcec";   // 연기 · 옅은 그늘
         const float WIND_Y = 0.03f, WIND_LAG = 0.24f;
 
-        /// 연기 두 색을 넣음. 피로 물든 뒤에는 핏빛이되 그늘을 옅게(대비가 세면 연기가 아니라 살점처럼 보임).
+        /// 연기 두 색을 넣음. 피로 물든 뒤에도 흰 연기 그대로(사용자 2026-12-23): Draw가 입힌 핏빛을 덮어씀.
         static Item Smoky(Item it)
         {
-            bool b = Blood.Stained;
-            it.m.SetColor("_C0", b ? Blood.SCARLET : T(W1)); it.m.SetColor("_C1", b ? Blood.SCARLET : T(W1)); it.m.SetColor("_C2", b ? Blood.CRIMSON : T(W2));
+            it.m.SetColor("_C0", T(W1)); it.m.SetColor("_C1", T(W1)); it.m.SetColor("_C2", T(W2));
             return it;
         }
 
