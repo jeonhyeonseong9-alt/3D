@@ -16,6 +16,9 @@ Shader "Ptc/CartoonFx"
         _DotPx ("망점 한 칸(720p 픽셀)", Float) = 5
         _Bill ("Billboard", Float) = 1
         _ZT ("ZTest", Float) = 8
+        _ZW ("ZWrite", Float) = 0
+        _Ste ("Stencil (연기 = 64)", Float) = 0
+        _Q ("Param 2 (gust: 반지름, 반폭, 높이, 덩이 수)", Vector) = (3,0.4,0.5,12)
     }
     SubShader
     {
@@ -24,33 +27,19 @@ Shader "Ptc/CartoonFx"
         {
             Tags { "LightMode"="UniversalForward" }
             Blend SrcAlpha OneMinusSrcAlpha
-            ZWrite Off ZTest [_ZT] Cull Off
+            ZWrite [_ZW] ZTest [_ZT] Cull Off
+            Stencil { Ref [_Ste] WriteMask 64 Pass Replace }
             HLSLPROGRAM
             #pragma vertex vert
             #pragma fragment frag
             #pragma target 3.0
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             CBUFFER_START(UnityPerMaterial)
-                half4 _C0, _C1, _C2, _Ink; float4 _P;
-                float _Shape, _T, _Seed, _InkW, _DotPx, _Bill, _ZT;
+                half4 _C0, _C1, _C2, _Ink; float4 _P, _Q;
+                float _Shape, _T, _Seed, _InkW, _DotPx, _Bill, _ZT, _ZW, _Ste;
             CBUFFER_END
             struct A { float4 pos : POSITION; };
             struct V { float4 cs : SV_POSITION; float2 p : TEXCOORD0; };
-
-            V vert (A i)
-            {
-                V o;
-                float3 ws;
-                if (_Bill > 0.5)
-                {
-                    float s = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
-                    ws = TransformObjectToWorld(float3(0,0,0)) + (UNITY_MATRIX_I_V._m00_m10_m20 * i.pos.x + UNITY_MATRIX_I_V._m01_m11_m21 * i.pos.z) * s;
-                }
-                else ws = TransformObjectToWorld(i.pos.xyz);
-                o.cs = TransformWorldToHClip(ws);
-                o.p = i.pos.xz;
-                return o;
-            }
 
             float H(float n) { return frac(sin(n * 127.1 + _Seed * 311.7) * 43758.547); }
             float H2(float2 n) { return frac(sin(dot(n, float2(127.1, 269.5)) + _Seed * 91.7) * 43758.547); }
@@ -60,6 +49,70 @@ Shader "Ptc/CartoonFx"
                 return lerp(lerp(H2(i), H2(i + float2(1,0)), f.x), lerp(H2(i + float2(0,1)), H2(i + float2(1,1)), f.x), f.y);
             }
             float2 Rot(float2 p, float a) { float s = sin(a), c = cos(a); return float2(c * p.x - s * p.y, s * p.x + c * p.y); }
+
+            // ── 풍압 연기(사용자 2026-12-23, 영상 프레임 분석): 바닥을 쓸고 가는 통통한 물결. 판의 (x, z) = (u 꼬리 0 → 머리 1, v 안쪽 발 0 → 꼭대기 0.5 → 바깥 발 1)
+            // _P = (세기 0~2, 길이, 머리 각, 1이면 곧은 연기), _Q = (반지름, 반폭, 높이, 덩이 수)
+            // 가장 가까운 칸 중심까지의 벡터(칸 = 연기 덩이 · 구멍)
+            float2 Cell(float2 p)
+            {
+                float2 i = floor(p), f = p - i, b = 9; 
+                for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++)
+                {
+                    float2 o = float2(x, y), g = o + 0.15 + 0.7 * float2(H2(i + o), H2(i + o + 37.3)) - f;
+                    if (dot(g, g) < dot(b, b)) b = g;
+                }
+                return b;
+            }
+            float2 LumpUV(float2 uv) { return float2(pow(uv.x, 1.35) * _Q.w, uv.y * 3.2); }   // 꼬리 쪽은 길쭉, 머리 쪽은 동글
+            // u 자리의 굵기: 꼬리는 가늘고, 휘두르는 동안은 앞이 뾰족 → 놓으면 머리로 몰려 둥글어짐
+            float Body(float u, float k)
+            {
+                float pk = lerp(0.5, 0.86, k), x = saturate((u - pk) / (1 - pk));
+                float s = u < pk ? pow(u / pk, 0.85) : pow(saturate(1 - x * x), lerp(1.2, 0.5, k));
+                return s * (_P.w > 0.5 ? 0.35 + 0.65 * saturate(_T / 0.18) : saturate(0.2 + 0.4 * _P.y));
+            }
+            float Swell() { return 1 - pow(1 - saturate(_T / 0.35), 2); }
+            float3 WavePos(float2 uv)
+            {
+                float u = uv.x, ph = uv.y * 3.14159265, eo = 1 - (1 - _T) * (1 - _T), k = Swell(), s = Body(u, k);
+                float2 c = Cell(LumpUV(uv));
+                float lump = sqrt(saturate(1 - dot(c, c) * 1.5)) - 0.62;             // 둥근 혹, 사이는 깊은 골
+                float b = 1 + (0.5 + 0.45 * k) * lump * smoothstep(0.05, 0.5, u);
+                float up = sin(ph), W = _Q.y * s, Hh = _Q.z * s * (1 + 0.15 * eo - 0.45 * _T * _T);
+                float a = -cos(ph) * W * b + 0.3 * Hh * up, y = up * Hh * b;           // 위쪽은 바깥으로 쏠림
+                if (_P.w > 0.5) return float3(-a, y, u * _P.y * (1 - pow(1 - saturate(_T / 0.22), 3)) + 0.5 * eo);
+                float th = _P.z - _P.y * (1 - u) + 0.25 * eo, r = _Q.x * (1 + 0.12 * eo) + a;
+                return float3(sin(th) * r, y, cos(th) * r);
+            }
+            half4 WaveCol(float2 uv, bool front)
+            {
+                // 흐려지지 않고, 움직인 쪽으로 길쭉한 구멍이 뚫려 커지며 끝이 뾰족한 갈래로 끊김
+                float t0 = _P.w > 0.5 ? 0.42 : 0.25, e = saturate((_T - t0) / (1 - t0));
+                float hole = pow(e, 0.75) * 1.2, f = length(Cell(float2(uv.x * _Q.w * 0.5 + 5, uv.y * 3.4 + 3)));
+                clip(Body(uv.x, Swell()) - 0.04 - 0.14 * abs(uv.y * 2 - 1));         // 꼬리 끝은 발치부터 잘라 뾰족하게
+                clip(e > 0 ? f - hole * (0.85 + 0.3 * abs(uv.y * 2 - 1)) : 1);
+                // 흰색 + 옅은 그늘 두 색: 덩이마다 아래쪽 초승달과 발치, 뚫린 구멍 속(안쪽 면)이 그늘
+                float2 c = Cell(LumpUV(uv));
+                float up = sin(uv.y * 3.14159265), low = (uv.y > 0.5 ? -c.y : c.y);
+                bool lit = front && low * 0.9 + (0.42 - up) * 1.1 + length(c) * 0.25 < 0.04;
+                return half4(lit ? _C1.rgb : _C2.rgb, 1);
+            }
+
+            V vert (A i)
+            {
+                V o;
+                float3 ws;
+                if (_Shape > 12.5 && _Shape < 13.5) ws = TransformObjectToWorld(WavePos(i.pos.xz));
+                else if (_Bill > 0.5)
+                {
+                    float s = length(float3(UNITY_MATRIX_M[0].x, UNITY_MATRIX_M[1].x, UNITY_MATRIX_M[2].x));
+                    ws = TransformObjectToWorld(float3(0,0,0)) + (UNITY_MATRIX_I_V._m00_m10_m20 * i.pos.x + UNITY_MATRIX_I_V._m01_m11_m21 * i.pos.z) * s;
+                }
+                else ws = TransformObjectToWorld(i.pos.xyz);
+                o.cs = TransformWorldToHClip(ws);
+                o.p = i.pos.xz;
+                return o;
+            }
 
             // 각 모양은 d(모양 안이면 +, 밖이면 -)와 tone(0 = 가장자리 짙은 색 ~ 1 = 흰 심)을 냄
             void Impact(float2 p, out float d, out float tone)
@@ -252,38 +305,6 @@ Shader "Ptc/CartoonFx"
                 d = min(d, length(p - float2(0.25, -0.2)) - e * 1.25) - e * 0.22 * N2(p * 6);
             }
 
-            // 풍압: 칼바람이 바닥을 쓸고 간 자국. 굵은 줄기 하나(바깥이 몽글, 끝이 말림) + 가는 줄기 몇 개. _P = (세기 0~2, 길이, 머리 각)
-            void Gust(float2 p, out float d, out float tone)
-            {
-                float pw = _P.x, L = max(_P.y, 0.05), r = length(p), th = atan2(p.x, p.y), eo = 1 - (1 - _T) * (1 - _T);
-                float a = _P.z - th; a -= 6.2831853 * floor(a / 6.2831853);
-                if (a > L * 0.5 + 3.14159) a -= 6.2831853;                   // 머리보다 조금 앞(말린 끝)
-                float s0 = pow(_T, 1.3);                                     // 꼬리가 머리를 따라잡으며 사라짐
-                d = -1; tone = 0;
-                for (int j = 0; j < 5; j++)
-                {
-                    if (j > 1.5 + pw * 1.3) break;
-                    bool big = j == 0;
-                    float a0 = big ? 0 : L * (0.05 + 0.3 * H(j + 1.7)), Lj = L * (big ? 0.95 : 0.4 + 0.3 * H(j + 4.1));
-                    float k = saturate((1 - (a - a0) / Lj - s0) / max(1 - s0, 1e-3));
-                    float rj = (big ? 0.64 : j == 1 ? 0.52 : j == 2 ? 0.77 : j == 3 ? 0.44 : 0.82) + (big ? 0.06 : 0.09) * eo;
-                    float b = (big ? 0.04 + 0.022 * pw : 0.012 + 0.005 * pw) * min(1, L * 0.8) * (1 - 0.55 * _T);
-                    float w = b * pow(k, 0.75) * (big ? lerp(1, 0.4, smoothstep(0.65, 1, k)) : 1.6 * pow(1 - k, 0.5));
-                    float y = r - rj, x = -(a - a0) * rj;
-                    float lob = big ? abs(sin(a * 5.5 + _Seed * 6)) * w * 0.75 * smoothstep(1, 0.8, k) : 0;
-                    float e = a >= a0 && a <= a0 + Lj && k > 0 ? min(w + lob - y, y + w) : -1;
-                    float t = saturate((y + w) / max(2 * w, 1e-3)) * 1.1;
-                    if (big)                                                 // 말린 끝
-                    {
-                        float c = (0.055 + 0.02 * pw) * min(1, L * 0.6) * (0.75 + 0.45 * eo);
-                        float2 q = float2(x, y - c);
-                        float ph = atan2(q.x, -q.y); if (ph < -1.4) ph += 6.2831853;
-                        float hk = ph >= 0 && ph < 4.6 ? b * 0.4 * pow(saturate(1 - ph / 4.6), 0.6) - abs(length(q) - c) : -1;
-                        if (hk > e) { e = hk; t = 0.9; }
-                    }
-                    if (e > d) { d = e; tone = t; }
-                }
-            }
             // 바닥 충격 고리: 바깥은 매끈(= 범위), 안쪽은 결을 따라 찢긴 띠. 다른 베기 이펙트와 같은 색면 3단 + 잉크
             void Shock(float2 p, out float d, out float tone)
             {
@@ -305,8 +326,9 @@ Shader "Ptc/CartoonFx"
                 tone = saturate((r - R + th) / max(2 * th, 1e-3)) * 1.1;
             }
 
-            half4 frag (V i) : SV_Target
+            half4 frag (V i, bool front : SV_IsFrontFace) : SV_Target
             {
+                if (_Shape > 12.5 && _Shape < 13.5) return WaveCol(i.p, front);
                 float2 p = i.p; float d, tone; bool str = _Shape > 7.5 && _Shape < 8.5;
                 if (str) p.y *= _P.x;   // 궤적: 폭과 길이의 비율을 되돌려 잉크 두께를 고르게
                 half3 c1 = _C1.rgb, c2 = _C2.rgb;
@@ -324,10 +346,9 @@ Shader "Ptc/CartoonFx"
                 else if (_Shape < 10.5) CrackS(p, d, tone);
                 else if (_Shape < 11.5) VortexS(p, d, tone);
                 else if (_Shape < 12.5) Puff(p, d, tone);
-                else if (_Shape < 13.5) Gust(p, d, tone);
                 else if (_Shape < 14.5) Shock(p, d, tone);
                 else Sonic(p, d, tone);
-                bool hard = (_Shape > 12.5 && _Shape < 13.5) || _Shape > 14.5;   // 바람은 망점 없이 딱 끊긴 두 색
+                bool noInk = _InkW < 0.001, hard = noInk || _Shape > 14.5;   // 연기는 잉크 · 망점 없이 딱 끊긴 색면
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);
                 if (_Shape > 4.5 && _Shape < 5.5) g = 1;   // 집중선은 d가 이미 실제 거리(칸 경계에서 튀는 값 방지)
@@ -336,7 +357,7 @@ Shader "Ptc/CartoonFx"
                 float cover = smoothstep(-ink - aa, -ink + aa, sd);
                 if (!str && length(p) > 0.995) cover = 0;
                 clip(cover - 0.01);
-                float fill = smoothstep(-aa, aa, sd);
+                float fill = noInk ? 1 : smoothstep(-aa, aa, sd);
                 // 색면 경계 둘 다 점무늬(망점): 경계에 가까울수록 윗색 점이 커져 이어 붙음
                 float2 q = i.cs.xy * (720.0 / _ScreenParams.y) / _DotPx; q = float2(q.x + q.y, q.x - q.y) * 0.7071;
                 float dv = length(frac(q) - 0.5) * 1.4142;

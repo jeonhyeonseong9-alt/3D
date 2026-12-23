@@ -138,9 +138,9 @@ namespace Ptc
                 new[] { R(0.4f, 0.37f), R(0.4f, 0.37f), R(0.3f, 0.28f), R(0.2f, 0.19f), R(0.1f, 0.1f) }, 32);
             var h = Toon.Node(g, "head", V(0, 1.12f, 0.02f)).transform;
             h.localRotation = Quaternion.Euler(4f, 0, -6f);
-            // 해골은 두건보다 작게, 남는 틈은 두건 속 그림자(빛을 안 받는 검정)로 덮음(사용자 2026-12-23)
-            var face = Toon.Node(h, "face", V(0, 0.01f, 0.085f)).transform;
-            face.localScale = Vector3.one * SKULL;
+            // 해골은 두건에 꽉 차되 폭만 조금 좁게, 남는 틈은 두건 속 그림자(빛을 안 받는 검정)로 덮음(사용자 2026-12-23)
+            var face = Toon.Node(h, "face", Vector3.zero).transform;
+            face.localScale = V(SKULL_W, 1f, 1f);
             Add(face, Get("arc_skull", Skull), skull, Vector3.zero);
             var dark = Toon.Unshaded(G.C("0e0a18"));
             dark.SetFloat("_ZWrite", 1f); dark.renderQueue = 2450;
@@ -176,7 +176,7 @@ namespace Ptc
             return b;
         }
 
-        const float SKULL = 0.76f;
+        const float SKULL_W = 0.88f;
 
         static Mesh Skull()
         {

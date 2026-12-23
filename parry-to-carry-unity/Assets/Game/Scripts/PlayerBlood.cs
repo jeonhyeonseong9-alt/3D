@@ -202,7 +202,7 @@ namespace Ptc
                 hit = true;
             }
             LinFx.Thrust(transform.position + Vector3.up * 0.8f, fwd, reach);
-            CartoonFx.WindLine(transform.position + fwd * 0.4f, transform.position + fwd * reach, 0.5f, false);
+            CartoonFx.WindLine(transform.position + fwd * 0.6f, transform.position + fwd * reach * 1.25f, 0.8f, false);   // 찌른 바람은 적을 지나 조금 더 뻗음
             if (hit) M.OnPlayerHitEnemy(true);
         }
 
