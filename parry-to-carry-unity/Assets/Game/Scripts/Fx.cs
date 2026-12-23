@@ -135,11 +135,12 @@ namespace Ptc
 
         public static void Ring(Vector3 pos, Color c, float size = 1.6f, bool flat = false)
         {
+            if (flat) { CartoonFx.GroundRing(pos, c, size); return; }   // 바닥 고리는 다른 카툰 이펙트와 같은 그림으로(사용자 2026-12-23)
             // 만화 고리: 안팎 잉크 테두리 + 흰 줄 + 색 띠, 반은 끊긴 고리. 퍼지면서 살짝 돌고 띠가 가늘어짐.
             var m = InkMat(c);
             var r = Toon.AddMat(I.transform, RingMesh(Random.value < 0.5f), m, pos, false);
             var t = r.transform;
-            var face = !flat && Camera.main
+            var face = Camera.main
                 ? Quaternion.FromToRotation(Vector3.up, (Camera.main.transform.position - pos).normalized)
                 : Quaternion.identity;
             float spin = Random.Range(-90f, 90f), a0 = Random.Range(0f, 360f);

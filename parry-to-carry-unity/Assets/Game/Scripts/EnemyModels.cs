@@ -138,19 +138,25 @@ namespace Ptc
                 new[] { R(0.4f, 0.37f), R(0.4f, 0.37f), R(0.3f, 0.28f), R(0.2f, 0.19f), R(0.1f, 0.1f) }, 32);
             var h = Toon.Node(g, "head", V(0, 1.12f, 0.02f)).transform;
             h.localRotation = Quaternion.Euler(4f, 0, -6f);
-            Add(h, Get("arc_skull", Skull), skull, Vector3.zero);
+            // 해골은 두건보다 작게, 남는 틈은 두건 속 그림자(빛을 안 받는 검정)로 덮음(사용자 2026-12-23)
+            var face = Toon.Node(h, "face", V(0, 0.01f, 0.085f)).transform;
+            face.localScale = Vector3.one * SKULL;
+            Add(face, Get("arc_skull", Skull), skull, Vector3.zero);
+            var dark = Toon.Unshaded(G.C("0e0a18"));
+            dark.SetFloat("_ZWrite", 1f); dark.renderQueue = 2450;
+            Toon.AddMat(h, Toon.Sphere(1f, 28), dark, V(0, 0.04f, 0.05f), false).transform.localScale = V(0.36f, 0.33f, 0.2f);
             Tube(h, "arc_hood", cloak, true,
                 new[] { V(0, -0.26f, -0.14f), V(0, -0.1f, -0.13f), V(0, 0.1f, -0.1f), V(0, 0.29f, -0.08f), V(0, 0.41f, -0.14f), V(0, 0.43f, -0.29f), V(0, 0.32f, -0.43f) },
                 new[] { R(0.27f, 0.19f), R(0.4f, 0.27f), R(0.435f, 0.31f), R(0.32f, 0.26f), R(0.15f, 0.14f), R(0.075f, 0.075f), R(0.004f, 0.004f) }, 36);
             foreach (float s in new[] { -1f, 1f })
             {
-                var eye = Tube(h, "arc_eye", INK, false,
+                var eye = Tube(face, "arc_eye", INK, false,
                     new[] { V(0, -0.115f, 0), V(0, -0.1f, 0), V(0, -0.03f, 0), V(0, 0.05f, 0), V(0, 0.105f, 0), V(0, 0.12f, 0) },
                     new[] { R(0.02f, 0.01f), R(0.062f, 0.025f), R(0.1f, 0.04f), R(0.084f, 0.035f), R(0.045f, 0.02f), R(0.01f, 0.006f) });
                 eye.localPosition = V(0.15f * s, -0.005f, 0.312f);
                 eye.localRotation = Quaternion.Euler(-2f, 23f * s, 15f * s);
             }
-            Add(h, Get("arc_nose", () => Slab(0.012f, 0f, 0.036f, 0.022f, 0.008f, 0.04f, -0.02f, 0.032f, -0.036f, 0.014f, -0.034f, 0f, -0.018f, -0.014f, -0.034f, -0.032f, -0.036f, -0.04f, -0.02f, -0.022f, 0.008f)),
+            Add(face, Get("arc_nose", () => Slab(0.012f, 0f, 0.036f, 0.022f, 0.008f, 0.04f, -0.02f, 0.032f, -0.036f, 0.014f, -0.034f, 0f, -0.018f, -0.014f, -0.034f, -0.032f, -0.036f, -0.04f, -0.02f, -0.022f, 0.008f)),
                 INK, V(0, -0.115f, 0.335f), false);
             Tube(g, "arc_armL", cloak, true, new[] { V(-0.17f, 0.76f, 0), V(-0.3f, 0.66f, 0.12f), V(-0.36f, 0.68f, 0.28f) }, new[] { R(0.07f, 0.07f), R(0.08f, 0.08f), R(0.085f, 0.085f) }, 20);
             Ball(g, 0.065f, 0.065f, 0.065f, bone, V(-0.37f, 0.7f, 0.36f));
@@ -169,6 +175,8 @@ namespace Ptc
             str.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return b;
         }
+
+        const float SKULL = 0.76f;
 
         static Mesh Skull()
         {

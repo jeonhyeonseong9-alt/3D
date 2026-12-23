@@ -7,13 +7,13 @@ namespace Ptc
     /// 방향: 번지는 빛 대신 납작한 색면 3단(경계는 망점) + 얇은 잉크, 흐려지지 않고 파먹혀 조각나며 사라짐.
     public partial class CartoonFx : MonoBehaviour
     {
-        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11, PUFF = 12;
+        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11, PUFF = 12, GUST = 13, SHOCK = 14, SONIC = 15;
 
-        internal class Item { public Transform t; public MeshRenderer r; public Material m; public float age, dur, delay, head, len, width, held; public Vector3 vel; }
+        internal class Item { public Transform t; public MeshRenderer r; public MeshFilter f; public Material m; public float age, dur, delay, head, len, width, held; public Vector3 vel, off; public Transform follow; }
         readonly List<Item> live = new List<Item>();
         readonly Stack<Item> free = new Stack<Item>();
         static CartoonFx _i;
-        static Mesh _quad;
+        static Mesh _quad, _dish;
         static CartoonFx I => _i ? _i : (_i = new GameObject("CartoonFx").AddComponent<CartoonFx>());
 
         static Mesh Quad()
@@ -24,6 +24,26 @@ namespace Ptc
             _quad.SetTriangles(new[] { 0, 1, 2, 0, 2, 3 }, 0);
             _quad.bounds = new Bounds(Vector3.zero, Vector3.one * 2.9f);   // 카메라를 보게 돌려도 잘리지 않게
             return _quad;
+        }
+
+        /// 뒤로 휜 접시(축 +y): 소닉 링이 옆에서 봐도 고리로 보이게
+        static Mesh Dish()
+        {
+            if (_dish) return _dish;
+            const int SEG = 40, RINGS = 8;
+            var v = new List<Vector3>(); var t = new List<int>();
+            for (int i = 0; i <= RINGS; i++)
+                for (int j = 0; j <= SEG; j++)
+                {
+                    float r = i / (float)RINGS, a = j * Mathf.PI * 2f / SEG;
+                    v.Add(new Vector3(Mathf.Sin(a) * r, -0.12f * r * r, Mathf.Cos(a) * r));
+                    if (i == RINGS || j == SEG) continue;
+                    int k = i * (SEG + 1) + j;
+                    t.AddRange(new[] { k, k + SEG + 1, k + 1, k + 1, k + SEG + 1, k + SEG + 2 });
+                }
+            _dish = new Mesh { name = "cartoonDish" };
+            _dish.SetVertices(v); _dish.SetTriangles(t, 0); _dish.RecalculateBounds();
+            return _dish;
         }
 
         static Item Draw(int shape, Vector3 pos, float size, float dur, Color core, Color main, Color deep, int layer = 0, float delay = 0f)
@@ -37,20 +57,21 @@ namespace Ptc
             {
                 var g = new GameObject("fx");
                 g.transform.SetParent(I.transform, false);
-                g.AddComponent<MeshFilter>().sharedMesh = Quad();
-                it = new Item { t = g.transform, r = g.AddComponent<MeshRenderer>(), m = new Material(Toon.CartoonShader) };
+                var mf = g.AddComponent<MeshFilter>();
+                it = new Item { t = g.transform, f = mf, r = g.AddComponent<MeshRenderer>(), m = new Material(Toon.CartoonShader) };
                 it.r.sharedMaterial = it.m;
                 it.r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 it.r.receiveShadows = false;
             }
-            it.age = 0f; it.dur = dur; it.delay = delay; it.held = 0f; it.len = 0f; it.vel = Vector3.zero;
+            it.f.sharedMesh = shape == SONIC ? Dish() : Quad();
+            it.age = 0f; it.dur = dur; it.delay = delay; it.held = 0f; it.len = 0f; it.vel = Vector3.zero; it.follow = null;
             it.t.SetPositionAndRotation(pos, Quaternion.identity);
             it.t.localScale = Vector3.one * size;
             var m = it.m;
             m.SetFloat("_Shape", shape); m.SetFloat("_T", 0f); m.SetFloat("_Seed", Random.value);
             m.SetColor("_C0", core); m.SetColor("_C1", main); m.SetColor("_C2", deep);
             m.SetFloat("_InkW", Mathf.Clamp(0.03f / size, 0.008f, 0.03f));   // 크기가 달라도 선 굵기는 비슷하게
-            bool flat = shape == SLASH || shape == MOON || shape == SPLAT || shape == STREAK || shape == CRACK || shape == VORTEX;   // 공간에 눕는 판(나머지는 화면을 봄)
+            bool flat = shape == SLASH || shape == MOON || shape == SPLAT || shape == STREAK || shape == CRACK || shape == VORTEX || shape >= GUST;   // 공간에 눕는 판(나머지는 화면을 봄)
             m.SetFloat("_Bill", flat ? 0f : 1f);
             m.SetFloat("_ZT", flat ? 4f : 8f);
             m.renderQueue = shape == SPLAT || shape == CRACK || shape == VORTEX ? 2990 : 3400 + layer;
@@ -71,6 +92,7 @@ namespace Ptc
                 it.age += dt;
                 if (it.age >= it.dur) { it.t.gameObject.SetActive(false); live.RemoveAt(i); free.Push(it); continue; }
                 float k = it.age / it.dur;
+                if (it.follow) it.t.position = it.follow.position + it.off;
                 if (it.vel != Vector3.zero) it.t.position += it.vel * dt * (1f - k) * (1f - k);
                 it.m.SetFloat("_T", k);
                 if (it.len > 0f) it.m.SetVector("_P", new Vector4(it.width, it.len, it.head + 0.35f * (1f - (1f - k) * (1f - k)), 0f));   // 휘두른 관성으로 조금 더
@@ -175,11 +197,69 @@ namespace Ptc
             it.m.SetVector("_P", new Vector4(9, 0, 0, 0)); Flat(it);
         }
 
+        /// 바닥에 퍼지는 충격 고리(바깥 = 반지름 r). 색 하나만 받아 어울리는 짙은 색을 골라 3단으로. 부르는 쪽 색 그대로(핏빛으로 안 바꿈).
+        public static void GroundRing(Vector3 at, Color c, float r)
+        {
+            c.a = 1f;
+            Color.RGBToHSV(c, out float h, out float s, out float v);
+            Color main = c, deep;
+            if (s < 0.2f) { main = T("dcd6ff"); deep = T("9a90ee"); }                         // 흰 고리
+            else deep = Color.HSVToRGB(Mathf.Repeat(h + (h > 0.05f && h < 0.2f ? -0.07f : h > 0.4f && h < 0.65f ? 0.09f : -0.03f), 1f), Mathf.Clamp01(s * 1.2f + 0.15f), v * 0.88f);
+            var it = Foe(SHOCK, at, r / 0.95f, 0.42f, Fx.C_WHITE, main, deep, -2);
+            it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
+        }
+
+        // ───────── 풍압(사용자 2026-12-23): 칼을 휘두른 바람이 바닥을 쓸고 간 자국. 평타 = 얇은 줄기, 강화 = 굵은 줄기 + 먼지, 한 바퀴 = 몸 둘레 고리.
+
+        const string W1 = "e6f3ff", W2 = "8fb9ea";
+        const float WIND_Y = 0.07f;
+
+        /// 곧은 바람(찌르기 · 물기 돌진): a → b
+        public static void WindLine(Vector3 a, Vector3 b, float halfW, bool dust)
+        {
+            a.y = b.y = WIND_Y;
+            var d = b - a; float len = d.magnitude;
+            if (len < 0.3f) return;
+            var side = Vector3.Cross(Vector3.up, d / len);
+            foreach (float s in new[] { -1f, 1f })   // 가운데를 가르며 양옆으로 벌어지는 가는 줄기 둘
+            {
+                float w = halfW * 0.3f, l = len * (s > 0f ? 1.15f : 0.95f);
+                var it = Draw(STREAK, a + d * (s > 0f ? 0.55f : 0.45f) + side * s * halfW * 0.75f, w, dust ? 0.55f : 0.42f, Fx.C_WHITE, T(W1), T(W2), -3);
+                it.t.rotation = Quaternion.LookRotation(d / len + side * s * 0.08f, Vector3.up);
+                it.t.localScale = new Vector3(w, 1f, l * 0.5f);
+                it.m.SetVector("_P", new Vector4(l * 0.5f / w, 0, 0, 0));
+                it.vel = side * s * 0.9f;
+            }
+            if (!dust) return;
+            for (int i = 0; i < 6; i++) Dust(Vector3.Lerp(a, b, 0.3f + 0.13f * i) + side * (i % 2 == 0 ? halfW : -halfW), side * (i % 2 == 0 ? 1f : -1f), 0.26f);
+        }
+
+        /// 바닥에서 밀려나는 작은 먼지구름
+        static void Dust(Vector3 at, Vector3 dir, float size)
+        {
+            size *= Random.Range(0.8f, 1.2f);
+            at.y = size * 0.6f;
+            var it = Draw(PUFF, at, size, Random.Range(0.3f, 0.42f), Fx.C_WHITE, T(W1), T(W2), -4);
+            it.m.SetFloat("_ZT", 4f);
+            it.vel = dir * Random.Range(1.6f, 2.8f) + Vector3.up * 0.3f;
+        }
+
+        /// 소닉 링: 대쉬로 튀어 나갈 때 몸 앞에 하나. 몸 앞에 붙어 가며 퍼지다 끊김.
+        public static void SonicRing(Transform body, Vector3 dir)
+        {
+            var off = Vector3.up * 0.75f + dir * 1.05f;
+            var it = Draw(SONIC, body.position + off, 1.2f, 0.3f, Fx.C_WHITE, T("a8ecff"), T("4a9bff"), 1);
+            it.follow = body; it.off = off;
+            var cam = Camera.main;   // 옆으로 달려도 줄이 아니라 고리로 보이게 축을 카메라 쪽으로 살짝 기울임
+            var view = cam ? (cam.transform.position - it.t.position).normalized : dir;
+            if (Vector3.Dot(view, dir) < 0f) view = -view;
+            it.t.rotation = Quaternion.FromToRotation(Vector3.up, Vector3.RotateTowards(dir, view, Mathf.Max(Vector3.Angle(dir, view) - 50f, 0f) * Mathf.Deg2Rad, 0f));
+        }
+
         /// 바닥을 따라 번지는 땅울림(반지름 r까지)
         public static void GroundWave(Vector3 at, float r)
         {
-            var it = Draw(RING, new Vector3(at.x, 0.06f, at.z), r * 1.06f, 0.55f, Fx.C_WHITE, T(B1), T(B2), -1);
-            Flat(it);
+            GroundRing(new Vector3(at.x, 0.06f, at.z), T(B1), r);
         }
         static void Flat(Item it) { it.m.SetFloat("_Bill", 0f); it.m.SetFloat("_ZT", 4f); it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0); }
 
@@ -407,7 +487,7 @@ namespace Ptc
 
         // ───────── 칼을 따라가는 궤적: Player가 휘두르는 동안 매 프레임 칼끝 각도를 넘기고, 끝나면 Release → 파먹히며 사라짐
 
-        public class Trail { internal Item a, b; internal float start, head, sign, lagB; internal bool open; internal int kind; }
+        public class Trail { internal Item a, b, wind; internal float yaw, reach, start, head, sign, lagB; internal bool open; internal int kind; }
 
         /// kind 0 = 평타, 1 = 강화 평타, 2 = 한 바퀴(회전베기 · 돌려베기). dir = Player.atkDir(1 = 오른쪽 → 왼쪽).
         /// local = 지금 칼끝 각도(몸 앞 = 0, 오른쪽 = +).
@@ -432,6 +512,9 @@ namespace Ptc
                 tr.a = Draw(SLASH, pos, radius * 1.05f, 0.2f, Fx.C_WHITE, T(R1), T(R2), 1);
                 tr.a.width = 0.4f;
             }
+            tr.reach = radius;
+            tr.wind = Draw(GUST, pos, radius * 1.65f, kind == 0 ? 0.32f : kind == 1 ? 0.44f : 0.55f, Fx.C_WHITE, T(W1), T(W2), -3);
+            tr.wind.width = kind;
             Follow(tr, kind, pos, yaw, local);
             return tr;
         }
@@ -446,6 +529,8 @@ namespace Ptc
             // 칼은 시작하는 쪽이 높고 지나가며 낮아짐 → 궤적 판도 그쪽을 들어 올림
             var rot = Quaternion.Euler(kind == 2 ? 0f : 4f, yaw * Mathf.Rad2Deg, kind == 2 ? 0f : -11f * tr.sign);
             Set(tr.a, pos, rot, tr.sign, tr.head, Mathf.Min(swept + 0.15f, kind == 2 ? 5.2f : 2.9f));
+            tr.yaw = yaw;
+            Set(tr.wind, new Vector3(pos.x, WIND_Y, pos.z), Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f), tr.sign, tr.head, Mathf.Clamp(swept, 0.05f, kind == 2 ? 5.6f : 2.8f));
             if (tr.b != null) Set(tr.b, pos - Vector3.up * 0.12f, rot, tr.sign, tr.head - tr.lagB, Mathf.Clamp(swept - tr.lagB, 0.05f, 4.4f));
         }
 
@@ -463,7 +548,15 @@ namespace Ptc
             if (tr == null || !tr.open) return;
             tr.open = false;
             tr.a.held = 0f;
-            Mist.Arc(tr.a.t.position, tr.a.t.rotation, tr.a.t.localScale, tr.head, tr.head - tr.start, tr.kind);   // 지나간 자리에 안개
+            tr.wind.held = 0f;
+            float swept = Mathf.Min(tr.head - tr.start, 5.6f);
+            int n = swept < 0.5f ? 0 : tr.kind == 2 ? 9 : tr.kind == 1 ? 5 : 0;   // 먼지구름: 바람이 지나간 바깥쪽에서 밀려남
+            for (int i = 0; i < n; i++)
+            {
+                float a = tr.yaw + (tr.head - swept * (tr.kind == 2 ? i / (float)n : 0.12f * i)) * tr.sign;
+                var d = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                Dust(tr.wind.t.position + d * tr.reach * 1.2f, d, 0.3f);
+            }
             if (tr.b != null) tr.b.held = 0f;
         }
 
@@ -473,7 +566,7 @@ namespace Ptc
             if (I.free.Count + I.live.Count >= 28) return;
             var cam = Camera.main;
             var at = cam ? cam.transform.position + cam.transform.forward * 3f : Vector3.zero;
-            for (int i = 0; i < 28; i++) Draw(i % 13, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
+            for (int i = 0; i < 28; i++) Draw(i % 16, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
         }
     }
 }

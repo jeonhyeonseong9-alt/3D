@@ -8,7 +8,7 @@ Shader "Ptc/CartoonFx"
         _C1 ("Main", Color) = (1,0.8,0.3,1)
         _C2 ("Deep", Color) = (1,0.3,0.4,1)
         _Ink ("Ink", Color) = (0.1,0.07,0.16,1)
-        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex 12 Puff", Float) = 0
+        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex 12 Puff 13 Gust 14 Shock 15 Sonic", Float) = 0
         _T ("Progress", Float) = 0
         _Seed ("Seed", Float) = 0
         _P ("Param (impact: 가시 수, slash: 몸통 폭 / 길이 / 도는 각)", Vector) = (9,0,0,0)
@@ -252,6 +252,59 @@ Shader "Ptc/CartoonFx"
                 d = min(d, length(p - float2(0.25, -0.2)) - e * 1.25) - e * 0.22 * N2(p * 6);
             }
 
+            // 풍압: 칼바람이 바닥을 쓸고 간 자국. 굵은 줄기 하나(바깥이 몽글, 끝이 말림) + 가는 줄기 몇 개. _P = (세기 0~2, 길이, 머리 각)
+            void Gust(float2 p, out float d, out float tone)
+            {
+                float pw = _P.x, L = max(_P.y, 0.05), r = length(p), th = atan2(p.x, p.y), eo = 1 - (1 - _T) * (1 - _T);
+                float a = _P.z - th; a -= 6.2831853 * floor(a / 6.2831853);
+                if (a > L * 0.5 + 3.14159) a -= 6.2831853;                   // 머리보다 조금 앞(말린 끝)
+                float s0 = pow(_T, 1.3);                                     // 꼬리가 머리를 따라잡으며 사라짐
+                d = -1; tone = 0;
+                for (int j = 0; j < 5; j++)
+                {
+                    if (j > 1.5 + pw * 1.3) break;
+                    bool big = j == 0;
+                    float a0 = big ? 0 : L * (0.05 + 0.3 * H(j + 1.7)), Lj = L * (big ? 0.95 : 0.4 + 0.3 * H(j + 4.1));
+                    float k = saturate((1 - (a - a0) / Lj - s0) / max(1 - s0, 1e-3));
+                    float rj = (big ? 0.64 : j == 1 ? 0.52 : j == 2 ? 0.77 : j == 3 ? 0.44 : 0.82) + (big ? 0.06 : 0.09) * eo;
+                    float b = (big ? 0.04 + 0.022 * pw : 0.012 + 0.005 * pw) * min(1, L * 0.8) * (1 - 0.55 * _T);
+                    float w = b * pow(k, 0.75) * (big ? lerp(1, 0.4, smoothstep(0.65, 1, k)) : 1.6 * pow(1 - k, 0.5));
+                    float y = r - rj, x = -(a - a0) * rj;
+                    float lob = big ? abs(sin(a * 5.5 + _Seed * 6)) * w * 0.75 * smoothstep(1, 0.8, k) : 0;
+                    float e = a >= a0 && a <= a0 + Lj && k > 0 ? min(w + lob - y, y + w) : -1;
+                    float t = saturate((y + w) / max(2 * w, 1e-3)) * 1.1;
+                    if (big)                                                 // 말린 끝
+                    {
+                        float c = (0.055 + 0.02 * pw) * min(1, L * 0.6) * (0.75 + 0.45 * eo);
+                        float2 q = float2(x, y - c);
+                        float ph = atan2(q.x, -q.y); if (ph < -1.4) ph += 6.2831853;
+                        float hk = ph >= 0 && ph < 4.6 ? b * 0.4 * pow(saturate(1 - ph / 4.6), 0.6) - abs(length(q) - c) : -1;
+                        if (hk > e) { e = hk; t = 0.9; }
+                    }
+                    if (e > d) { d = e; tone = t; }
+                }
+            }
+            // 바닥 충격 고리: 바깥은 매끈(= 범위), 안쪽은 결을 따라 찢긴 띠. 다른 베기 이펙트와 같은 색면 3단 + 잉크
+            void Shock(float2 p, out float d, out float tone)
+            {
+                float r = length(p); float2 v = p / max(r, 1e-3);
+                float R = lerp(0.25, 0.95, 1 - pow(1 - saturate(_T / 0.75), 3));
+                float n = N2(v * 6 + 11) * 0.45 + N2(v * 17 + 5) * 0.55;
+                float w = 0.24 * (0.25 + 1.1 * n) * (1 - 0.55 * _T) * min(1, R * 1.6);
+                float gone = pow(saturate((_T - 0.35) / 0.65), 1.4);
+                d = min(R - r, r - (R - w)) - gone * 0.2 * (0.35 + N2(v * 4 + 23));
+                tone = saturate(1 - (R - r) / max(w, 1e-3)) * 1.05;
+            }
+            // 소닉 링: 접시처럼 뒤로 휜 판에 그리는 또렷한 고리 하나. 퍼지며 가늘어지다 끊김
+            void Sonic(float2 p, out float d, out float tone)
+            {
+                float r = length(p), a = atan2(p.y, p.x);
+                float R = lerp(0.5, 0.88, 1 - pow(1 - _T, 3));
+                float th = 0.075 * (1 - 0.6 * _T) * (1 + 0.25 * sin(a * 2 + _Seed * 6)) - pow(saturate((_T - 0.45) / 0.55), 1.3) * 0.09 * (0.6 + 0.6 * sin(a * 3 + _Seed * 9) + 0.3 * sin(a * 8));
+                d = th - abs(r - R);
+                tone = saturate((r - R + th) / max(2 * th, 1e-3)) * 1.1;
+            }
+
             half4 frag (V i) : SV_Target
             {
                 float2 p = i.p; float d, tone; bool str = _Shape > 7.5 && _Shape < 8.5;
@@ -270,7 +323,11 @@ Shader "Ptc/CartoonFx"
                 else if (_Shape < 9.5) Gather(p, d, tone);
                 else if (_Shape < 10.5) CrackS(p, d, tone);
                 else if (_Shape < 11.5) VortexS(p, d, tone);
-                else Puff(p, d, tone);
+                else if (_Shape < 12.5) Puff(p, d, tone);
+                else if (_Shape < 13.5) Gust(p, d, tone);
+                else if (_Shape < 14.5) Shock(p, d, tone);
+                else Sonic(p, d, tone);
+                bool hard = (_Shape > 12.5 && _Shape < 13.5) || _Shape > 14.5;   // 바람은 망점 없이 딱 끊긴 두 색
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);
                 if (_Shape > 4.5 && _Shape < 5.5) g = 1;   // 집중선은 d가 이미 실제 거리(칸 경계에서 튀는 값 방지)
@@ -287,6 +344,7 @@ Shader "Ptc/CartoonFx"
                 float k1 = saturate((tone - 0.18) / 0.26), k2 = saturate((tone - 0.58) / 0.24);
                 half3 c = lerp(c2, c1, smoothstep(-da, da, k1 * 1.24 - 0.12 - dv));
                 c = lerp(c, _C0.rgb, smoothstep(-da, da, k2 * 1.24 - 0.12 - dv));
+                if (hard) c = lerp(lerp(c2, c1, step(0.24, tone)), _C0.rgb, step(0.56, tone));
                 c = lerp(_Ink.rgb, c, fill);
                 return half4(c, cover);
             }

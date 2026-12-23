@@ -47,6 +47,7 @@ namespace Ptc
         {
             dashOut = true;
             DashTrail.Begin(vis, dir, DashAnchor);
+            CartoonFx.SonicRing(transform, G.Flat(dir).normalized);
             Sfx.Play("dash");
         }
 

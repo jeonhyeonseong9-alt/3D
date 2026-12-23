@@ -202,7 +202,7 @@ namespace Ptc
                 hit = true;
             }
             LinFx.Thrust(transform.position + Vector3.up * 0.8f, fwd, reach);
-            Mist.Line(transform.position + Vector3.up * 0.8f + fwd * 0.4f, transform.position + Vector3.up * 0.8f + fwd * reach, 0.55f, 1);
+            CartoonFx.WindLine(transform.position + fwd * 0.4f, transform.position + fwd * reach, 0.5f, false);
             if (hit) M.OnPlayerHitEnemy(true);
         }
 
@@ -258,7 +258,7 @@ namespace Ptc
                 hit = true;
             }
             int fell = before - Alive();   // 물기 한 번에 쓰러진 수(같이 터진 혈흔 포함)
-            Mist.Line(biteFrom + Vector3.up * 0.8f, end + biteDir * 1.4f + Vector3.up * 0.8f, 1f, 2);
+            CartoonFx.WindLine(biteFrom, end + biteDir * 1.4f, 0.9f, true);
             if (jaws) jaws.Snap();
             var jp = end + biteDir * 1.25f + Vector3.up * 0.95f;   // 턱 가운데(섬광 · 빛줄기는 턱이 맡음)
             Sfx.Play("smash", 1.25f, -1f);
