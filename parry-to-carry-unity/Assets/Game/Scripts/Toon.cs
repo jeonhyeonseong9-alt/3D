@@ -17,6 +17,11 @@ namespace Ptc
         static Shader _cartoon;
         public static Shader CartoonShader => _cartoon ? _cartoon : (_cartoon = Load("Ptc/CartoonFx"));
         static Shader _word, _ghost, _signal, _dashGhost, _dashStreak;
+        static Shader _map, _mapMist, _mapSky, _mapHalo;
+        public static Shader MapShader => _map ? _map : (_map = Load("Ptc/Map"));
+        public static Shader MapMistShader => _mapMist ? _mapMist : (_mapMist = Load("Ptc/MapMist"));
+        public static Shader MapSkyShader => _mapSky ? _mapSky : (_mapSky = Load("Ptc/MapSky"));
+        public static Shader MapHaloShader => _mapHalo ? _mapHalo : (_mapHalo = Load("Ptc/MapHalo"));
         public static Shader GhostShader => _ghost ? _ghost : (_ghost = Load("Ptc/Ghost"));
         public static Shader DashGhostShader => _dashGhost ? _dashGhost : (_dashGhost = Load("Ptc/DashGhost"));
         public static Shader DashStreakShader => _dashStreak ? _dashStreak : (_dashStreak = Load("Ptc/DashStreak"));
@@ -37,14 +42,6 @@ namespace Ptc
             m.SetColor("_EmissionColor", c * emission);
             m.SetFloat("_Outline", outline ? grow : 0f);
             m.SetColor("_OutlineColor", OUTLINE);
-            return m;
-        }
-
-        /// 배경(바닥 · 벽 · 문틀)용: 만화 광택(딱 끊긴 림 · 하이라이트) 없이 망점 음영만
-        public static Material EnvMat(Color c, bool outline = true, float emission = 0f, float grow = 0.03f)
-        {
-            var m = Mat(c, outline, emission, grow);
-            m.SetFloat("_Spec", 0f);
             return m;
         }
 

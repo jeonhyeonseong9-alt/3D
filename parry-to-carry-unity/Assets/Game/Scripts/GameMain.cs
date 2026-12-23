@@ -33,7 +33,8 @@ namespace Ptc
         public readonly List<Enemy> enemies = new List<Enemy>();
         public Hud hud;
         public string state = "play";
-        public float camYaw, camPitch = -0.62f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
+        float domePan; const float DOME_PAN = 2.7f;
+        public float camYaw, camPitch = -0.34f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
         public bool botOn;
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
         public SettingsMenu menu;
@@ -89,11 +90,9 @@ namespace Ptc
             foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
                 if (l.type == LightType.Directional) l.gameObject.SetActive(false);
             RenderSettings.ambientMode = AmbientMode.Flat;
-            RenderSettings.ambientLight = AMB;
+            RenderSettings.ambientLight = Level.AMB;
             RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.Exponential;
-            RenderSettings.fogColor = FOG;
-            RenderSettings.fogDensity = 0.016f;
+            RenderSettings.fogColor = Level.FOG;   // 시작 거리와 색의 변화는 Level이 정함
             var moon = new GameObject("Moon").AddComponent<Light>();
             moon.type = LightType.Directional;
             moon.transform.rotation = Quaternion.Euler(62f, 28f, 0f);
@@ -344,7 +343,11 @@ namespace Ptc
             arrows.Clear(); waves.Clear();
             foreach (var tg in FindObjectsByType<Telegraph>(FindObjectsInactive.Include)) Destroy(tg.gameObject);
             Fx.Clear();
-            if (level) { level.gameObject.SetActive(false); Destroy(level.gameObject); }
+            if (level)
+            {
+                level.gameObject.SetActive(false); Destroy(level.gameObject);
+                Tw.Run(null, 0.05f, null, () => Resources.UnloadUnusedAssets(), 0f, true);   // 앞 층의 메시 · 재질을 비움(안 비우면 층마다 약 30MB씩 쌓임). 화면이 어두울 때라 멈칫이 안 보임
+            }
             var rng = new Rng(Random.Range(1, int.MaxValue));
             var d = new Dungeon();
             boss = null;
@@ -354,7 +357,7 @@ namespace Ptc
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
             player.inputEnabled = true;
-            camYaw = 0f; camPitch = -0.62f;
+            camYaw = 0f; camPitch = -0.34f; domePan = DOME_PAN;   // 기둥과 돔까지 보이는 높이
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = false;
             if (IsBossFloor) SpawnBoss(); else SpawnEnemies(rng);
@@ -449,7 +452,6 @@ namespace Ptc
         public readonly List<DaggerRain> rains = new List<DaggerRain>();
         public DaggerFinale finale;
         float moodK, moodTo;   // 0 = 평소, 1 = 보스 연출(방이 어두워지고 카메라가 조금 멀어짐)
-        static readonly Color AMB = G.C("9384d6") * 0.8f, AMB_MOOD = G.C("6a5c9e") * 0.3f, FOG = G.C("3a2a62"), FOG_MOOD = G.C("2a1240");
 
         public Vector3 ArenaCenter
         {
@@ -471,8 +473,9 @@ namespace Ptc
         {
             moodK = Mathf.MoveTowards(moodK, moodTo, rd / 0.6f);
             float e = G.Smooth(moodK);
-            RenderSettings.ambientLight = Color.Lerp(AMB, AMB_MOOD, e);
-            RenderSettings.fogColor = Color.Lerp(FOG, FOG_MOOD, e);
+            RenderSettings.ambientLight = Color.Lerp(Level.AMB, Level.AMB_MOOD, e);
+            RenderSettings.fogColor = Color.Lerp(Level.FOG, Level.FOG_MOOD, e);
+            if (level != null) level.MoodTo(e);   // 돔 · 안개 · 햇빛도 함께
         }
 
         /// 최종 단검비의 파란 단검을 막을 때마다: 작은 불꽃 · 묵직한 '챙' · 은은한 흔들림(박자 유지를 위해 멈칫 · 슬로우 없음)
@@ -719,7 +722,7 @@ namespace Ptc
             return s;
         }
 
-        public bool HasLos(Vector3 a, Vector3 b) => !Physics.Linecast(a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, WALL_MASK, QueryTriggerInteraction.Ignore);
+        public bool HasLos(Vector3 a, Vector3 b) => !Physics.Linecast(a + Vector3.up * 1.2f, b + Vector3.up * 1.2f, Level.LosMask, QueryTriggerInteraction.Ignore);
 
         const float SIGHT_R = 17.5f, SIGHT_COS = 0.34f, HEAR_R = 3.5f;
 
@@ -757,11 +760,20 @@ namespace Ptc
             // 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
             if (boss != null && boss.InBarrage && state == "play") camYaw = G.LerpAngle(camYaw, boss.camYawTarget, G.Damp(BARRAGE_CAM_RATE, rd));
             camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * 1.1f + camAirOff * camAir, G.Damp(10f, dt));
-            camRig.rotation = Quaternion.Euler(-Mathf.Lerp(camPitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
-            // 카메라 팔: 벽에 막히면 바로 줄이고, 풀리면 부드럽게 다시 늘림
+            float pitch = camPitch;
+            if (domePan > 0f)   // 층에 들어서면 돔을 올려다보다가 천천히 내려옴. 움직이면 더 빨리
+            {
+                pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
+            }
+            camRig.rotation = Quaternion.Euler(-Mathf.Lerp(pitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
+            // 카메라 팔: 평소에는 길이를 지키고 가리는 벽을 걷음(Level.MapTick)
             float free = CamArm;
-            if (Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var hit, CamArm, WALL_MASK, QueryTriggerInteraction.Ignore))
-                free = Mathf.Max(hit.distance, 0.4f);
+            if (camAir < 0.01f)
+            {
+                // 낮게 · 위로 볼 때만: 벽과 바닥에 닿지 않게 팔을 줄임
+                float w = Mathf.InverseLerp(-0.24f, -0.08f, pitch); if (w > 0f && Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var h2, CamArm, WALL_MASK, QueryTriggerInteraction.Ignore)) free = Mathf.Lerp(CamArm, Mathf.Max(h2.distance, 0.4f), w);
+                if (pitch > 0.03f) free = Mathf.Min(free, 0.72f / Mathf.Sin(pitch));
+            }
             arm = free < arm ? free : Mathf.Lerp(arm, free, G.Damp(CAM_RETURN, rd));
             shake = Mathf.Max(shake - rd * 2.4f, 0f);
             float s = shake * shake * Settings.shake;
@@ -786,8 +798,9 @@ namespace Ptc
             if (Cursor.lockState == CursorLockMode.Locked && ms != null)
             {
                 var d = ms.delta.ReadValue();
+                if (domePan > 0f && d.sqrMagnitude > 9f) { camPitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan = 0f; }
                 camYaw += d.x * 0.0035f * Settings.sens;
-                camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, -0.15f);
+                camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, 0.5f);
             }
             if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") StartRun();
         }
