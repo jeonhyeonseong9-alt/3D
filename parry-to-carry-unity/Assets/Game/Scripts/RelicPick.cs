@@ -15,7 +15,7 @@ namespace Ptc
 
         public class CardInfo { public string kind, name, desc, glyph, lockText; public Color color; public Sprite icon; public bool locked; }
         /// 카드 아래 한 줄짜리 고르기(출발 층 등): 「라벨  <  값  >」. step(-1 · +1)으로 바꾸고 value()로 다시 읽음.
-        public class Stepper { public string label; public Func<string> value; public Action<int> step; }
+        public class Stepper { public string label; public Func<string> value; public Action<int> step; public int row; }   // row: 몇째 줄
 
         public bool IsOpen { get; private set; }
         public int botPrefer = -1;   // 봇이 고를 카드(OpenCards마다 -1로 돌아감)
@@ -89,16 +89,21 @@ namespace Ptc
             int n = offer.Count;
             float w = n >= 4 ? 300f : n == 3 ? 330f : 360f, gap = n >= 4 ? 26f : 36f;
             float pw = Mathf.Max(860f, w * n + gap * (n - 1) + 80f);
-            int ns = steppers?.Count ?? 0;
-            panel.sizeDelta = new Vector2(pw, CARD_H + 200f + (ns > 0 ? 70f : 0f));
+            int ns = steppers?.Count ?? 0, rows = 0;
+            for (int i = 0; i < ns; i++) rows = Mathf.Max(rows, steppers[i].row + 1);
+            panel.sizeDelta = new Vector2(pw, CARD_H + 200f + 70f * rows);
             Place(title.rectTransform, 0, 40, pw, 56);
             Place(sub.rectTransform, 0, 96, pw, 30);
             float x0 = (pw - (w * n + gap * (n - 1))) * 0.5f;
             for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (w + gap), 150f, w));
             // 고르기 줄: 카드 아래 가운데에 나란히
             const float SW = 300f, SG = 40f;
-            float sx = (pw - (SW * ns + SG * Mathf.Max(ns - 1, 0))) * 0.5f;
-            for (int i = 0; i < ns; i++) cards.Add(StepRow(steppers[i], sx + i * (SW + SG), 150f + CARD_H + 28f, SW));
+            for (int r = 0; r < rows; r++)
+            {
+                var line = steppers.FindAll(s => s.row == r);
+                float sx = (pw - (SW * line.Count + SG * Mathf.Max(line.Count - 1, 0))) * 0.5f;
+                for (int i = 0; i < line.Count; i++) cards.Add(StepRow(line[i], sx + i * (SW + SG), 150f + CARD_H + 28f + 62f * r, SW));
+            }
             IsOpen = true;
             openT = 0f;
             m.player.inputEnabled = false;
