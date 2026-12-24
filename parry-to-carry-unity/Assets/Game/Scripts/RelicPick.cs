@@ -62,7 +62,7 @@ namespace Ptc
             SetVisible(false);
         }
 
-        const float CARD_H = 320f;
+        const float CARD_H = 340f;   // 16:9 화면에서 설명 5줄까지
 
         /// 유물 카드를 펼침(보스 보상). 고르면 done(id).
         public void Open(List<string> offer, Action<string> onPick)
@@ -109,7 +109,8 @@ namespace Ptc
             m.player.inputEnabled = false;
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
             SetVisible(true);
-            Tw.Run(this, 0.25f, k => { group.alpha = k; panel.localScale = Vector3.one * Mathf.Lerp(0.96f, 1f, k); }, null, 0f, true);
+            Tw.Run(this, 0.25f, k => { if (!IsOpen) return;   // 켜질 때 멈칫하면 고른 뒤에도 이 연출이 남아 창이 다시 보였음
+                group.alpha = k; panel.localScale = Vector3.one * Mathf.Lerp(0.96f, 1f, k); }, null, 0f, true);
             Sfx.PlayNow("pickup", 0.8f, -4f);
         }
 
