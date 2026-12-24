@@ -354,6 +354,21 @@ namespace Ptc
                 if (Blood.CanFrenzy) s += " <color=#ff3b5c>(E)</color>";
                 if (Blood.uses > 0) s += $"  ×{Blood.uses}";
             }
+            if (m.lineage == Lineage.CLOCK)   // 정지: 차징 패링 ●●○, 다 모이면 (E). 멈춘 동안은 남은 시간
+            {
+                if (m.Resonance && Clock.BackUsed) s += "(씀)";
+                if (Clock.Stopped) s += $"     <color=#ffc93c>정지 {Clock.stopT:0.0}</color>";
+                else s += $"     정지 {new string('●', Clock.count)}{new string('○', Clock.NEED - Clock.count)}";
+                if (Clock.CanStop) s += " <color=#ffc93c>(E)</color>";
+                if (Clock.wound > 0) s += $"     감김 +{Clock.wound * Clock.WOUND_DMG}";
+            }
+            if (m.lineage == Lineage.FLOW)   // 파문 ●●○, 흘려베기(좌클릭) · 파문찌르기(우클릭)가 준비되면 색으로
+            {
+                s += $"     파문 {new string('●', Flow.ripple)}{new string('○', Flow.RIPPLE_MAX - Flow.ripple)}";
+                if (Flow.ripple >= Flow.RIPPLE_MAX) s += " <color=#43e0d2>(우클릭)</color>";
+                if (Flow.on) s += "     <color=#43e0d2>유수</color>" + (Flow.swell > 0 ? $" +{Flow.swell}" : "");
+                if (Flow.slash) s += "     <color=#e2fffb>흘려베기</color>";
+            }
             return s;
         }
 
@@ -449,6 +464,9 @@ namespace Ptc
             }
             for (int i = 0; i < stam.Count; i++)
             {
+                bool use = i < p.StamMax;   // 유수검은 회피가 1칸
+                var bar = stam[i].transform.parent.gameObject;
+                if (bar.activeSelf != use) bar.SetActive(use);
                 float f = Mathf.Clamp01(p.stamina - i);
                 stam[i].fillAmount = f;
                 stam[i].color = f >= 1f ? G.C("9fd8ff") : new Color(0.62f, 0.85f, 1f, 0.45f);

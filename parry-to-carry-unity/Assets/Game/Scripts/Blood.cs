@@ -29,6 +29,7 @@ namespace Ptc
         public static void Hit(Enemy e, int dmg, Vector3 dir, bool big, bool heavy = false, bool spin = false, bool flinch = true)
         {
             if (e == null || e.dead) return;
+            if (Clock.Hold(e, dmg, dir, big)) return;   // 태엽 정지 중: 모았다가 풀릴 때 한 번에
             if (!On) { e.TakeDamage(dmg, dir, big); return; }
             if (spin && e.blood > 0 && e.ArmorNow != "hyper") Burst(e, dir);
             if (e.dead) return;
@@ -47,7 +48,7 @@ namespace Ptc
             M.stats["blood_add"] += add;
         }
 
-        /// 혈흔이 터짐: 쌓인 만큼 한 번에(진한 붉은 숫자). 혈폭이면 둘레 3m 다른 적에게 절반, 잔혈이면 1.5초 뒤 10%.
+        /// 혈흔이 터짐: 쌓인 만큼 한 번에(진한 붉은 숫자). 혈폭이면 둘레 5m 다른 적에게 절반, 잔혈이면 1.5초 뒤 10%.
         static void Burst(Enemy e, Vector3 dir)
         {
             int amt = e.blood;

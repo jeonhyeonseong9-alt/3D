@@ -77,7 +77,7 @@ namespace Ptc
         void Update()
         {
             float dt = Time.deltaTime;
-            if (dt <= 0f) return;
+            if (dt <= 0f || (!deflected && Clock.Frozen(shooter))) return;   // 태엽 정지: 날아오던 자리에 멈춤
             life -= dt;
             if (life <= 0f || (M.state != "play" && M.state != "cleared")) { Kill(false); return; }
             var prev = transform.position;
@@ -101,7 +101,8 @@ namespace Ptc
                 transform.position += vel * dt;
                 var p = M.player;
                 float d = Vector3.Distance(transform.position, p.Chest);
-                if (d < PARRY_R)
+                float pd = Vector3.Distance(transform.position, p.Chest + p.ParrySpot(transform.position) - p.transform.position);   // 유수검 회피패링은 회피를 시작한 자리로도 봄
+                if (pd < PARRY_R)
                 {
                     if (!yellow)
                     {

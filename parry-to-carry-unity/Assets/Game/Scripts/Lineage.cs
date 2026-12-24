@@ -6,7 +6,7 @@ namespace Ptc
     /// 계열 · 각인 · 공명(기획서 「계열과 각인」).
     /// 판을 시작할 때 계열 4개 중 하나를 고르면 그 계열의 기본 규칙이 켜짐. 1-1~2-5(보스 층 제외) 상자는 35% 확률로
     /// 회복 물약 대신 그 계열의 각인 카드 3장 중 1장. 각인 3개를 모으면 공명이 열림. 쓰러지면 계열 · 각인 모두 잃음.
-    /// 지금 들어간 계열: 메아리(T-008 1차) · 혈인(2차). 태엽 · 유수검은 카드만 보이고 고를 수 없음(준비 중).
+    /// 계열마다 규칙은 따로: 메아리 Echo.cs · 혈인 Blood.cs / BloodFrenzy.cs · 태엽 Clock.cs · 유수검 Flow.cs.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Lineage
     {
@@ -20,6 +20,10 @@ namespace Ptc
         public const string E_FAN = "echo_fan", E_QUAKE = "echo_quake", E_PULL = "echo_pull", E_WIDE = "echo_wide";
         // 혈인 각인
         public const string B_DEEP = "blood_deep", B_LINE = "blood_line", B_REM = "blood_rem", B_CLOT = "blood_clot";
+        // 태엽 각인
+        public const string C_REWIND = "clock_rewind", C_WOUND = "clock_wound", C_GUARD = "clock_guard", C_GEAR = "clock_gear";
+        // 유수검 각인
+        public const string F_LONG = "flow_long", F_SWELL = "flow_swell", F_WET = "flow_ripple", F_RAPID = "flow_rapid";
         public const int ENGR_PER = 4, RES_NEED = 3;
 
         public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
@@ -30,13 +34,17 @@ namespace Ptc
                 engr = new[] { E_FAN, E_QUAKE, E_PULL, E_WIDE } } },
             { BLOOD, new Info { name = "혈인", glyph = "혈", color = G.C("ff5a7a"), role = "한 번에 강한 대미지, 보스에 강함",
                 ready = true,
-                rule = "주는 대미지의 32%가 그 적에게 혈흔으로 쌓이고, 회전베기가 맞으면 한 번에 터집니다. 혈흔은 5초 동안 안 쌓이면 사라집니다. 3번 터뜨리면 E로 피로 물든(영구 강화).",
+                rule = "주는 대미지의 32%가 혈흔으로 쌓이고, 회전베기가 맞으면 한 번에 터집니다. 세 번 터뜨리면 E로 피로 물든(이번 판 내내 강화).",
                 resName = "혈폭", resonance = "혈흔이 17% 더 쌓이고, 터질 때 둘레 5m 안 다른 적도 그 절반을 받습니다.",
                 engr = new[] { B_DEEP, B_LINE, B_REM, B_CLOT } } },
-            { CLOCK, new Info { name = "태엽", glyph = "태", color = G.C("ffd84a"), role = "안전하고 신중한 플레이, 조건부 빠른 평타",
-                rule = "차징 패링을 모아 E로 시간을 멈추고, 회피 직후 빠른 3연타를 씁니다.", resName = "역행", resonance = "", engr = new string[0] } },
-            { FLOW, new Info { name = "유수검", glyph = "유", color = G.C("5ee0b0"), role = "회피와 유수공격을 끊김 없이 잇는 플레이",
-                rule = "회피로 패링하고, 유수공격과 회피를 번갈아 이어 갑니다.", resName = "수룡", resonance = "", engr = new string[0] } },
+            { CLOCK, new Info { name = "태엽", glyph = "태", color = G.C("ffd84a"), role = "안전하고 신중한 플레이, 조건부 빠른 평타", ready = true,
+                rule = "차징 패링 3번마다 E로 3초 동안 시간을 멈춥니다. 그동안 준 대미지는 풀릴 때 한 번에 들어갑니다. 회피 직후에는 평타 3번이 아주 빨라집니다.",
+                resName = "역행", resonance = "정지가 6초로 늘고, 쓰러질 피해를 받으면 3초 전 자리와 체력으로 되돌아가 2초 동안 시간이 멈춥니다. 스테이지마다 한 번.",
+                engr = new[] { C_REWIND, C_WOUND, C_GUARD, C_GEAR } } },
+            { FLOW, new Info { name = "유수검", glyph = "유", color = G.C("5ee0b0"), role = "회피와 유수공격을 끊김 없이 잇는 플레이", ready = true,
+                rule = "빨간 공격이 닿기 직전에 회피하면 받아 냅니다(회피는 1칸). 좌클릭 흘려베기와 회피를 번갈아 잇고, 파문 3개면 우클릭으로 파문찌르기.",
+                resName = "수룡", resonance = "노란 강공격도 회피로 받아 냅니다. 성공하면 파문이 바로 3개가 되어 파문찌르기를 쓸 수 있습니다.",
+                engr = new[] { F_LONG, F_SWELL, F_WET, F_RAPID } } },
         };
 
         public static readonly Dictionary<string, Engr> ENGR = new Dictionary<string, Engr>
@@ -49,6 +57,14 @@ namespace Ptc
             { B_LINE, new Engr { name = "피의 선", desc = "강화 평타와 회전베기는 혈흔이 1.5배로 쌓입니다." } },
             { B_REM, new Engr { name = "잔혈", desc = "혈흔이 터지고 1.5초 뒤, 터진 대미지의 10%가 한 번 더 터집니다." } },
             { B_CLOT, new Engr { name = "응고", desc = "혈흔이 사라지기까지의 시간이 5초 → 8초로 늘어납니다." } },
+            { C_REWIND, new Engr { name = "되감기", desc = "패링에 성공하면 강화 평타가, 차징 패링에 성공하면 회전베기가 2번 충전됩니다. 대미지는 그대로입니다." } },
+            { C_WOUND, new Engr { name = "감긴 태엽", desc = "차징 패링을 다 모은 채 쥐고 있으면 1초마다 다음 회전베기 대미지가 4씩 오릅니다(최대 +12)." } },
+            { C_GUARD, new Engr { name = "태엽 방어", desc = "차징을 다 모은 상태에서 맞으면 받는 피해가 1칸 줄고 차징이 풀립니다. 20초에 한 번." } },
+            { C_GEAR, new Engr { name = "맞물린 톱니", desc = "회피 뒤의 빠른 평타가 3번에서 4번으로 늘고, 마지막 타의 대미지가 5 오릅니다." } },
+            { F_LONG, new Engr { name = "긴 물길", desc = "회피 거리가 20% 늘어납니다." } },
+            { F_SWELL, new Engr { name = "불어나는 물", desc = "유수 상태에서 흘려베기를 맞힐 때마다 다음 흘려베기 대미지가 2씩 오릅니다(최대 +10). 유수가 끝나면 처음으로." } },
+            { F_WET, new Engr { name = "잔물결", desc = "유수 상태에서 회피할 때 스친 적에게 7~9의 대미지를 줍니다." } },
+            { F_RAPID, new Engr { name = "급류", desc = "유수 상태에서 이동 속도가 40% 빨라집니다." } },
         };
 
         public const string HEAL_CARD = "heal";

@@ -526,7 +526,7 @@ namespace Ptc
 
         public class Trail { internal Item a, b, wind; internal float yaw, reach, start, head, sign, lagB; internal bool open; internal int kind; }
 
-        /// kind 0 = 평타, 1 = 강화 평타, 2 = 한 바퀴(회전베기 · 돌려베기). dir = Player.atkDir(1 = 오른쪽 → 왼쪽).
+        /// kind 0 = 평타, 1 = 강화 평타, 2 = 한 바퀴(회전베기 · 돌려베기), 3 = 유수검 흘려베기. dir = Player.atkDir(1 = 오른쪽 → 왼쪽).
         /// local = 지금 칼끝 각도(몸 앞 = 0, 오른쪽 = +).
         public static Trail Begin(int kind, Vector3 pos, float yaw, float radius, float dir, float local)
         {
@@ -544,13 +544,19 @@ namespace Ptc
                 tr.b = Draw(SLASH, pos, radius * 0.76f, 0.28f, T("c8f4ff"), T("3a9bff"), T("5a35e8"), 0);
                 tr.a.width = 0.4f; tr.b.width = 0.34f; tr.lagB = 0.28f;
             }
+            else if (kind == 3)   // 유수검 흘려베기: 청록 물결 + 안쪽 옅은 물결
+            {
+                tr.a = Draw(SLASH, pos, radius * 1.06f, 0.26f, Fx.C_WHITE, FlowFx.WATER, FlowFx.DEEP, 1);
+                tr.b = Draw(SLASH, pos, radius * 0.78f, 0.28f, FlowFx.PALE, G.C("8ff2e6"), FlowFx.WATER, 0);
+                tr.a.width = 0.4f; tr.b.width = 0.26f; tr.lagB = 0.34f;
+            }
             else
             {
                 tr.a = Draw(SLASH, pos, radius * 1.05f, 0.2f, Fx.C_WHITE, T(R1), T(R2), 1);
                 tr.a.width = 0.4f;
             }
             tr.reach = radius;
-            tr.wind = kind == 0 ? WaveAt(0f, pos, radius, 0.22f, 0.26f, 0.4f, 12f) : kind == 1 ? WaveAt(1f, pos, radius, 0.42f, 0.58f, 0.6f, 14f) : WaveAt(2f, pos, radius, 0.46f, 0.66f, 0.7f, 26f);
+            tr.wind = kind == 0 || kind == 3 ? WaveAt(0f, pos, radius, 0.22f, 0.26f, 0.4f, 12f) : kind == 1 ? WaveAt(1f, pos, radius, 0.42f, 0.58f, 0.6f, 14f) : WaveAt(2f, pos, radius, 0.46f, 0.66f, 0.7f, 26f);
             Follow(tr, kind, pos, yaw, local);
             return tr;
         }

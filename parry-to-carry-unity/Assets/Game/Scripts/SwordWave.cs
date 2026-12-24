@@ -56,6 +56,7 @@ namespace Ptc
             float dt = Time.deltaTime;
             if (ending || dt <= 0f) return;
             if (M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
+            if (!reflected && Clock.Frozen(shooter)) { CartoonFx.CrossWave(ref armA, ref armB, transform.position, dir, spin, LANE_W * 0.56f * x.localScale.x, false); return; }   // 태엽 정지
             float step = (reflected ? REFLECT_SPEED : SPEED) * dt;
             var prev = transform.position;
             transform.position += dir * step;
@@ -69,7 +70,7 @@ namespace Ptc
             else if (!hitDone)
             {
                 // 이번 프레임에 지나간 선분과 플레이어 사이의 옆 거리
-                var pp = G.Flat(p.transform.position);
+                var pp = G.Flat(p.ParrySpot(transform.position));   // 유수검 회피패링은 회피를 시작한 자리로도 봄(회피 중에는 무적이라 맞지는 않음)
                 var a = G.Flat(prev);
                 float along = Mathf.Clamp(Vector3.Dot(pp - a, dir), 0f, step);
                 float side = Vector3.Distance(pp, a + dir * along);

@@ -15,7 +15,7 @@ namespace Ptc
         public static readonly Vector2Int DMG_NORMAL = new Vector2Int(8, 12), DMG_BIG = new Vector2Int(17, 23), DMG_SPIN = new Vector2Int(28, 36);
         public static readonly Color SPIN_COL = G.C("7af0ff");
         public const float PARRY_RECOVER = 0.35f, PARRY_BUFFER = 0.35f;
-        const float DODGE_SPEED = 19.9f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
+        public const float DODGE_SPEED = 19.9f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
         public const float STAMINA_MAX = 2f, STAMINA_REGEN = 1f;
         public const int HEART = 2, MAX_HP = 5 * HEART;   // 체력은 반 칸 단위(하트 1칸 = 2)
         static readonly Color SKIN = G.C("ffe1cc"), HAIR = G.C("f2789f"), DRESS = G.C("5b7cff"), BLADE = G.C("dfe8ff");
@@ -167,7 +167,12 @@ namespace Ptc
             tip.localScale = new Vector3(1f, 1f, 0.35f);
         }
 
-        void SetBladeGlow(Color c, float energy) => bladeMat.SetColor("_EmissionColor", c * energy * 0.45f);
+        void SetBladeGlow(Color c, float energy)
+        {
+            bladeMat.SetColor("_EmissionColor", c * energy * 0.45f);
+            lookGlow = c; lookEnergy = energy;   // 계열 검(톱니 · 물)도 같은 빛
+            foreach (var m in lookMats) m.SetColor("_EmissionColor", c * energy * 0.45f);
+        }
 
         public float ParryWindow => PARRY_ACTIVE;
         public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
@@ -268,7 +273,7 @@ namespace Ptc
         public void SetEmpowered(bool on)
         {
             empowered = on;
-            if (!on) spinReady = false;
+            if (!on) { spinReady = false; Clock.moreBig = Clock.moreSpin = 0; }
             SetBladeGlow(GlowCol, on ? 2.6f : 0f);
             if (!on && Blood.Stained) SetBladeGlow(Blood.SCARLET, 0.8f);   // 피로 물든 뒤에는 검이 늘 붉게 빛남
         }
@@ -282,7 +287,8 @@ namespace Ptc
             UpdateShield(dt);
             if (empowered && !charged) SetBladeGlow(GlowCol, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
             UpdateBloodLook(dt);
-            stamina = Mathf.Min(stamina + dt / STAMINA_REGEN, STAMINA_MAX);
+            UpdateLook(dt);
+            stamina = Flow.on ? Mathf.Min(stamina, StamMax) : Mathf.Min(stamina + dt / (Flow.On ? Flow.REGEN : STAMINA_REGEN), StamMax);   // 유수검: 1칸에 2초, 유수 중에는 저절로 안 참
             atkCd = Mathf.Max(atkCd - dt, 0f);
             parryCd = Mathf.Max(parryCd - dt, 0f);
             invuln = Mathf.Max(invuln - dt, 0f);
@@ -307,12 +313,12 @@ namespace Ptc
             var biteV = UpdateBite(dt);
             if (atkT >= 0f)
             {
-                atkT += dt;
+                atkT += dt * atkRate;
                 AttackAnim();
                 if (atkHitT > 0f && atkT >= ATK_HIT_T)
                 {
                     atkHitT = -1f;
-                    if (atkSpin) DoSpin(); else if (atkKind == 2) DoTurn(); else if (atkKind == 3) DoThrust(); else DoHit(atkBig);
+                    if (atkSpin) DoSpin(); else if (atkKind == 2) DoTurn(); else if (atkKind == 3) DoThrust(); else if (atkKind == K_SLASH) DoFlowSlash(); else if (atkKind == K_STAB) DoStab(); else DoHit(atkBig);
                 }
                 if (atkT >= ATK_ANIM)
                 {
@@ -339,6 +345,8 @@ namespace Ptc
                     PressAttack();
                 }
             }
+
+            UpdateFlowBuffers(dt);
 
             Vector2 inp = Vector2.zero;
             var kb = Keyboard.current;
@@ -369,9 +377,10 @@ namespace Ptc
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
                 h = DashStep(dt);   // 웅크렸다가 튀어 나감
+            else if (glideT > 0f && atkT >= 0f) { glideT -= dt; h = glideV; }   // 유수공격: 적 앞으로 미끄러짐
             else
             {
-                float mult = 1f;
+                float mult = Flow.SpeedMul;   // 유수검 급류
                 if (parryOn) mult = 0.25f;
                 else if (chargeT >= HOLD_POSE_T || cwinT > 0f) mult = 0.35f;
                 else if (atkT >= 0f) mult = 0.5f;
@@ -433,22 +442,16 @@ namespace Ptc
             else if (dodgeRec > 0f) fast = true;
             if (atkT >= 0f && atkT < Chain) { atkBuffer = 0.35f; return; }
             atkDir = atkT >= 0f && !turned ? -atkDir : 1f;   // 한 바퀴 돈 뒤에는 칼이 다시 오른쪽
-            // 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌
-            var camFwd = G.Fwd(M.camYaw);
-            Enemy best = null;
-            float bestD = 3.4f;
-            foreach (var e in M.enemies)
-            {
-                if (e == null || e.dead) continue;
-                var to = G.Flat(e.transform.position - transform.position);
-                float d = to.magnitude;
-                if (d < bestD && (d < 0.8f || Vector3.Dot(camFwd, to / d) > Mathf.Cos(75f * Mathf.Deg2Rad))) { bestD = d; best = e; }
-            }
-            if (best) Face(best.transform.position);
-            else if (inputEnabled) { targetYaw = M.camYaw; visYaw = targetYaw; }
+            var best = AimEnemy(Flow.slash ? SLASH_GLIDE + SLASH_REACH : 3.4f);
+            if (Flow.slash) { StartFlowSlash(best); return; }   // 유수검 흘려베기가 강화 평타보다 먼저
             atkSpin = spinReady;
             atkBig = empowered && !atkSpin;
-            if (empowered) SetEmpowered(false);
+            if (empowered)
+            {
+                int ms = Clock.moreSpin, mb = Clock.moreBig;
+                SetEmpowered(false);
+                Clock.Reload(this, ms, mb);   // 태엽 되감기: 한 번 더 남아 있으면 다시 충전
+            }
             if (atkSpin && Blood.Awakened) { atkSpin = false; StartBite(); return; }   // 부가 능력: 회전베기 → 뱀파이어 물기
             atkKind = 0;
             if (!atkSpin && !atkBig && Blood.Awakened)   // 부가 능력: 평타 4타 콤보
@@ -457,9 +460,35 @@ namespace Ptc
                 atkKind = step == 2 ? 2 : step == 3 ? 3 : 0;
                 atkDir = step == 1 ? -1f : 1f;
             }
+            atkBonus = 0;
+            atkFast = !atkSpin && !atkBig && Clock.TakeLoose(out atkBonus);   // 태엽 풀린 태엽: 회피 직후의 빠른 평타
+            BeginSwing(fast ? ATK_WIND * 0.75f : 0f, atkFast ? Clock.LOOSE_RATE : 1f);
+        }
+
+        /// 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌. 없으면 카메라 쪽을 봄.
+        Enemy AimEnemy(float range)
+        {
+            var camFwd = G.Fwd(M.camYaw);
+            Enemy best = null;
+            foreach (var e in M.enemies)
+            {
+                if (e == null || e.dead) continue;
+                var to = G.Flat(e.transform.position - transform.position);
+                float d = to.magnitude;
+                if (d < range && (d < 0.8f || Vector3.Dot(camFwd, to / d) > Mathf.Cos(75f * Mathf.Deg2Rad))) { range = d; best = e; }
+            }
+            if (best) Face(best.transform.position);
+            else if (inputEnabled) { targetYaw = M.camYaw; visYaw = targetYaw; }
+            return best;
+        }
+
+        /// 휘두르기 시작(t0 = 예비 동작을 건너뛴 시간, rate = 빠르기)
+        void BeginSwing(float t0, float rate)
+        {
+            atkRate = rate;
             poseT = -1f;
             EndTrail();
-            atkT0 = fast ? ATK_WIND * 0.75f : 0f;
+            atkT0 = t0;
             atkT = atkT0;
             atkCd = Chain - atkT0;
             atkHitT = 1f;
@@ -470,7 +499,12 @@ namespace Ptc
             Sfx.Play("swoosh", 0.7f, -8f);
         }
 
-        void CancelAttack() { EndTrail(); atkHitT = -1f; atkT = -1f; atkBuffer = 0f; }
+        void CancelAttack()
+        {
+            if (FlowSwing) Flow.Refund(atkKind == K_STAB);   // 유수공격이 닿기 전에 끊김(패링 · 맞음): 쓰지 않은 것으로 봄
+            if (glideT > 0f) { glideT = 0f; hv = lastPush; }   // 미끄러지던 속도도 함께 끊음(남기면 적을 지나쳐 10m 넘게 밀려감)
+            EndTrail(); atkHitT = -1f; atkT = -1f; atkBuffer = 0f;
+        }
 
         CartoonFx.Trail trail;
         /// 이번 공격이 한 바퀴 도는 동작인지(회전베기 · 혈인 돌려베기)
@@ -484,8 +518,8 @@ namespace Ptc
             var tip = bladeRoot.TransformPoint(new Vector3(0f, 1.2f, 0f)) - transform.position;
             float local = Mathf.Atan2(tip.x, tip.z) - visYaw;
             var pos = transform.position + Vector3.up * 0.7f;
-            int kind = turned ? 2 : atkBig ? 1 : 0;
-            if (trail == null) trail = CartoonFx.Begin(kind, pos, visYaw, (atkSpin ? SPIN_R : turned ? 2.6f : atkBig ? 3.1f : 2.5f) * Blood.ReachMul, atkDir, local);
+            int kind = turned ? 2 : atkBig ? 1 : atkKind == K_SLASH ? 3 : 0;
+            if (trail == null) trail = CartoonFx.Begin(kind, pos, visYaw, (atkSpin ? SPIN_R : turned ? 2.6f : atkBig ? 3.1f : atkKind == K_SLASH ? SLASH_REACH : 2.5f) * Blood.ReachMul, atkDir, local);
             else CartoonFx.Follow(trail, kind, pos, visYaw, local);
         }
 
@@ -499,7 +533,7 @@ namespace Ptc
             var qWind = G.R(WIND_SWORD);
             var qSweep = G.R(SWEEP_SWORD);
             float yaw;
-            if (atkKind == 3) { ThrustAnim(); return; }
+            if (atkKind == 3 || atkKind == K_STAB) { ThrustAnim(); return; }
             if (atkT < ATK_WIND)
             {
                 float k = Mathf.Clamp01((atkT - atkT0) / Mathf.Max(ATK_WIND - atkT0, 0.001f));
@@ -548,7 +582,7 @@ namespace Ptc
                 float d = to.magnitude;
                 if (d > reach + e.radius) continue;
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
-                Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
+                Blood.Hit(e, big ? DmgBig() : DmgNormal() + atkBonus, fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
                 hit = true;
                 if (!e.dead) echo?.Add(e);
@@ -556,7 +590,8 @@ namespace Ptc
             }
             if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 튀는 핏방울(궤적은 AttackAnim이 칼을 따라 그림)
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
-            if (hit) M.OnPlayerHitEnemy(big);
+            if (atkFast) M.stats["clock_fast"]++;
+            if (hit && atkFast) M.HitFeel(atkBonus > 0 ? 0.3f : 0.12f, atkBonus > 0 ? 0.09f : 0.035f); else if (hit) M.OnPlayerHitEnemy(big);
             if (echo != null && echo.Count > 0) Echo.OnNormalHit(this, echo, fwd, reach);   // 메아리: 궤적이 한 번 더 터짐
         }
 
@@ -564,13 +599,14 @@ namespace Ptc
         {
             M.stats["spin"]++;
             bool hit = false;
+            int wound = Clock.TakeWound();   // 태엽 감긴 태엽
             Enemy fell = null;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 if (to.magnitude > SPIN_R * Blood.ReachMul + e.radius) continue;
-                Blood.Hit(e, DmgSpin(), to.magnitude > 0.01f ? to : Forward, true, heavy: true, spin: true);   // 혈인: 혈흔을 터뜨린 뒤 새로 쌓임
+                Blood.Hit(e, DmgSpin() + wound, to.magnitude > 0.01f ? to : Forward, true, heavy: true, spin: true);   // 혈인: 혈흔을 터뜨린 뒤 새로 쌓임
                 hit = true;
                 if (e.dead && fell == null) fell = e;
             }
@@ -589,9 +625,11 @@ namespace Ptc
         public void PressParry(float pre = 0f)
         {
             if (finisher) return;
+            if (Flow.RightClick(this)) { parryBuffer = 0f; return; }   // 유수검: 유수 중에는 패링 대신 파문찌르기
             if (parryOn && parryHit) { }
             else if (parryOn || parryCd > 0f || dodgeT > 0f || staggerT > 0f) { parryBuffer = PARRY_BUFFER; return; }
             parryBuffer = 0f;
+            Clock.DropLoose();   // 회피 · 평타 말고 다른 행동
             parryOn = true;
             parryHit = false;
             parryT = Mathf.Min(pre, PARRY_STARTUP);
@@ -606,8 +644,9 @@ namespace Ptc
         /// 우클릭을 누름: CHARGE_T초 전에 떼면 그 순간 일반 패링, 더 누르고 있으면 차징(→ 떼면 차징 패링)
         public void HoldParry()
         {
-            if (finisher || biteT >= 0f) return;
+            if (finisher || biteT >= 0f || Flow.RightClick(this)) return;
             if (parryOnly) { PressParry(); return; }   // 난타 중엔 차징이 없으니 누르는 순간 바로
+            Clock.DropLoose();
             chargeT = 0f;
             charged = false;
         }
@@ -704,6 +743,7 @@ namespace Ptc
         /// 공격이 닿을 때 호출. 패링 판정 중이면 true. heavy = 노란 강공격(지금은 유물이 없어 항상 막지 못함)
         public bool TryParry(Vector3 from, bool heavy = false)
         {
+            if (Flow.TryEvade(this, from, heavy)) return true;   // 유수검 회피패링
             bool ch = ChargedActive;
             if (heavy && !(ch && M.HasRelic(Relics.CRIT_SHIELD))) return false;   // 노란 강공격은 회심의 방패 + 차징 패링으로만
             if (!(ParryActive || ch)) return false;
@@ -726,6 +766,7 @@ namespace Ptc
             var spark = transform.position + Vector3.up * 0.95f + Forward * 0.55f;
             M.OnParry(spark, ch);
             Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
+            Clock.OnParry(this, ch);   // 태엽 정지 충전 · 되감기
             return true;
         }
 
@@ -733,6 +774,17 @@ namespace Ptc
         {
             if ((dodgeT > 0f && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
+            int guard = Clock.Guard(this);   // 태엽 방어: 다 모은 차징이 풀리며 1칸 덜 아픔
+            if (guard > 0 && dmg <= guard)
+            {
+                EndCharge();
+                invuln = 0.5f; squash = 0.12f;
+                M.hud.PopText(Chest + Vector3.up, "막음!", ClockFx.BRASS, 0.8f);
+                M.AddShake(0.25f);
+                return true;
+            }
+            dmg -= guard;
+            if (Clock.TryBack(this, dmg * HEART)) return true;   // 태엽 역행: 쓰러질 피해면 3초 전으로
             hp = Mathf.Max(hp - dmg * HEART, 0);   // dmg는 하트 칸 수
             invuln = 0.8f;
             var away = G.Flat(transform.position - from);
@@ -750,8 +802,11 @@ namespace Ptc
 
         public void PressDodge(Vector3 dir)
         {
-            if (parryOnly || finisher || blownT >= 0f || stamina < 1f || dodgeT > 0f || hp <= 0 || biteT >= 0f) return;
-            stamina -= 1f;
+            bool free = Clock.Stopped;   // 태엽 정지 중에는 스태미나가 안 듦
+            if (parryOnly || finisher || blownT >= 0f || (stamina < 1f && !free) || dodgeT > 0f || hp <= 0 || biteT >= 0f) return;
+            if (FlowSwing) { dodgeBuf = 0.3f; dodgeBufDir = dir; return; }   // 유수공격이 닿기 직전: 맞고 나서 바로 구름
+            if (!free) stamina -= 1f;
+            dodgeFrom = transform.position;
             var d = dir;
             if (d.magnitude < 0.1f) d = -Forward;
             dodgeDir = d.normalized;
@@ -761,6 +816,8 @@ namespace Ptc
             cwinT = 0f;
             CancelAttack();
             Pose(REST_SWING, REST_SWORD, 0.1f);
+            Clock.OnDodge();   // 풀린 태엽
+            Flow.OnDodge(this);   // 유수검 회피패링 · 흘려베기 충전
             DashGather();
         }
 
@@ -812,6 +869,7 @@ namespace Ptc
         {
             if (hp <= 0) return;
             if (ShieldBlock()) return;
+            if (Clock.TryBack(this, HEART)) return;
             hp = Mathf.Max(hp - HEART, 0);
             invuln = 0f;
             var away = G.Flat(transform.position - from);

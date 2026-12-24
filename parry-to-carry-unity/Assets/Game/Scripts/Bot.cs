@@ -11,6 +11,7 @@ namespace Ptc
         float logT, atkT, deadT, realDt = 1f / 60f, worstDt;
         int redSeen;
         Enemy chargeTarget, lastSeen;
+        bool actSeen; int actN;   // 보스가 공격을 고르려는 순간을 센 수
         public static string Last = "";
 
         float mashT;
@@ -85,7 +86,7 @@ namespace Ptc
             if (logT > 3f)
             {
                 logT = 0f;
-                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} parryShock={M.stats["echo_parry"]} twin={M.stats["echo_twin"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]} quake={M.stats["echo_quake"]} bloodAdd={M.stats["blood_add"]} burst={M.stats["blood_burst"]} burstDmg={M.stats["blood_dmg"]} rem={M.stats["blood_rem"]} bres={M.stats["blood_res"]} frenzy={Blood.uses} stack={Blood.stacks} cleave={M.stats["blood_cleave"]} bheal={M.stats["blood_heal"]} spin={M.stats["spin"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state} bossBlood={M.boss.blood}" : "")} hp={p.hp * 0.5f} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
+                Last = $"PTC_STAT floor={GameMain.FloorName(M.floor)} left={M.Remaining} kills={M.stats["kills"]} parry={M.stats["parry"]} charged={M.stats["parry_charged"]} hurt={M.stats["hurt"]} blocked={M.stats["blocked"]} heavy={M.stats["heavy_parry"]} chests={M.stats["chests"]} bosses={M.stats["bosses"]} lin={M.lineage} engr={M.engr.Count} wave={M.stats["echo_wave"]} shock={M.stats["echo_shock"]} parryShock={M.stats["echo_parry"]} twin={M.stats["echo_twin"]} res={M.stats["echo_res"]} cut={M.stats["echo_cut"]} quake={M.stats["echo_quake"]} bloodAdd={M.stats["blood_add"]} burst={M.stats["blood_burst"]} burstDmg={M.stats["blood_dmg"]} rem={M.stats["blood_rem"]} bres={M.stats["blood_res"]} frenzy={Blood.uses} stack={Blood.stacks} cleave={M.stats["blood_cleave"]} bheal={M.stats["blood_heal"]} spin={M.stats["spin"]}{(M.boss != null && !M.boss.dead ? $" bossHp={M.boss.hp} bossState={M.boss.state} bossBlood={M.boss.blood}" : "")}{LineageStat(M)} hp={p.hp * 0.5f} state={M.state} fps={1f / Mathf.Max(realDt, 0.0001f):0} minFps={1f / Mathf.Max(worstDt, 0.0001f):0}";
                 worstDt = 0f;
                 Debug.Log(Last);
             }
@@ -120,8 +121,11 @@ namespace Ptc
             }
             if (Blood.CanFrenzy) p.PressFrenzy();   // 혈인: 스택이 다 모이면 바로 피로 물든
             if (BossSpecial(M, p)) return;
+            if (ClockThink(M, p, near, nd, dt)) return;
+            if (p.FlowSwing || Flow.Evading(p)) return;   // 유수공격을 휘두르거나 회피패링을 기다리는 짧은 동안에 패링을 누르면 제 공격이 끊김
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
             if (Projectiles(M, p) && threat == null) return;
+            if (FlowThink(M, p, near, nd, threat, tRemain, dt)) return;
             bool fighting = near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);
             if (walkTo == null && near != null && !fighting) walkTo = near.transform.position;
             if (walkTo != null && threat == null)
@@ -157,7 +161,7 @@ namespace Ptc
                 redSeen++;
                 if (chargeTarget != null && p.botHold) chargeTarget = approacher;
             }
-            if (!p.botHold && threat == null && redSeen % 3 == 2)
+            if (!p.botHold && threat == null && !Flow.On && (Clock.On ? redSeen % 3 != 0 : redSeen % 3 == 2))   // 태엽은 정지를 모으려고 세 번에 두 번
             {
                 foreach (var e in M.enemies)
                     if (e != null && !e.dead && e.state == "wait" && e is Goblin gb && gb.atkCd < 0.2f && e.reactT <= 0f && e.stun <= 0f)
@@ -166,6 +170,9 @@ namespace Ptc
                         break;
                     }
             }
+            // 보스가 공격을 고르기 직전에 미리 차징을 쥠: 태엽은 정지가 모일 때까지 늘, 메아리 · 혈인은 세 번에 두 번
+            if (near is Boss bq && bq.AboutToAct) { if (!actSeen) { actSeen = true; actN++; } } else actSeen = false;
+            if (!p.botHold && threat == null && actSeen && !Flow.On && (Clock.On ? !Clock.Ready : actN % 3 != 0)) { chargeTarget = near; p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT hold boss"); }
             if (threat != null)
             {
                 float d = G.Flat(threat.transform.position - p.transform.position).magnitude;
@@ -184,6 +191,11 @@ namespace Ptc
                     }
                     if (p.botHold) p.botHold = false;
                     if (M.HasRelic(Relics.CRIT_SHIELD) && p.ChargedActive) { p.botMove = Vector2.zero; return; }   // 방금 뗀 차징 패링 판정 중: 구르면 판정이 사라짐
+                    if (p.stamina < 1f && d < spinR + 0.8f)   // 회피가 없으면 걸어서 물러남
+                    {
+                        var back = G.Flat(p.transform.position - threat.transform.position).normalized;
+                        p.botMove = new Vector2(back.x, back.z);
+                    }
                     if (tRemain < 0.35f && d < spinR && p.dodgeT <= 0f)
                         p.PressDodge(G.Flat(p.transform.position - threat.transform.position).normalized);
                     return;
@@ -230,7 +242,11 @@ namespace Ptc
                 float tHit = (closing - Arrow.PARRY_R) / a.spd;   // 패링 판정 거리에 닿기까지
                 if (!a.yellow)
                 {
-                    if (tHit < 0.22f && p.botHold) p.botHold = false;
+                    if (Flow.On && p.stamina >= 1f && !p.botHold)   // 유수검: 화살도 회피패링
+                    {
+                        if (tHit < 0.1f && p.dodgeT <= 0f) p.PressDodge(Vector3.Cross(Vector3.up, G.Flat(a.vel).normalized));
+                    }
+                    else if (tHit < 0.22f && p.botHold) p.botHold = false;
                     else if (tHit < 0.22f && (!p.parryOn || p.parryHit)) p.PressParry();
                 }
                 else if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && p.charged)

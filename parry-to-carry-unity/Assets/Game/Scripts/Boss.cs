@@ -22,6 +22,8 @@ namespace Ptc
         const float SCALE = 2.4f;
         const float REACH = 3.7f;          // 단검에 맞는 거리
         const float PARRY_REACH = 4.6f;    // 패링 판정 거리(넉넉하게, 방향 무관)
+        /// 패링 판정에 쓰는 거리: 유수검 회피패링은 회피를 시작한 자리로도 봄
+        float Reach(Player p) => G.Flat(p.ParrySpot(transform.position) - transform.position).magnitude;
         const float RANGED_D = 7f;
         const float PHASE2_K = 0.6f;
         const float SPIN_R = 3.6f;
@@ -81,6 +83,8 @@ namespace Ptc
         /// 난타 중 공중에 떠 있는 정도(0 = 땅, 1 = 내려찍기 전 높이). 카메라가 올려다볼 때 씀.
         public float AirK => state == "barrage" ? Mathf.Clamp01(transform.position.y / AIR_H) : 0f;
         public override bool Telegraphing => IsThreat;
+        /// 곧 공격을 고름(봇이 미리 기를 모으는 때)
+        public bool AboutToAct => state == "chase" && actionCd < 0.35f;
 
         /// 다음 타격까지 남은 시간(봇 · 화면 경고용). 단검 투척은 화살 쪽에서 다룸.
         public override float HitIn
@@ -248,7 +252,7 @@ namespace Ptc
         /// 손 · 몸 자세를 목표 자세로 부드럽게(타격 순간은 poseRate를 높여 휙)
         void LateUpdate()
         {
-            if (dead || body == null) return;
+            if (dead || body == null || Clock.Frozen(this)) return;
             if (turning > 0) Turn();
             float dt = Time.deltaTime;
             float k = 1f - Mathf.Exp(-poseRate * dt);
@@ -572,7 +576,7 @@ namespace Ptc
                 }
                 CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, mv == "slash_l" ? -1f : 1f, 3.6f, true, false);
                 Sfx.Play("slash_big", Random.Range(0.75f, 0.85f), -2f);
-                if (d < PARRY_REACH && p.TryParry(AimPoint)) { parried = true; knock = -to.normalized * 2.2f; }
+                if (Reach(p) < PARRY_REACH && p.TryParry(AimPoint)) { parried = true; knock = -to.normalized * 2.2f; }
                 else if (d < REACH && (d < 1.2f || Vector3.Dot(Fwd, to / Mathf.Max(d, 0.01f)) > 0f)) p.Hurt(transform.position, 1);
             }
             else
@@ -586,7 +590,7 @@ namespace Ptc
                 Fx.Burst(transform.position + Vector3.up, YELLOW, 16, 9f, 0.09f, 0.5f);
                 Sfx.Play("smash", 0.7f);
                 M.AddShake(0.6f);
-                if (d < SPIN_R + 0.3f)
+                if (Reach(p) < SPIN_R + 0.3f)
                 {
                     // 회심의 방패 + 차징 패링이면 강공격(회전 베기)도 받아냄 → 크게 휘청(반격 기회)
                     if (p.TryParry(AimPoint, true))
@@ -856,7 +860,8 @@ namespace Ptc
             float lat = (rel - chargeDir * along).magnitude;
             bool inLane = lat < CHARGE_W * 0.5f + 0.45f && along > -0.5f && along < chargeStop + 2.6f;
             float d = G.Flat(p.transform.position - transform.position).magnitude;
-            if ((inLane || d < PARRY_REACH) && d < PARRY_REACH + 1f && p.TryParry(AimPoint))
+            float pd = Reach(p);
+            if ((inLane || pd < PARRY_REACH) && pd < PARRY_REACH + 1f && p.TryParry(AimPoint))
             {
                 chargeParried = true;
                 knock = -chargeDir * 7f;   // 크게 튕겨남(슈퍼아머라 어질어질은 없음)
@@ -982,6 +987,7 @@ namespace Ptc
 
         const int RAIN_SETS = 5;
         const float RAIN_GAP = 0.55f, RAIN_DOUBLE_GAP = 0.8f;
+        const float RAIN_GAP_FLOW = 0.3f;   // 유수검은 회피가 2초에 한 칸: 노란 단검비가 1.85초마다 이어지면 두 번째를 피할 수 없어 조금 더 쉼
         readonly List<string> rainPlan = new List<string>();
         public readonly List<string> rainLog = new List<string>();
         readonly List<MonoBehaviour> rainLive = new List<MonoBehaviour>();
@@ -998,6 +1004,7 @@ namespace Ptc
             state = "rain";
             t = 0f;
             rainLog.Clear();
+            Flow.RainStart();
             Vanish();
             // 보이지 않는 동안은 플레이어와 가장 먼 곳에 숨어 있음(부딪히지 않게)
             var pp = M.player.transform.position;
@@ -1053,7 +1060,7 @@ namespace Ptc
                 rainLive.Add(DaggerRain.Spawn(this, "red", first, 0));
                 rainLive.Add(DaggerRain.Spawn(this, "red", first + RAIN_DOUBLE_GAP, 1));   // 두 번째 고리는 조금 더 높고 넓게
             }
-            rainWait = RAIN_GAP;
+            rainWait = RAIN_GAP + (Flow.On ? RAIN_GAP_FLOW : 0f);
         }
 
         // ───────── 최후의 발악(체력 0): 패링 전용 난타 12번 + 마지막 일격 → 쓰러짐 → 좌클릭 연타

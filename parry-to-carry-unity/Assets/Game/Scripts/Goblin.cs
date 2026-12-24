@@ -220,7 +220,7 @@ namespace Ptc
                 Fx.Burst(transform.position + Vector3.up * 0.6f, new Color(1f, 0.86f, 0.3f), 14, 8f, 0.08f, 0.5f);
                 M.AddShake(0.5f);
                 M.FovKick(0.4f);
-                if (d < SPIN_R + 0.3f)
+                if (G.Flat(p.ParrySpot(transform.position) - transform.position).magnitude < SPIN_R + 0.3f)
                 {
                     // 회심의 방패 + 차징 패링이면 회전베기도 패링처럼 받아냄
                     if (p.TryParry(transform.position + Vector3.up * 0.8f, true)) { Parried(); LogStrike(d, hurt0, par0); return; }
@@ -249,7 +249,8 @@ namespace Ptc
             CartoonFx.EnemySlash(transform.position + Vector3.up * 0.8f, yaw, swingDir, 2.8f, false, false);
             Sfx.Play("slash", pitch);
             // 패링 판정은 넉넉하게(3.6m, 방향 무관), 맞는 판정은 3.0m 앞쪽
-            if (d < 3.6f && p.TryParry(transform.position + Vector3.up * 0.8f)) return true;
+            float pd = G.Flat(p.ParrySpot(transform.position) - transform.position).magnitude;   // 유수검 회피패링은 회피를 시작한 자리로도 봄
+            if (pd < 3.6f && p.TryParry(transform.position + Vector3.up * 0.8f)) return true;
             if (d < 3f && (d < 0.6f || Vector3.Dot(Fwd, to / d) > 0.1f)) p.Hurt(transform.position, 1);
             return false;
         }

@@ -66,7 +66,8 @@ namespace Ptc
             // 화면 주사율에 맞춤: 120 고정이면 170Hz 화면에서 어떤 장면은 한 번, 어떤 장면은 두 번 보여 덜컥거림
             QualitySettings.vSyncCount = 1;
             Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
-            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal" }) stats[k] = 0;
+            foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal", "clock_stop", "clock_held", "clock_fast", "clock_wound", "clock_guard", "clock_back",
+                "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_chain" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -122,6 +123,10 @@ namespace Ptc
             camRig.position = player.transform.position + Vector3.up * 1.1f;
         }
 
+        const float SATURATION = 8f, STOP_SATURATION = -58f;   // 태엽 정지 중에는 색이 빠짐
+        ColorAdjustments grade;
+        float stopK;
+
         /// 포스트 프로세싱: 템플릿의 전역 볼륨이 있으면 그대로 두고 블룸·톤매핑·비네트만 맞춤
         void EnsureVolume()
         {
@@ -138,7 +143,8 @@ namespace Ptc
             if (!prof.TryGet(out Tonemapping tm)) tm = prof.Add<Tonemapping>(true);
             tm.active = true; tm.mode.Override(TonemappingMode.Neutral);
             if (!prof.TryGet(out ColorAdjustments ca)) ca = prof.Add<ColorAdjustments>(true);
-            ca.active = true; ca.postExposure.Override(0.25f); ca.saturation.Override(8f);
+            ca.active = true; ca.postExposure.Override(0.25f); ca.saturation.Override(SATURATION);
+            grade = ca;
             if (!prof.TryGet(out Vignette vg)) vg = prof.Add<Vignette>(true);
             vg.active = true; vg.intensity.Override(0.25f);
             foreach (var c in prof.components)
@@ -179,6 +185,9 @@ namespace Ptc
             equipped.Clear();   // 쓰러지면 유물을 모두 잃음
             lineage = null; engr.Clear(); resCount = 0; engrFloor = -1; huddle = false;   // 계열 · 각인도 모두 잃음
             Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
+            Clock.ResetRun();
+            Flow.ResetRun();
+            player.ApplyLineageLook(null);
             CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
             slotsOpen = 0;
             player.ResetState();
@@ -221,6 +230,7 @@ namespace Ptc
                 if (pickFloor != floor) { floor = pickFloor; EnterFloor(); }   // 출발 층을 바꿨으면 그 층에서 시작
                 lineage = Lineage.ORDER[i];
                 var li = Lineage.LIST[lineage];
+                player.ApplyLineageLook(lineage);
                 hud.Banner(li.name, li.role, li.color, 1.2f);
                 if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
             }, steps);
@@ -338,6 +348,8 @@ namespace Ptc
             if (finale) Destroy(finale.gameObject);
             finale = null;
             finisherOn = false; hud.ShowFinisher(false);
+            Clock.EnterFloor();
+            Flow.EnterFloor();
             player.parryOnly = false; player.finisher = false;
             SetBossMood(false, true);
             arrows.Clear(); waves.Clear();
@@ -476,6 +488,8 @@ namespace Ptc
             RenderSettings.ambientLight = Color.Lerp(Level.AMB, Level.AMB_MOOD, e);
             RenderSettings.fogColor = Color.Lerp(Level.FOG, Level.FOG_MOOD, e);
             if (level != null) level.MoodTo(e);   // 돔 · 안개 · 햇빛도 함께
+            stopK = Mathf.MoveTowards(stopK, Clock.Stopped ? 1f : 0f, rd / 0.16f);
+            if (grade) grade.saturation.value = Mathf.Lerp(SATURATION, STOP_SATURATION, stopK);
         }
 
         /// 최종 단검비의 파란 단검을 막을 때마다: 작은 불꽃 · 묵직한 '챙' · 은은한 흔들림(박자 유지를 위해 멈칫 · 슬로우 없음)
@@ -673,6 +687,7 @@ namespace Ptc
                 UpdateTokens(dt);
                 UpdateSlots();
                 if (state == "play" && !Paused) { Echo.UpdatePull(player, dt); Blood.Update(dt); }   // 메아리 「끌림」 · 혈인 혈흔 시간
+                if (!Paused) { Clock.Update(dt); Flow.Update(dt); }   // 태엽 정지 · 풀린 태엽 · 역행 기억, 유수검 유수 상태
                 var pp = player.transform.position;
                 // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘
                 if (!prepDone && D.doorCell.x >= 0 && pp.z - level.doorPos.z > 1.6f) ClosePrep();
@@ -818,6 +833,7 @@ namespace Ptc
 
         void UpdateTokens(float dt)
         {
+            if (Clock.Stopped) return;   // 태엽 정지 중에는 공격 차례도 멈춤
             tokens.RemoveAll(e => e == null || e.dead || !e.hasToken);
             meleeRest -= dt;
             tokenGap -= dt;
@@ -980,6 +996,9 @@ namespace Ptc
             else { AddShake(0.15f); FovKick(0.15f); Hitstop(0.1f); }
         }
 
+        /// 빠르게 이어 치는 공격(태엽 풀린 태엽 · 유수검 흘려베기): 박자가 끊기지 않게 멈칫을 짧게
+        public void HitFeel(float shake, float stop) { AddShake(shake); FovKick(shake); Hitstop(stop); }
+
         public void OnPlayerHurt(int dmg)
         {
             stats["hurt"]++;
@@ -996,6 +1015,8 @@ namespace Ptc
         void PlayerDied()
         {
             state = "dead";
+            Clock.EndStop();
+            Flow.EnterFloor();
             player.inputEnabled = false;
             player.PlayDeath();
             ResetTime();

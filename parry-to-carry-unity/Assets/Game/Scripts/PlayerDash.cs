@@ -36,7 +36,7 @@ namespace Ptc
                 if (!dashOut) DashLaunch(dodgeDir);
                 float k = Mathf.Clamp01(dodgeT / (DODGE_TIME - DODGE_GATHER));
                 squash = -0.2f * k; lean = 0.5f * k;
-                v = dodgeDir * DODGE_SPEED * (0.3f + 0.7f * k);
+                v = dodgeDir * DODGE_SPEED * Flow.DodgeMul * (0.3f + 0.7f * k);   // 유수검 긴 물길 +20%
             }
             visRotX = -lean * local.z; visRotZ = -lean * local.x;
             return v;

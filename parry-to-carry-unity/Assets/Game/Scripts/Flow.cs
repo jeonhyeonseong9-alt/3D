@@ -1,0 +1,181 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Ptc
+{
+    /// 유수검 계열(기획서 「계열과 각인 · 유수검」). 규칙과 시간은 여기, 플레이어 동작은 PlayerFlow.cs, 그림은 FlowFx.cs.
+    /// 회피가 2칸 → 1칸(2초에 한 칸). 대신 빨간 공격이 닿기 직전에 회피하면 회피패링 → 흘려베기(좌클릭) 충전.
+    /// 유수공격(흘려베기 · 파문찌르기)이 맞으면 [유수]: 1초 안에 회피 → 0.7초 안에 유수공격 → … 을 번갈아 이어 감.
+    ///   유수 중에는 스태미나가 저절로 안 차고 유수공격을 쓸 때마다 1칸 참. 회피하면 흘려베기가 충전되고,
+    ///   흘려베기가 맞을 때마다 파문 +1. 파문 3개면 우클릭이 파문찌르기(모자라면 아무 일도 없음, 패링 · 회피패링 불가).
+    ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
+    /// 유수 밖에서 받은 충전 · 파문은 4초 안에 써야 함.
+    /// 각인: 긴 물길(회피 거리 +20%) · 불어나는 물(유수에서 흘려베기를 맞힐 때마다 다음 흘려베기 +2, 최대 +10)
+    ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(유수에서 이동 속도 +40%).
+    /// 공명 「수룡」: 노란 강공격도 회피패링. 성공하면 파문이 바로 3개.
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public static partial class Flow
+    {
+        public const float REGEN = 2f;                              // 회피 1칸이 차는 시간
+        public const float DODGE_WAIT = 1f, ATTACK_WAIT = 0.7f;     // 유수: 유수공격이 맞은 뒤 회피까지 · 회피가 끝난 뒤 유수공격까지
+        public const float KEEP = 4f;                               // 유수 밖에서 받은 충전 · 파문이 남는 시간
+        public const int RIPPLE_MAX = 3, SWELL = 2, SWELL_MAX = 10;
+        public const float LONG_K = 1.2f, RAPID_K = 1.4f, WET_R = 0.9f;
+        public static readonly Vector2Int DMG_SLASH = new Vector2Int(11, 15), DMG_STAB = new Vector2Int(35, 47), DMG_WET = new Vector2Int(7, 9);
+
+        public static bool on;                // [유수] 상태
+        public static bool slash;             // 흘려베기 충전
+        public static int ripple, swell;      // 파문 스택 · 불어나는 물로 오른 대미지
+        public static float limit, limitMax;  // 유수: 다음 행동까지 남은 시간
+        public static int chain;              // 이번 유수에서 이어 간 흘려베기 수(기록용)
+        static float slashT, rippleT;         // 유수 밖에서 받은 충전 · 파문이 사라지기까지
+        static bool evade;                    // 유수 밖에서 시작한 회피(회피패링이 됨)
+        static readonly HashSet<Enemy> wet = new HashSet<Enemy>();   // 이번 회피에서 잔물결이 이미 닿은 적
+
+        static GameMain M => GameMain.I;
+        public static bool On => M != null && M.lineage == Lineage.FLOW;
+        /// 단검비 · 최후의 발악 · 최종 공격: 벨 적이 없고 패링만 해야 하니 우클릭은 늘 패링
+        static bool Blocked => M.player.parryOnly || M.player.finisher || M.rains.Count > 0 || (M.finale != null && !M.finale.done);
+        public static bool Evading(Player p) => On && evade && !on && p.dodgeT > 0f;
+        public static float DodgeMul => On && M.HasEngr(Lineage.F_LONG) ? LONG_K : 1f;
+        public static float SpeedMul => on && On && M.HasEngr(Lineage.F_RAPID) ? RAPID_K : 1f;
+
+        public static void ResetRun() { EnterFloor(); }
+        public static void EnterFloor() { Clear(); evade = false; wet.Clear(); FlowFx.FeetOff(); }
+
+        static void Clear() { on = false; slash = false; ripple = swell = chain = 0; limit = 0f; slashT = rippleT = 0f; }
+
+        // ───────── 회피 · 회피패링
+
+        public static void OnDodge(Player p)
+        {
+            if (!On) return;
+            evade = !on;   // 유수 중의 회피는 그냥 무적 구르기
+            if (!on) return;
+            slash = true;
+            wet.Clear();
+            Limit(Player.DODGE_TIME + ATTACK_WAIT);
+            FlowFx.Splash(p.transform.position + Vector3.up * 0.3f, -p.DodgeDir, 7);
+        }
+
+        /// 회피하는 동안 공격이 닿음: 유수 밖에서 시작한 회피면 회피패링(노란 강공격은 공명 「수룡」이 있어야)
+        public static bool TryEvade(Player p, Vector3 from, bool heavy)
+        {
+            if (!Evading(p) || (heavy && !M.Resonance)) return false;
+            slash = true; slashT = KEEP;
+            if (heavy) { ripple = RIPPLE_MAX; rippleT = KEEP; M.stats["flow_evade_y"]++; }
+            M.stats["flow_evade"]++;
+            FlowFx.Evade(p, heavy);
+            p.EvadeParry(from, heavy);
+            if (M.botOn) Debug.Log($"PTC_FLOW evade heavy={heavy} ripple={ripple}");
+            return true;
+        }
+
+        // ───────── 유수공격
+
+        /// 우클릭을 유수검이 가져가면 true: 파문 3개면 파문찌르기, 유수 중에 모자라면 아무 일도 없음
+        public static bool RightClick(Player p)
+        {
+            if (!On || Blocked) return false;
+            if (ripple >= RIPPLE_MAX || (on && ripple == RIPPLE_MAX - 1 && p.FlowSwing)) { p.PressStab(); return true; }
+            return on;
+        }
+
+        /// 유수공격을 휘두르기 시작함(stab = 파문찌르기)
+        public static void OnAttack(Player p, bool stab)
+        {
+            if (stab) ripple = 0; else slash = false;
+            M.stats[stab ? "flow_stab" : "flow_slash"]++;
+            if (!on) return;
+            p.stamina = 1f;       // 유수: 유수공격을 쓸 때마다 회피 1칸
+            Limit(0.8f);          // 휘두르는 동안은 기다려 줌(맞거나 빗나가면 바로 정해짐)
+        }
+
+        /// 유수공격이 닿기 전에 패링하거나 맞아서 끊김: 충전을 돌려줌(남은 시간은 그대로)
+        public static void Refund(bool stab)
+        {
+            if (!On) return;
+            if (stab) ripple = RIPPLE_MAX; else slash = true;
+            if (M.botOn) Debug.Log($"PTC_FLOW swing cancelled stab={stab}");
+        }
+
+        /// 유수공격이 맞았는지 정해짐
+        public static void OnHit(Player p, bool stab, bool hit)
+        {
+            if (!hit) { if (on) End("miss"); return; }
+            if (!on) Enter(p);
+            else if (!stab)
+            {
+                chain++;
+                if (chain > M.stats["flow_chain"]) M.stats["flow_chain"] = chain;
+                if (ripple < RIPPLE_MAX && ++ripple == RIPPLE_MAX) { Sfx.Play("glint", 1.25f, -4f); FlowFx.Ready(p); }
+                if (M.HasEngr(Lineage.F_SWELL)) swell = Mathf.Min(swell + SWELL, SWELL_MAX);
+            }
+            Limit(DODGE_WAIT);
+        }
+
+        static void Limit(float t) { limit = limitMax = t; }
+
+        static void Enter(Player p)
+        {
+            on = true; swell = chain = 0;
+            p.stamina = 1f;
+            M.stats["flow_in"]++;
+            FlowFx.Enter(p);
+            if (M.botOn) Debug.Log("PTC_FLOW enter");
+        }
+
+        /// 유수가 끝남: 쓰지 않은 충전 · 파문 · 오른 대미지가 모두 사라짐
+        public static void End(string why)
+        {
+            if (!on) return;
+            if (M.botOn) Debug.Log($"PTC_FLOW end why={why} chain={chain} ripple={ripple}");
+            Clear();
+            Sfx.Play("vanish", 1.5f, -9f);
+        }
+
+        /// 녹타가 사라지며 단검비가 시작됨: 벨 적이 없어 유수가 끝남. 유수 중에는 회피가 저절로 안 차서 빈 채로 끝날 수 있는데
+        /// 곧바로 노란 단검비(회피로만 피함)가 올 수 있으니 회피 1칸을 바로 채워 줌
+        public static void RainStart()
+        {
+            if (!On) return;
+            End("scene");
+            M.player.stamina = Mathf.Max(M.player.stamina, 1f);
+        }
+
+        // ───────── 매 프레임(게임 시간)
+
+        public static void Update(float dt)
+        {
+            if (!On) return;
+            var p = M.player;
+            if (on)
+            {
+                limit -= dt;
+                if (p.hp <= 0 || Blocked) End("scene");
+                else if (limit <= 0f) End("late");
+            }
+            else
+            {
+                if (slash && (slashT -= dt) <= 0f) slash = false;
+                if (ripple > 0 && (rippleT -= dt) <= 0f) ripple = 0;
+            }
+            if (on && p.dodgeT > 0f && M.HasEngr(Lineage.F_WET)) Wet(p);
+            FlowFx.Feet(p.transform.position, on ? Mathf.Clamp01(limit / limitMax) : 0f, ripple);
+        }
+
+        /// 잔물결: 유수에서 회피하며 스친 적(한 번 구를 때 적마다 한 번). 유수공격이 아니라 스태미나는 안 참.
+        static void Wet(Player p)
+        {
+            foreach (var e in M.enemies.ToArray())
+            {
+                if (e == null || e.dead || wet.Contains(e)) continue;
+                if (G.Flat(e.transform.position - p.transform.position).magnitude > WET_R + e.radius) continue;
+                wet.Add(e);
+                M.stats["flow_wet"]++;
+                Blood.Hit(e, G.Roll(DMG_WET), p.DodgeDir, false);
+                FlowFx.Splash(e.AimPoint, p.DodgeDir, 6);
+            }
+        }
+    }
+}

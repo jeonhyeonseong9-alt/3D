@@ -216,6 +216,8 @@ namespace Ptc
         {
             float dt = Time.deltaTime;
             if (dead || dt <= 0f) return;
+            if (Clock.Frozen(this)) { FrozenStep(dt); return; }   // 태엽 정지: 그 자리에 굳음
+            if (frozen) { frozen = false; flash = Mathf.Max(flash, 0.35f); }   // 풀리는 순간 번쩍(몸 빛도 되돌아옴)
             if (noAtkT > 0f) noAtkT -= dt;
             if (flinchT > 0f) flinchT -= dt;
             transform.rotation = Quaternion.Euler(0, yaw * Mathf.Rad2Deg, 0);
@@ -225,6 +227,21 @@ namespace Ptc
             if (!hasToken) waitT += dt;
             Tick(dt);
         }
+
+        bool frozen;
+
+        /// 태엽 정지 중: 움직이지 않고 체력 막대와 맞은 번쩍임만. 몸은 차가운 빛으로 굳음.
+        void FrozenStep(float dt)
+        {
+            frozen = true;
+            hpShown = Mathf.Max(hp, 0) / (float)Mathf.Max(maxHp, 1);
+            hpTrail = trail.Step(hpShown, Time.unscaledDeltaTime);
+            flash = Mathf.Max(flash - dt * 6f, 0f);
+            for (int i = 0; i < flashMats.Count; i++) flashMats[i].SetColor("_EmissionColor", flashBase[i] + ClockFx.FREEZE * 0.22f + Color.white * flash * 0.7f);
+        }
+
+        /// 정지 중에 맞음: 대미지는 나중에 들어가고 번쩍이기만
+        public void HeldFlash() { flash = 1f; }
 
         /// 하위 클래스의 행동(보초 · 경직이 아닐 때만 불림)
         protected abstract void Tick(float dt);

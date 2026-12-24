@@ -24,10 +24,11 @@ namespace Ptc
         /// 다음 평타를 받는 시점. 부가 능력 콤보 휘두르기는 조금 빨리 이어짐(0.32 → 0.25초).
         float Chain => Blood.Awakened && !atkBig && !atkSpin ? 0.25f : ATK_CHAIN;
 
-        /// E: 피로 물든
+        /// E: 혈인 = 피로 물든, 태엽 = 정지
         public void PressFrenzy()
         {
             if (parryOnly || finisher || hp <= 0) return;
+            if (Clock.On) { Clock.UseStop(this); return; }
             Blood.UseFrenzy(this);
         }
 
