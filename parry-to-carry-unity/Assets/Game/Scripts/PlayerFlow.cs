@@ -5,11 +5,13 @@ namespace Ptc
     /// 유수검 쪽 플레이어: 회피패링 판정 자리, 흘려베기(적 앞으로 미끄러지며 벰), 파문찌르기(길고 좁은 찌르기), 물 검.
     public partial class Player
     {
-        const float SLASH_REACH = 2.9f, SLASH_GLIDE = 4.6f, STAB_REACH = 5.6f, STAB_HALF = 0.9f;
+        const float SLASH_REACH = 3.9f, SLASH_GLIDE = 4.6f, STAB_REACH = 6.2f, STAB_HALF = 1.25f;
+        const float STAB_DASH = 3f, STAB_DASH_V = 20f;   // 파문찌르기와 함께 앞으로 돌진: 거리 · 빠르기(처음부터 끝까지 같은 빠르기)
         const int K_SLASH = 5, K_STAB = 6;   // atkKind
 
         Vector3 dodgeFrom;              // 회피를 시작한 자리
         float glideT; Vector3 glideV;   // 유수공격: 맞는 순간까지 미끄러져 들어감
+        bool stabDash, glideCut;        // 파문찌르기 돌진 중 · 이번 프레임에 돌진이 끝남
         float dodgeBuf, stabBuf;        // 유수공격이 닿기 직전에 누른 회피 · 우클릭
         Vector3 dodgeBufDir;
         float flowSide = 1f;            // 흘려베기는 좌우로 번갈아
@@ -35,7 +37,9 @@ namespace Ptc
             parryBuffer = 0f;   // 구르는 동안 눌러 둔 패링이 뒤늦게 나와 흘려베기를 끊지 않게
             if (heavy) M.stats["heavy_parry"]++;
             Face(from);
-            M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy);
+            CartoonFx.wet = true;   // 패링 섬광도 물빛으로
+            try { M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy); }
+            finally { CartoonFx.wet = false; }
         }
 
         /// 흘려베기: best 앞까지 미끄러지며 벰
@@ -46,7 +50,7 @@ namespace Ptc
             atkSpin = atkBig = atkFast = false; atkBonus = 0;
             atkKind = K_SLASH;
             flowSide = -flowSide; atkDir = flowSide;
-            BeginSwing(0f, 1.45f);
+            BeginSwing(0.05f, 1.8f);   // 누르고 0.08초 뒤에 닿음(예전 0.14초)
             Glide(best, 1.2f, SLASH_GLIDE);
         }
 
@@ -57,17 +61,17 @@ namespace Ptc
             if (dodgeT > DODGE_TIME * 0.5f || FlowSwing) { stabBuf = 0.35f; return; }
             if (dodgeT > 0f) { dodgeT = 0f; dodgeRec = 0f; }
             stabBuf = 0f; parryBuffer = 0f; parryOn = false; cwinT = 0f;
-            var best = AimEnemy(STAB_REACH + 1.6f);
+            AimEnemy(STAB_DASH + STAB_REACH);
             Flow.OnAttack(this, true);
             atkSpin = atkBig = atkFast = false; atkBonus = 0;
             atkKind = K_STAB; atkDir = 1f;
-            BeginSwing(0f, 1.15f);
-            Glide(best, 2.6f, 2.4f);
+            BeginSwing(0.06f, 1.15f);   // 누르고 0.12초 뒤에 찌르며 돌진
         }
 
         /// 맞는 순간까지 대상 앞(gap)으로 미끄러짐. 대상이 없으면 앞으로 조금.
         void Glide(Enemy e, float gap, float max)
         {
+            stabDash = false;
             var dir = Forward; float len = 1.2f;
             if (e)
             {
@@ -98,7 +102,7 @@ namespace Ptc
                 var to = G.Flat(e.transform.position - transform.position);
                 float d = to.magnitude;
                 if (d > SLASH_REACH + e.radius || (d > 0.6f && Vector3.Dot(fwd, to / d) < 0f)) continue;
-                Blood.Hit(e, G.Roll(Flow.DMG_SLASH) + Flow.swell, fwd, false);
+                WetHit(e, G.Roll(Flow.DMG_SLASH) + Flow.swell, fwd, false);
                 FlowFx.Splash(e.AimPoint, fwd, 7);
                 hit = true;
             }
@@ -115,24 +119,33 @@ namespace Ptc
             return best;
         }
 
+        /// 유수공격 대미지: 타격 이펙트를 물빛 물보라로
+        static void WetHit(Enemy e, int dmg, Vector3 dir, bool big)
+        {
+            CartoonFx.wet = true;
+            try { Blood.Hit(e, dmg, dir, big, heavy: big); }
+            finally { CartoonFx.wet = false; }
+        }
+
+        /// 찌르는 순간 돌진이 시작되고, 돌진할 길까지 한 번에 판정
         void DoStab()
         {
             var fwd = Forward;
-            EndGlide();
-            push += fwd * 4f;
+            stabDash = true; glideCut = false;
+            glideV = fwd * STAB_DASH_V; glideT = STAB_DASH / STAB_DASH_V;
+            const float LANE = STAB_DASH + STAB_REACH;
             bool hit = false;
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 float along = Vector3.Dot(to, fwd), lat = Mathf.Abs(Vector3.Dot(to, new Vector3(fwd.z, 0, -fwd.x)));
-                if (along < -0.3f || along > STAB_REACH + e.radius || lat > STAB_HALF + e.radius) continue;
-                Blood.Hit(e, G.Roll(Flow.DMG_STAB), fwd, true, heavy: true);
-                CartoonFx.BigHit(e.AimPoint);
+                if (along < -0.3f || along > LANE + e.radius || lat > STAB_HALF + e.radius) continue;
+                WetHit(e, G.Roll(Flow.DMG_STAB), fwd, true);
                 hit = true;
             }
-            FlowFx.Stab(transform.position + Vector3.up * 0.8f, fwd, STAB_REACH);
-            CartoonFx.WindLine(transform.position + fwd * 0.6f, transform.position + fwd * STAB_REACH * 1.1f, 0.8f, true);
+            FlowFx.Stab(transform.position + Vector3.up * 0.8f, fwd, LANE);
+            CartoonFx.WindLine(transform.position + fwd * 0.6f, transform.position + fwd * LANE, 1.1f, true);
             Sfx.Play("smash", 1.3f, -2f);
             if (M.botOn) Debug.Log($"PTC_FLOW stab hit={hit} near={NearD():0.0}");
             Flow.OnHit(this, true, hit);

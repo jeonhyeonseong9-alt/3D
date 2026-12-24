@@ -7,7 +7,9 @@ namespace Ptc
     /// 방향: 번지는 빛 대신 납작한 색면 3단(경계는 망점) + 얇은 잉크, 흐려지지 않고 파먹혀 조각나며 사라짐.
     public partial class CartoonFx : MonoBehaviour
     {
-        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11, PUFF = 12, GUST = 13, SHOCK = 14, SONIC = 15;
+        const int IMPACT = 0, RING = 1, GLINT = 2, CUT = 3, SLASH = 4, FOCUS = 5, MOON = 6, SPLAT = 7, STREAK = 8, GATHER = 9, CRACK = 10, VORTEX = 11, PUFF = 12, GUST = 13, SHOCK = 14, SONIC = 15, WAVE = 16, SPLASH = 17;
+
+        internal static bool wet;   // 유수검이 때리는 동안: 모든 색을 물빛으로, 가시 별은 물보라로
 
         internal class Item { public Transform t; public MeshRenderer r; public MeshFilter f; public Material m; public float age, dur, delay, head, len, width, held, lag; public Vector3 vel, off; public Transform follow; }
         readonly List<Item> live = new List<Item>();
@@ -72,6 +74,11 @@ namespace Ptc
             {
                 core = Blood.PALE; main = layer == 0 ? Blood.CRIMSON : Blood.SCARLET; deep = shape == FOCUS ? Blood.PALE : layer == 0 ? Blood.WINE : BLOOD_DEEP;
             }
+            if (wet && !raw)
+            {
+                core = FlowFx.PALE; main = layer == 2 ? FlowFx.PALE : FlowFx.WATER; deep = FlowFx.DEEP;
+                if (shape == IMPACT) shape = SPLASH;
+            }
             var it = I.free.Count > 0 ? I.free.Pop() : null;
             if (it == null)
             {
@@ -91,7 +98,7 @@ namespace Ptc
             m.SetFloat("_Shape", shape); m.SetFloat("_T", 0f); m.SetFloat("_Seed", Random.value);
             m.SetColor("_C0", core); m.SetColor("_C1", main); m.SetColor("_C2", deep);
             m.SetFloat("_InkW", Mathf.Clamp(0.03f / size, 0.008f, 0.03f));   // 크기가 달라도 선 굵기는 비슷하게
-            bool flat = shape == SLASH || shape == MOON || shape == SPLAT || shape == STREAK || shape == CRACK || shape == VORTEX || shape >= GUST;   // 공간에 눕는 판(나머지는 화면을 봄)
+            bool flat = shape == SLASH || shape == MOON || shape == SPLAT || shape == STREAK || shape == CRACK || shape == VORTEX || shape >= GUST && shape != SPLASH;   // 공간에 눕는 판(나머지는 화면을 봄)
             m.SetFloat("_Bill", flat ? 0f : 1f);
             m.SetFloat("_ZT", flat ? 4f : 8f);
             m.SetFloat("_ZW", shape == GUST ? 1f : 0f); m.SetFloat("_Ste", shape == GUST ? 64f : 0f);   // 스텐실: 적의 바닥 예고가 연기 위로 보이게(Ptc/Signal)
@@ -128,7 +135,7 @@ namespace Ptc
 
         static Color BLOOD_DEEP = G.C("8a0f2c");
         static Color T(string hex) => G.C(hex);
-        static Color B(string hex) => Blood.Tint(G.C(hex));   // 조각(Fx.Burst) 색
+        static Color B(string hex) => Blood.Tint(wet ? FlowFx.WATER : G.C(hex));   // 조각(Fx.Burst) 색
         static Vector3 Near(Vector3 pos, float k)
         {
             var cam = Camera.main;
@@ -292,6 +299,17 @@ namespace Ptc
             if (Vector3.Dot(view, dir) < 0f) view = -view;
             it.t.rotation = Quaternion.FromToRotation(Vector3.up, Vector3.RotateTowards(dir, view, Mathf.Max(Vector3.Angle(dir, view) - 50f, 0f) * Mathf.Deg2Rad, 0f));
         }
+
+        /// 물창이 뚫고 지나간 물 고리
+        internal static void WaterRing(Vector3 at, Vector3 dir, float size, float delay)
+        {
+            var it = Draw(SONIC, at, size, 0.4f, Fx.C_WHITE, FlowFx.WATER, FlowFx.DEEP, 1, delay);
+            it.t.rotation = Quaternion.FromToRotation(Vector3.up, dir);
+        }
+
+        /// 물보라 한 덩이(화면을 봄)
+        internal static void WaterBurst(Vector3 at, float size, float dur, float delay) =>
+            Draw(SPLASH, Near(at, 0.4f), size, dur, Fx.C_WHITE, FlowFx.WATER, FlowFx.DEEP, 1, delay).m.SetVector("_P", new Vector4(11, 0, 0, 0));
 
         /// 바닥을 따라 번지는 땅울림(반지름 r까지)
         public static void GroundWave(Vector3 at, float r)
@@ -546,9 +564,9 @@ namespace Ptc
             }
             else if (kind == 3)   // 유수검 흘려베기: 청록 물결 + 안쪽 옅은 물결
             {
-                tr.a = Draw(SLASH, pos, radius * 1.06f, 0.26f, Fx.C_WHITE, FlowFx.WATER, FlowFx.DEEP, 1);
-                tr.b = Draw(SLASH, pos, radius * 0.78f, 0.28f, FlowFx.PALE, G.C("8ff2e6"), FlowFx.WATER, 0);
-                tr.a.width = 0.4f; tr.b.width = 0.26f; tr.lagB = 0.34f;
+                tr.a = Draw(WAVE, pos, radius * 1.2f, 0.34f, Fx.C_WHITE, FlowFx.WATER, FlowFx.DEEP, 1);
+                tr.b = Draw(WAVE, pos, radius * 0.84f, 0.38f, FlowFx.PALE, G.C("8ff2e6"), FlowFx.WATER, 0);
+                tr.a.width = 0.42f; tr.b.width = 0.3f; tr.lagB = 0.34f;
             }
             else
             {
@@ -569,9 +587,15 @@ namespace Ptc
             tr.head += Mathf.Max(d, 0f);
             float swept = tr.head - tr.start;
             // 칼은 시작하는 쪽이 높고 지나가며 낮아짐 → 궤적 판도 그쪽을 들어 올림
-            var rot = Quaternion.Euler(kind == 2 ? 0f : 4f, yaw * Mathf.Rad2Deg, kind == 2 ? 0f : -11f * tr.sign);
+            var rot = Quaternion.Euler(kind == 2 ? 0f : kind == 3 ? 1f : 4f, yaw * Mathf.Rad2Deg, kind == 2 ? 0f : (kind == 3 ? -5f : -11f) * tr.sign);   // 흘려베기는 넓어서 덜 기울임(끝이 바닥에 묻히지 않게)
             Set(tr.a, pos, rot, tr.sign, tr.head, Mathf.Min(swept + 0.15f, kind == 2 ? 5.2f : 2.9f));
             tr.yaw = yaw;
+            if (kind == 3 && Time.deltaTime > 0f)   // 칼끝에서 흩날리는 물방울
+            {
+                float a = yaw + tr.head * tr.sign;
+                var o = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a));
+                for (int i = 0; i < 2; i++) FlowFx.Drip(pos + o * tr.reach * Random.Range(0.7f, 1f), o * 3f + new Vector3(o.z, 0f, -o.x) * tr.sign * 5f + Vector3.up * Random.Range(1f, 3f), i == 0 ? FlowFx.WATER : FlowFx.PALE, Random.Range(0.06f, 0.12f));
+            }
             Set(tr.wind, new Vector3(pos.x, WIND_Y, pos.z), Quaternion.Euler(0f, yaw * Mathf.Rad2Deg, 0f), tr.sign, tr.head - WIND_LAG, Mathf.Clamp(swept - WIND_LAG, 0.05f, kind == 2 ? 5.7f : kind == 1 ? 3.3f : 2.4f));
             if (tr.b != null) Set(tr.b, pos - Vector3.up * 0.12f, rot, tr.sign, tr.head - tr.lagB, Mathf.Clamp(swept - tr.lagB, 0.05f, 4.4f));
         }
@@ -608,7 +632,7 @@ namespace Ptc
             if (I.free.Count + I.live.Count >= 28) return;
             var cam = Camera.main;
             var at = cam ? cam.transform.position + cam.transform.forward * 3f : Vector3.zero;
-            for (int i = 0; i < 28; i++) Draw(i % 16, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
+            for (int i = 0; i < 28; i++) Draw(i % 18, at, 0.001f, 0.05f, Color.black, Color.black, Color.black);
         }
     }
 }

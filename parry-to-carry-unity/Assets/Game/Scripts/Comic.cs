@@ -13,7 +13,7 @@ namespace Ptc
 
         /// 패링 성공: 맞부딪친 자리 조금 위에 기울어진 "PARRY!"가 쾅 박혔다가 옆으로 늘어나며 사라짐.
         /// small = 보스 난타처럼 연달아 막을 때(작고 짧게). 새 글자가 뜨면 앞 글자는 바로 지움.
-        public static void ParryText(Vector3 pos, bool charged, bool small = false)
+        public static void ParryText(Vector3 pos, bool charged, bool small = false, float scale = 1f)
         {
             if (_parryText) Destroy(_parryText.gameObject);
             var cam = Camera.main;
@@ -45,7 +45,7 @@ namespace Ptc
 
             float tilt = Random.Range(6f, 11f) * -side;
             t.transform.localRotation = Quaternion.Euler(0, 0, tilt);
-            float S = (small ? 1.05f : 1.6f) * (charged ? red ? 1.35f : 1.15f : 1f);
+            float S = scale * (small ? 1.05f : 1.6f) * (charged ? red ? 1.35f : 1.15f : 1f);
             if (red && charged && !small) RedParryBurst(l.transform.position, S, tilt);
             float hold = small ? 0.22f : 0.42f;
             var tr = l.transform;

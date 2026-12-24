@@ -4,7 +4,7 @@ using UnityEngine.Rendering;
 
 namespace Ptc
 {
-    /// 유수검 이펙트: 물방울 · 회피패링 물결 · 파문찌르기 물창 · 발밑의 파문 고리(파문 수 + 다음 행동까지 남은 시간) · 출렁이는 물줄기 메시.
+    /// 유수검 이펙트: 물방울 · 회피패링 물결 · 발밑의 파문 고리(파문 수 + 다음 행동까지 남은 시간) · 출렁이는 물줄기 메시.
     /// 납작한 색 + 얇은 잉크. 회전베기의 하늘 · 파랑과 구분되게 청록.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class FlowFx
@@ -19,7 +19,7 @@ namespace Ptc
             for (int i = 0; i < n; i++)
             {
                 var d = (dir + Random.insideUnitSphere * 0.8f).normalized;
-                Fx.Drop(pos + Random.insideUnitSphere * 0.15f, d * Random.Range(2.5f, 5.5f) + Vector3.up * Random.Range(1f, 3f), i % 3 == 0 ? PALE : i % 3 == 1 ? WATER : DEEP, Random.Range(0.06f, 0.11f));
+                Drip(pos + Random.insideUnitSphere * 0.15f, d * Random.Range(2.5f, 5.5f) + Vector3.up * Random.Range(1f, 3f), i % 3 == 0 ? PALE : i % 3 == 1 ? WATER : DEEP, Random.Range(0.06f, 0.11f));
             }
         }
 
@@ -29,7 +29,7 @@ namespace Ptc
             for (int i = 0; i < n; i++)
             {
                 float a = i * 6.283f / n;
-                Fx.Drop(at, new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * speed + Vector3.up * Random.Range(3.5f, 5.5f), i % 2 == 0 ? WATER : PALE, Random.Range(0.07f, 0.12f));
+                Drip(at, new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * speed + Vector3.up * Random.Range(3.5f, 5.5f), i % 2 == 0 ? WATER : PALE, Random.Range(0.07f, 0.12f));
             }
         }
 
@@ -39,8 +39,18 @@ namespace Ptc
             var at = p.transform.position + Vector3.up * 0.08f;
             Fx.Ring(at, WATER, heavy ? 3.6f : 2.4f, true);
             Crown(at + Vector3.up * 0.15f, heavy ? 16 : 10, heavy ? 3.6f : 2.6f);
+            CrownJets(at, heavy ? 12 : 9, heavy ? 1.1f : 0.85f, heavy ? 1.3f : 0.9f);
             Sfx.Play("pop", 1.5f, -6f);
             p.LookKick(1f);
+        }
+
+        /// 유수 중 회피: 지나간 자리에 낮은 물결이 차례로 솟음
+        public static void Wake(Vector3 at, Vector3 dir)
+        {
+            var side = Vector3.Cross(Vector3.up, dir);
+            at.y = 0f;
+            for (int i = 0; i < 6; i++)
+                Jet(at + dir * (0.4f + 0.5f * i) + side * (i % 2 == 0 ? 0.35f : -0.35f), -dir * 0.7f + side * (i % 2 == 0 ? 0.6f : -0.6f) + Vector3.up, 0.5f, 0.12f, 0.36f, 0.05f + 0.03f * i, i % 3 == 0);
         }
 
         /// [유수]에 들어감
@@ -50,6 +60,7 @@ namespace Ptc
             Fx.Ring(at, WATER, 3f, true);
             Tw.Run(null, 0.08f, null, () => Fx.Ring(at, Fx.C_WHITE, 2f, true));
             Crown(at + Vector3.up * 0.15f, 12, 3f);
+            CrownJets(at, 9, 0.9f, 0.8f);
             Sfx.Play("charge", 2.2f, -10f); Sfx.Play("pop", 1.2f, -5f);
             p.LookKick(1f);
         }
@@ -59,46 +70,6 @@ namespace Ptc
         {
             CartoonFx.Glint(p.Chest + Vector3.up * 0.6f, 0.9f, WATER);
             p.LookKick(1f);
-        }
-
-        /// 파문찌르기: 물창이 앞으로 확 뻗고, 지나간 자리에 고리 셋이 차례로 퍼짐
-        public static void Stab(Vector3 from, Vector3 dir, float reach)
-        {
-            var rot = Quaternion.FromToRotation(Vector3.up, dir);   // 원뿔(끝이 +y)을 앞으로 눕힘
-            foreach (var (r0, c, em, ext) in new[] { (0.26f, WATER, 0.35f, 1f), (0.12f, PALE, 0.8f, 1.05f) })
-            {
-                var m = Toon.Mat(c, c != PALE, em, 0.02f);
-                var g = Toon.AddMat(Fx.I.transform, Toon.Cyl(0f, 1f, 1f, 10), m, from, false);
-                var t = g.transform;
-                t.rotation = rot;
-                t.localScale = Vector3.zero;
-                Tw.Run(g, 0.34f, k =>
-                {
-                    float grow = G.EaseOutCubic(Mathf.Clamp01(k / 0.2f)), thin = 1f - G.EaseInQuad(Mathf.Clamp01((k - 0.25f) / 0.75f));
-                    float len = (reach - 0.35f) * ext * grow;
-                    t.position = from + dir * (0.35f + len * 0.5f);
-                    t.localScale = new Vector3(r0 * thin, len, r0 * thin);
-                }, () => { Object.Destroy(m); Object.Destroy(g.gameObject); });
-            }
-            for (int i = 0; i < 3; i++)
-            {
-                var at = from + dir * reach * (0.36f + 0.27f * i);
-                float size = 0.75f + 0.3f * i;
-                Tw.Run(null, 0.03f + 0.045f * i, null, () =>
-                {
-                    var m = Toon.Mat(WATER, true, 0.3f, 0.02f);
-                    var g = Toon.AddMat(Fx.I.transform, Toon.Torus(0.86f, 1f, 28, 8), m, at, false);
-                    var t = g.transform; t.rotation = rot;
-                    Tw.Run(g, 0.36f, k =>
-                    {
-                        float s = size * Mathf.Lerp(0.35f, 1.15f, G.EaseOutCubic(k)), thin = 1f - G.EaseInQuad(Mathf.Clamp01((k - 0.35f) / 0.65f));
-                        t.localScale = new Vector3(s, Mathf.Max(s * thin, 0.001f), s);
-                        m.SetFloat("_Alpha", thin);
-                    }, () => { Object.Destroy(m); Object.Destroy(g.gameObject); });
-                });
-            }
-            Splash(from + dir * reach, dir, 12);
-            for (int i = 0; i < 8; i++) Fx.Drop(from + dir * Random.Range(0.6f, reach), Random.insideUnitSphere * 2f + Vector3.up * 2f, i % 2 == 0 ? WATER : PALE, Random.Range(0.05f, 0.09f));
         }
 
         // ───────── 발밑: 바깥 고리 1~3개 = 파문, 안쪽 고리 = 유수에서 다음 행동까지 남은 시간(줄어듦)

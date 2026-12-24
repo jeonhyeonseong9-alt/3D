@@ -377,7 +377,7 @@ namespace Ptc
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
                 h = DashStep(dt);   // 웅크렸다가 튀어 나감
-            else if (glideT > 0f && atkT >= 0f) { glideT -= dt; h = glideV; }   // 유수공격: 적 앞으로 미끄러짐
+            else if (glideT > 0f && atkT >= 0f) { h = glideV * Mathf.Min(1f, glideT / dt); glideT -= dt; glideCut = stabDash && glideT <= 0f; }   // 유수공격: 적 앞으로 미끄러짐 · 파문찌르기 돌진
             else
             {
                 float mult = Flow.SpeedMul;   // 유수검 급류
@@ -395,6 +395,7 @@ namespace Ptc
             // 벽에 막힌 만큼은 속도에서 빼서(Godot move_and_slide처럼) 벽을 미는 관성이 쌓이지 않게
             var moved = G.Flat(transform.position - before) / dt;
             if (moved.magnitude < G.Flat(hv).magnitude * 0.98f) hv = moved;
+            if (glideCut) { glideCut = false; hv = push; }   // 돌진은 정한 거리에서 딱 멈춤
 
             faceT = Mathf.Max(faceT - dt, 0f);
             if (inputEnabled && faceT <= 0f && !parryOn && chargeT < 0f && cwinT <= 0f) targetYaw = M.camYaw;
@@ -477,6 +478,13 @@ namespace Ptc
                 float d = to.magnitude;
                 if (d < range && (d < 0.8f || Vector3.Dot(camFwd, to / d) > Mathf.Cos(75f * Mathf.Deg2Rad))) { range = d; best = e; }
             }
+            if (!best && Flow.on)   // 유수: 파문찌르기로 뚫고 지나간 뒤에도 이어 가게, 앞에 없으면 뒤쪽까지
+                foreach (var e in M.enemies)
+                {
+                    if (e == null || e.dead) continue;
+                    float d = G.Flat(e.transform.position - transform.position).magnitude;
+                    if (d < range) { range = d; best = e; }
+                }
             if (best) Face(best.transform.position);
             else if (inputEnabled) { targetYaw = M.camYaw; visYaw = targetYaw; }
             return best;
@@ -583,6 +591,7 @@ namespace Ptc
                 if (d > reach + e.radius) continue;
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
                 Blood.Hit(e, big ? DmgBig() : DmgNormal() + atkBonus, fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
+                if (!big) Clock.OnNormalHit(e);   // 태엽: 멈춘 적에게 평타 4번마다 단검
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
                 hit = true;
                 if (!e.dead) echo?.Add(e);
@@ -610,6 +619,7 @@ namespace Ptc
                 hit = true;
                 if (e.dead && fell == null) fell = e;
             }
+            if (hit) Clock.OnSpinHit(this);   // 태엽 정지 충전
             var c = transform.position + Vector3.up * 0.75f;
             float sr = SPIN_R * Blood.ReachMul;
             if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, atkDir, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, atkDir, false); }
@@ -766,7 +776,7 @@ namespace Ptc
             var spark = transform.position + Vector3.up * 0.95f + Forward * 0.55f;
             M.OnParry(spark, ch);
             Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
-            Clock.OnParry(this, ch);   // 태엽 정지 충전 · 되감기
+            Clock.OnParry(this, ch);   // 태엽 되감기
             return true;
         }
 
@@ -779,7 +789,7 @@ namespace Ptc
             {
                 EndCharge();
                 invuln = 0.5f; squash = 0.12f;
-                M.hud.PopText(Chest + Vector3.up, "막음!", ClockFx.BRASS, 0.8f);
+                Fx.ParryText(Chest + Vector3.up * 0.25f, false, true, 0.6f);   // 작은 노란 「PARRY!」(사용자 2026-12-24)
                 M.AddShake(0.25f);
                 return true;
             }

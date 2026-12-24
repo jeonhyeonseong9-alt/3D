@@ -8,7 +8,7 @@ Shader "Ptc/CartoonFx"
         _C1 ("Main", Color) = (1,0.8,0.3,1)
         _C2 ("Deep", Color) = (1,0.3,0.4,1)
         _Ink ("Ink", Color) = (0.1,0.07,0.16,1)
-        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex 12 Puff 13 Gust 14 Shock 15 Sonic", Float) = 0
+        _Shape ("0 Impact 1 Ring 2 Glint 3 Cut 4 Slash 5 Focus 6 Moon 7 Splat 8 Streak 9 Gather 10 Crack 11 Vortex 12 Puff 13 Gust 14 Shock 15 Sonic 16 Wave 17 Splash", Float) = 0
         _T ("Progress", Float) = 0
         _Seed ("Seed", Float) = 0
         _P ("Param (impact: 가시 수, slash: 몸통 폭 / 길이 / 도는 각)", Vector) = (9,0,0,0)
@@ -326,6 +326,47 @@ Shader "Ptc/CartoonFx"
                 tone = saturate((r - R + th) / max(2 * th, 1e-3)) * 1.1;
             }
 
+            // 물결 베기(유수검): 바깥은 말려 오르는 물마루와 흰 거품, 안은 흐르는 물살 줄. 꼬리와 끝은 찢어지지 않고 둥근 구멍이 뚫리며 방울로 흩어짐
+            void WaveCut(float2 p, out float d, out float tone)
+            {
+                float r = length(p), th = atan2(p.x, p.y), L = max(_P.y, 0.05) * (1 - 0.35 * _T);
+                float a = _P.z - th; a -= 6.2831853 * floor(a / 6.2831853);
+                float s = 1 - a / L, on = step(0.001, s) * step(s, 0.999);
+                float w = _P.x * min(1, 0.25 + L * 0.5) * pow(saturate(s), 0.75) * pow(saturate(a / min(0.6, L * 0.5)), 0.6);
+                float c = frac(a * 2.1 - _T * 0.6 + _Seed), crest = pow(c, 2.2) * saturate(1 - pow(c, 9));   // 한쪽으로 기운 물마루
+                float outR = 0.8 + 0.085 * crest * saturate(w * 6) + 0.05 * _T;
+                float inR = 0.8 - w * (0.9 + 0.2 * sin(a * 5 + _Seed * 6)) + 0.12 * _T;
+                d = min(r - inR, outR - r);
+                float hole = 0.62 * smoothstep(0.55, 0.05, s) + 0.95 * smoothstep(0.1, 1, _T);
+                d = min(d, (length(Cell(float2(r * 8, a * 2.4 + 3))) - hole) * 0.11);
+                float foam = 0.045 + 0.03 * sin(a * 9 + _Seed * 9) + 0.05 * crest;
+                float flow = abs(N2(float2(r * 13, a * 1.6 + _T * 2)) - 0.5);          // 물살: 결을 따라 가는 흰 줄
+                tone = outR - r < foam ? 1 : (flow < 0.035 ? 0.7 : (r - inR < w * 0.38 ? 0.1 : 0.4));
+                // 바깥으로 떨어져 나간 방울
+                float2 q = float2(a * 5, r * 6), g = Cell(q);
+                float id = H2(floor(q + g) + 7), dr = (0.1 + 0.16 * id) * (1 - 0.6 * _T) - length(g);
+                dr = (dr - 0.3 * smoothstep(0.35, 0.14, s) - 0.3 * smoothstep(0.3, 0.05, a)) * 0.17;   // 양 끝에서는 방울이 작아져 잘린 면이 안 보이게
+                if (r > outR + 0.015 && r < 0.97 && id > 0.35 && s > 0.12 && dr > d) { d = dr; tone = g.y < -0.02 ? 0.7 : 0.4; }
+                if (on < 0.5) d = -1;
+            }
+            // 물보라(유수검 타격): 가운데 물덩이에서 뻗는 통통한 물줄기, 끝은 둥근 방울. 가운데부터 비며 방울만 남아 날아감. _P.x = 줄기 수
+            void SplashS(float2 p, out float d, out float tone)
+            {
+                float n = max(_P.x, 6), r = length(p), u = (atan2(p.y, p.x) / 6.2831853 + 0.5) * n + _Seed;
+                float grow = 1 - pow(1 - saturate(_T / 0.35), 3), gone = saturate((_T - 0.25) / 0.75), shrink = 1 - gone * gone;
+                d = min(0.36 * grow + 0.03 * sin(u * 6.2831853) - r, r - gone * 0.55);
+                [unroll] for (int j = -1; j <= 1; j++)
+                {
+                    float id = floor(u) + j, dl = (u - id - 0.5) / n * 6.2831853; id = id - n * floor(id / n);
+                    float len = lerp(0.42, 0.8, H(id)) * lerp(0.35, 1, grow), x = r * cos(dl), y = abs(r * sin(dl));
+                    float neck = x > gone * len * 1.05 && x < len ? (0.105 * (1 - x / len) + 0.028) * shrink - y : -1;
+                    float bulb = (0.05 + 0.04 * H(id + 3.1)) * shrink - length(float2(x - len, y));
+                    float drop = (0.018 + 0.03 * H(id + 5.7)) * shrink - length(float2(x - len - 0.09 - 0.07 * grow, y));
+                    d = max(d, max(neck, max(bulb, drop)));
+                }
+                tone = d > 0.05 && p.y > -0.05 ? 0.7 : (d > 0.022 ? 0.4 : 0.1);
+            }
+
             half4 frag (V i, bool front : SV_IsFrontFace) : SV_Target
             {
                 if (_Shape > 12.5 && _Shape < 13.5) return WaveCol(i.p, front);
@@ -347,7 +388,9 @@ Shader "Ptc/CartoonFx"
                 else if (_Shape < 11.5) VortexS(p, d, tone);
                 else if (_Shape < 12.5) Puff(p, d, tone);
                 else if (_Shape < 14.5) Shock(p, d, tone);
-                else Sonic(p, d, tone);
+                else if (_Shape < 15.5) Sonic(p, d, tone);
+                else if (_Shape < 16.5) WaveCut(p, d, tone);
+                else SplashS(p, d, tone);
                 bool noInk = _InkW < 0.001, hard = noInk || _Shape > 14.5;   // 연기는 잉크 · 망점 없이 딱 끊긴 색면
                 // 잉크 두께가 뾰족한 곳에서도 고르게: 기울기로 나눠 실제 거리에 가깝게
                 float g = clamp(length(float2(ddx(d), ddy(d))) / max(px, 1e-5), 0.06, 5.0);

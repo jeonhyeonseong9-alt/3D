@@ -56,6 +56,7 @@ namespace Ptc
             wet.Clear();
             Limit(Player.DODGE_TIME + ATTACK_WAIT);
             FlowFx.Splash(p.transform.position + Vector3.up * 0.3f, -p.DodgeDir, 7);
+            FlowFx.Wake(p.transform.position, p.DodgeDir);
         }
 
         /// 회피하는 동안 공격이 닿음: 유수 밖에서 시작한 회피면 회피패링(노란 강공격은 공명 「수룡」이 있어야)

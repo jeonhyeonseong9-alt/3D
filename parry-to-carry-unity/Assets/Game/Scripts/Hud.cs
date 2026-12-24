@@ -25,6 +25,10 @@ namespace Ptc
         int shownHp = -1;
         float heartPop;
 
+        readonly Image[] ripple = new Image[Flow.RIPPLE_MAX], rippleFill = new Image[Flow.RIPPLE_MAX];
+        readonly float[] ripplePop = new float[Flow.RIPPLE_MAX];
+        int rippleN;
+
         class Bar { public RectTransform r; public Image fill, trail, blood; public Text stun; }
         readonly Dictionary<Enemy, Bar> bars = new Dictionary<Enemy, Bar>();
         class Pop { public RectTransform r; public Text t; public Vector3 world; public float age, k; public Color c; }
@@ -518,6 +522,8 @@ namespace Ptc
             foreach (var kv in bars) if (kv.Key == null || kv.Key.dead) { Destroy(kv.Value.r.gameObject); gone.Add(kv.Key); }
             foreach (var g in gone) bars.Remove(g);
 
+            UpdateRipple(p, rd);
+
             // 대미지 숫자: 커지며 나타났다가 위로 떠오르며 사라짐
             for (int i = pops.Count - 1; i >= 0; i--)
             {
@@ -535,6 +541,70 @@ namespace Ptc
                 pp.r.localScale = Vector3.one * sc * pp.k;
                 pp.t.color = new Color(pp.c.r, pp.c.g, pp.c.b, a);
             }
+        }
+
+        /// 유수검 파문: 플레이어 바로 옆에 물방울 3칸(유수 중이거나 파문이 있을 때). 3칸이 다 차면 하얗게 빛남.
+        void UpdateRipple(Player p, float rd)
+        {
+            bool on = Flow.On && p.hp > 0 && (Flow.on || Flow.ripple > 0);
+            var cam = Camera.main;
+            Vector2 lp = Vector2.zero;
+            on = on && cam && ToScreen(p.Chest + cam.transform.right * -1.0f + Vector3.up * 0.25f, out lp);
+            if (!on && !ripple[0]) return;
+            if (!ripple[0])
+            {
+                var sp = MakeDrop();
+                for (int i = 0; i < ripple.Length; i++)
+                {
+                    ripple[i] = Img("ripple", worldLayer, new Color(0.16f, 0.2f, 0.36f, 0.85f));
+                    ripple[i].sprite = sp;
+                    var r = ripple[i].rectTransform;
+                    r.anchorMin = r.anchorMax = new Vector2(0.5f, 0.5f); r.sizeDelta = new Vector2(56, 56);
+                    rippleFill[i] = Img("ripple_fill", r, Color.white);
+                    rippleFill[i].sprite = sp;
+                    Stretch(rippleFill[i].rectTransform);
+                }
+            }
+            bool full = Flow.ripple >= Flow.RIPPLE_MAX;
+            for (int i = 0; i < ripple.Length; i++)
+            {
+                if (ripple[i].gameObject.activeSelf != on) ripple[i].gameObject.SetActive(on);
+                if (on && i < Flow.ripple && i >= rippleN) ripplePop[i] = 1f;   // 새로 찬 칸은 톡 튐
+                ripplePop[i] = Mathf.Max(ripplePop[i] - rd * 4f, 0f);
+                if (!on) continue;
+                ripple[i].rectTransform.anchoredPosition = lp + new Vector2(0f, (i - 1) * 54f);   // 아래부터 참
+                float glow = full ? 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 9f - i * 0.8f) : 0f;
+                ripple[i].rectTransform.localScale = Vector3.one * (1f + 0.5f * ripplePop[i] + 0.08f * glow);
+                rippleFill[i].enabled = i < Flow.ripple;
+                rippleFill[i].color = Color.Lerp(FlowFx.WATER, FlowFx.PALE, Mathf.Max(glow, ripplePop[i]));
+            }
+            rippleN = Flow.ripple;
+        }
+
+        /// 물방울 그림(잉크 테두리)
+        static Sprite MakeDrop()
+        {
+            const int N = 64;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = new Color[N * N];
+            // 가운데가 아래로 치우친 원 + 위로 뾰족한 꼭지. +면 안쪽
+            float D(float x, float y)
+            {
+                float circle = 0.56f - Mathf.Sqrt(x * x + (y + 0.26f) * (y + 0.26f));
+                float k = Mathf.Clamp01((y + 0.05f) / 0.87f);
+                float tip = y > -0.05f && y < 0.82f ? 0.52f * Mathf.Pow(1f - k, 1.25f) - Mathf.Abs(x) : -1f;
+                return Mathf.Max(circle, tip);
+            }
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float d = D((x + 0.5f) / N * 2f - 1f, (y + 0.5f) / N * 2f - 1f) * N * 0.5f;
+                    float fin = Mathf.Clamp01(d - 3f), ed = Mathf.Clamp01(d + 0.5f);
+                    var c = Color.Lerp(INK, Color.white, fin); c.a = ed;
+                    px[y * N + x] = c;
+                }
+            tex.SetPixels(px); tex.Apply();
+            return Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f));
         }
 
         Bar MakeBar()
