@@ -52,6 +52,8 @@ namespace Ptc
 
         EnemyModels.KingArm armR, armL;
         Transform handR, handL;
+        int lead;        // 공격하는 팔(1 = 오른손, -1 = 왼손, 0 = 양손: 회전 베기 · 포효)
+        float followT;   // 팔을 바꾼 직후, 먼저 벤 팔이 끝까지 휘두를 시간
         readonly List<Material> eyeMats = new List<Material>();
         Vector3 poseR, poseL, curR, curL;
         float twist, curTwist, poseRate = 10f, bob, lean, roll, curLean, curRoll, spinT = -1f, bodyY;
@@ -130,11 +132,27 @@ namespace Ptc
             glowMats.AddRange(k.blades); eyeMats.AddRange(k.eyes);
         }
 
-        /// 공격 자세가 잡힌 팔만 들고, 평소 · 어질어질 · 쓰러짐에는 내림
-        void PoseArm(EnemyModels.KingArm a, Vector3 cur, Vector3 pose, float dt)
+        /// 공격하는 팔을 정함. 다른 팔은 내려가고 그 단검은 빛나지 않아, 어느 쪽 공격인지 바로 보임
+        void Lead(int side)
         {
+            if (side != 0 && lead == -side) followT = 0.1f;
+            lead = side;
+        }
+
+        /// 공격하는 팔의 준비 자세. z는 바깥으로 벌리는 정도
+        void Ready(int side, float x, float z = 0f)
+        {
+            Lead(side);
+            if (side > 0) poseR = new Vector3(x, 0, -z); else poseL = new Vector3(x, 0, z);
+        }
+
+        void PoseArm(EnemyModels.KingArm a, ref Vector3 cur, ref Vector3 pose, bool off, float dt)
+        {
+            float rate = poseRate;
+            if (off) { if (followT > 0f) rate = 40f; else { pose = Vector3.zero; rate = 22f; } }
+            cur = Vector3.Lerp(cur, pose, 1f - Mathf.Exp(-rate * dt));
             bool raise = pose != Vector3.zero && state != "chase" && state != "step" && state != "groggy" && state != "dying";
-            a.up = Mathf.Lerp(a.up, raise ? 1f : 0f, 1f - Mathf.Exp(-Mathf.Max(poseRate, 10f) * dt));
+            a.up = Mathf.Lerp(a.up, raise ? 1f : 0f, 1f - Mathf.Exp(-Mathf.Max(rate, 16f) * dt));
             a.Pose(G.R(cur.x > 0f ? cur.x * 0.4f : cur.x, cur.y, cur.z));   // 뒤로 젖힐 때는 칼이 등 뒤에 숨지 않게 어깨 위까지만
         }
 
@@ -234,13 +252,14 @@ namespace Ptc
             if (turning > 0) Turn();
             float dt = Time.deltaTime;
             float k = 1f - Mathf.Exp(-poseRate * dt);
-            curR = Vector3.Lerp(curR, poseR, k);
-            curL = Vector3.Lerp(curL, poseL, k);
             curTwist = Mathf.LerpAngle(curTwist * Mathf.Rad2Deg, twist * Mathf.Rad2Deg, k) * Mathf.Deg2Rad;
             curLean = Mathf.Lerp(curLean, lean, G.Damp(12f, dt));
             curRoll = Mathf.Lerp(curRoll, roll, G.Damp(12f, dt));
-            PoseArm(armR, curR, poseR, dt);
-            PoseArm(armL, curL, poseL, dt);
+            int ld = state == "chase" ? 0 : lead;
+            followT -= dt;
+            PoseArm(armR, ref curR, ref poseR, ld < 0, dt);
+            PoseArm(armL, ref curL, ref poseL, ld > 0, dt);
+            if (ld != 0) glowMats[ld > 0 ? 0 : 1].SetColor("_EmissionColor", Color.black);   // 0 = 왼손 날, 1 = 오른손 날
             float spin = 0f;
             if (spinT >= 0f) { spinT += dt; spin = -Mathf.PI * 2f * Mathf.Clamp01(spinT / 0.3f); if (spinT >= 0.3f) spinT = -1f; }
             body.localRotation = G.R(curLean, curTwist + spin, curRoll);
@@ -478,11 +497,12 @@ namespace Ptc
             poseRate = 9f;
             switch (cur.move)
             {
-                case "slash_r": poseR = new Vector3(1.8f, 0, -0.5f); twist = 0.45f; break;
-                case "slash_l": poseL = new Vector3(1.8f, 0, 0.5f); twist = -0.45f; break;
+                case "slash_r": Ready(1, 1.8f, 0.5f); twist = 0.45f; break;
+                case "slash_l": Ready(-1, 1.8f, 0.5f); twist = -0.45f; break;
                 case "stab":
-                case "dash": poseR = new Vector3(1.2f, 0, 0f); poseL = new Vector3(0.4f, 0, 0.3f); twist = 0.25f; break;
+                case "dash": Ready(1, 1.2f); twist = 0.25f; break;
                 case "spin":
+                    Lead(0);
                     poseR = new Vector3(0, 0, -1.6f); poseL = new Vector3(0, 0, 1.6f); twist = 0f;
                     marks.Add(Telegraph.Make(Telegraph.Kind.Circle, YELLOW));
                     Sfx.Play("charge", 1.1f, -3f);
@@ -492,7 +512,7 @@ namespace Ptc
             {
                 // 엇박: 단검을 머리 위로 높이 치켜들고 몸을 젖힌 채 멈칫
                 poseRate = 7f;
-                poseR = new Vector3(2.7f, 0, -0.3f); poseL = new Vector3(0.6f, 0, 0.6f);
+                Ready(1, 2.7f, 0.3f);
                 twist = 0.55f; lean = -0.2f;
             }
             else lean = 0f;
@@ -622,7 +642,7 @@ namespace Ptc
             flared = false;
             kind = "red";
             poseRate = 8f;
-            poseR = new Vector3(2.2f, 0, -0.6f); poseL = new Vector3(2.2f, 0, 0.6f);
+            Ready(1, 2.2f, 0.6f);   // 한 손으로 세 자루를 던짐
             ClearMarks();
             for (int i = 0; i < 3; i++) { lasers.Add(Telegraph.Make(Telegraph.Kind.Laser, RED)); throwDirs[i] = Fwd; }
             Sfx.Play("warn", 0.8f, -6f);
@@ -653,7 +673,7 @@ namespace Ptc
             if (t >= THROW_T)
             {
                 poseRate = 30f;
-                poseR = new Vector3(-1.2f, 0, 0.3f); poseL = new Vector3(-1.2f, 0, -0.3f);
+                poseR = new Vector3(-1.2f, 0, 0.3f);
                 SetGlow("", 0f);
                 for (int i = 0; i < 3; i++) Arrow.Fire(ThrowFrom, throwDirs[i], DAGGER_SPEED, false, this, true);
                 ClearMarks();
@@ -694,7 +714,7 @@ namespace Ptc
             ghostT = 0f;
             retreatNext = next != "" ? next : (Random.value < 0.55f ? "throw" : "charge");
             poseRate = 12f;
-            poseR = new Vector3(2f, 0, -1f); poseL = new Vector3(2f, 0, 1f);   // 양팔을 벌리고 뒤로 공중제비
+            poseR = poseL = Vector3.zero;   // 팔을 내린 채 뒤로 공중제비(공격으로 헷갈리지 않게)
             lean = -0.45f;
             Sfx.Play("swoosh", 0.55f, -2f);
             Sfx.Play("vanish", 1.5f, -6f);
@@ -745,8 +765,7 @@ namespace Ptc
             chargeW = count >= (phase2 ? 2 : 1) ? CHARGE_WIND : CHARGE_WIND2;
             marks.Add(Telegraph.Make(Telegraph.Kind.Lane, RED));
             poseRate = 9f;
-            poseR = new Vector3(1.5f, 0, 0f);    // 단검을 앞으로 겨눔
-            poseL = new Vector3(-0.8f, 0, 0.6f);
+            Ready(1, 1.5f);
             twist = 0.3f;
             lean = 0.5f;                          // 몸을 낮게
             Sfx.Play("warn", 0.7f, -5f);
@@ -954,6 +973,7 @@ namespace Ptc
             Fx.Ring(transform.position + Vector3.up * 0.2f, Color.white, 4.5f, true);
             CartoonFx.Roar(transform.position + Vector3.up * 1.6f);
             poseRate = 12f;
+            Lead(0);
             poseR = new Vector3(2.4f, 0, -0.9f); poseL = new Vector3(2.4f, 0, 0.9f);
             Tw.Run(this, 1f, null, () => { if (state == "roar" || state == "intro" || state == "chase") { poseR = poseL = Vector3.zero; } });
         }
@@ -1269,8 +1289,7 @@ namespace Ptc
             flared = false;
             thrown = false;
             poseRate = 14f;
-            poseR = new Vector3(2.3f, 0, -0.6f);   // 단검을 어깨 뒤로
-            poseL = new Vector3(0.5f, 0, 0.5f);
+            Ready(1, 2.3f, 0.6f);   // 단검을 어깨 뒤로
             if (lasers.Count == 0) lasers.Add(Telegraph.Make(Telegraph.Kind.Laser, RED));
         }
 
@@ -1370,13 +1389,14 @@ namespace Ptc
             Sfx.Play("vanish", Random.Range(1f, 1.4f), -2f);
             CartoonFx.Smoke(bFrom + Vector3.up * 1.4f, 1.2f, SMOKE, SMOKE_D);
             poseRate = 14f;
+            int hs = bi % 2 == 0 ? -1 : 1;   // 왼손 · 오른손 번갈아(베기 이펙트 방향과 같음)
+            if (!IsVolley(mv)) twist = 0.4f * hs;
             switch (mv)
             {
-                case "dash": case "final": poseR = new Vector3(1.3f, 0, 0); poseL = new Vector3(1.3f, 0, 0); break;
-                case "pass": poseR = new Vector3(1.8f, 0, -0.5f); twist = 0.45f; break;
-                case "dive": poseR = new Vector3(2.7f, 0, -0.3f); poseL = new Vector3(2.7f, 0, 0.3f); break;
-                case "blink": poseR = new Vector3(1.2f, 0, 0); poseL = new Vector3(-0.8f, 0, 0.6f); twist = 0.3f; break;
-                case "arc": poseL = new Vector3(1.8f, 0, 0.5f); poseR = new Vector3(-0.9f, 0, -0.7f); twist = -0.45f; break;
+                case "dash": case "final": Ready(hs, 1.3f); break;
+                case "pass": case "arc": Ready(hs, 1.8f, 0.5f); break;
+                case "dive": Ready(hs, 2.7f, 0.3f); break;
+                case "blink": Ready(hs, 1.2f); break;
                 case "volley": VolleyReady(); break;
             }
         }
@@ -1411,10 +1431,9 @@ namespace Ptc
             else
             {
                 poseRate = 40f;
-                poseR = new Vector3(-1.5f, 0, 0.6f);
-                if (mv == "dive" || mv == "blink" || mv == "final" || mv == "arc") poseL = new Vector3(-1.5f, 0, -0.6f);
+                Ready(lead < 0 ? -1 : 1, -1.5f, -0.6f);
                 twist = -twist;
-                CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, bi % 2 != 0 ? -1f : 1f, 3.4f, true, false);
+                CartoonFx.EnemySlash(transform.position + Vector3.up * 1.3f, yaw, lead < 0 ? -1f : 1f, 3.4f, true, false);
                 Sfx.Play("slash_big", Random.Range(0.8f, 0.95f), -2f);
                 parried = G.Flat(p.transform.position - transform.position).magnitude < PARRY_REACH + 1f && p.TryParry(AimPoint);
             }
