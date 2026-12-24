@@ -18,7 +18,7 @@ namespace Ptc
     {
         public const string TITLE = "그림자 단검왕 녹타";
         public static readonly Color EYE = G.C("c9a0ff"), EYE_RAGE = G.C("ff4a6a");
-        static readonly Color CLOAK = G.C("4a3570"), CLOAK_D = G.C("2e2048"), SKIN = G.C("6fae5c"), GOLD = G.C("ffcf4a"), SMOKE = G.C("8a55d0"), SMOKE_D = G.C("4a2585"), GHOST = G.C("9a5cff"), GHOST_D = G.C("4a1fa0");
+        static readonly Color SMOKE = G.C("8a55d0"), SMOKE_D = G.C("4a2585"), GHOST = G.C("9a5cff"), GHOST_D = G.C("4a1fa0");
         const float SCALE = 2.4f;
         const float REACH = 3.7f;          // 단검에 맞는 거리
         const float PARRY_REACH = 4.6f;    // 패링 판정 거리(넉넉하게, 방향 무관)
@@ -50,7 +50,8 @@ namespace Ptc
         string nextState = "chase";
         float ghostT, recDur = 0.9f, afterDur;
 
-        Transform handR, handL, head;
+        EnemyModels.KingArm armR, armL;
+        Transform handR, handL;
         readonly List<Material> eyeMats = new List<Material>();
         Vector3 poseR, poseL, curR, curL;
         float twist, curTwist, poseRate = 10f, bob, lean, roll, curLean, curRoll, spinT = -1f, bodyY;
@@ -113,7 +114,7 @@ namespace Ptc
             alerted = true;   // 보스는 처음부터 플레이어를 노림(시야 판정 없음)
             state = "intro";
             SetupBase(3.4f, 1.0f, 3f);
-            radius = 1.45f;   // 망토 폭(겹침 방지 · 피격 거리)
+            radius = 1.6f;   // 몸통 + 망토 폭(겹침 방지 · 피격 거리)
             glow.transform.localPosition = G.P(0, 2.2f, -1f);
             glow.range = 7f;
             body.localScale = Vector3.one * SCALE;
@@ -121,78 +122,20 @@ namespace Ptc
             CollectMats(body);
         }
 
+        /// 겉모습은 EnemyModels.King. 날 재질(blades)은 공격 예고 때 빛나고, 눈은 2페이즈에서 붉어짐
         void BuildModel()
         {
-            // 장화
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                var boot = Toon.Add(body, Toon.Sphere(0.14f, 12), G.C("2a2036"), G.P(0.17f * sx, 0.07f, -0.05f));
-                boot.transform.localScale = new Vector3(1f, 0.6f, 1.4f);
-            }
-            // 망토(아래로 퍼지는 원뿔) + 너덜너덜한 밑단
-            Toon.Add(body, Toon.Cyl(0.22f, 0.6f, 0.95f, 24), CLOAK, G.P(0, 0.5f, 0));
-            for (int i = 0; i < 11; i++)
-            {
-                float a = Mathf.PI * 2f * i / 11f;
-                var tat = Toon.Add(body, Toon.Box(new Vector3(0.17f, 0.15f + 0.05f * (i % 3), 0.04f)), CLOAK_D, G.P(Mathf.Sin(a) * 0.58f, 0.05f, Mathf.Cos(a) * 0.58f));
-                tat.transform.localRotation = G.R(0.25f, a, 0.2f * (i % 2 == 0 ? 1f : -1f));
-            }
-            // 동글동글한 배(망토 앞이 벌어져 보임)
-            var belly = Toon.Add(body, Toon.Sphere(0.36f, 20), SKIN, G.P(0, 0.52f, -0.26f));
-            belly.transform.localScale = new Vector3(1f, 0.95f, 0.55f);
-            Toon.Add(body, Toon.Torus(0.2f, 0.32f), CLOAK_D, G.P(0, 0.98f, 0));
-            Toon.Add(body, Toon.Sphere(0.06f, 10), GOLD, G.P(0, 0.93f, -0.3f), true, 0.6f);
-            // 머리: 후드 + 어두운 얼굴 + 빛나는 눈 + 큰 코 + 삐져나온 귀 + 찌그러진 왕관
-            head = Toon.Node(body, "head", G.P(0, 1.22f, 0)).transform;
-            var hood = Toon.Add(head, Toon.Sphere(0.46f, 24), CLOAK, G.P(0, 0.03f, 0.06f));
-            hood.transform.localScale = new Vector3(1.05f, 1.02f, 1f);
-            var face = Toon.Add(head, Toon.Sphere(0.3f, 18), G.C("1a1226"), G.P(0, -0.04f, -0.3f), false);
-            face.transform.localScale = new Vector3(1f, 0.88f, 0.5f);
-            foreach (float sx in new[] { -1f, 1f })
-            {
-                var eye = Toon.Add(head, Toon.Sphere(0.07f, 12), EYE, G.P(0.12f * sx, 0f, -0.45f), false, 3f);
-                eye.transform.localScale = new Vector3(1.25f, 0.75f, 0.5f);
-                eyeMats.Add(eye.sharedMaterial);
-                var brow = Toon.Add(head, Toon.Box(new Vector3(0.14f, 0.03f, 0.03f)), G.C("0e0a16"), G.P(0.12f * sx, 0.08f, -0.46f), false);
-                brow.transform.localRotation = G.R(0, 0, -0.45f * sx);
-                var ear = Toon.Add(head, Toon.Cyl(0f, 0.13f, 0.62f, 12), SKIN, G.P(0.52f * sx, 0.06f, 0.02f));
-                ear.transform.localRotation = G.R(0, 0, -1.25f * sx);
-                var tooth = Toon.Add(head, Toon.Cyl(0f, 0.03f, 0.07f, 6), Color.white, G.P(0.06f * sx, -0.18f, -0.42f), false);
-                tooth.transform.localRotation = G.R(Mathf.PI, 0, 0);
-            }
-            Toon.Add(head, Toon.Sphere(0.075f, 12), SKIN, G.P(0, -0.09f, -0.46f));
-            var tip = Toon.Add(head, Toon.Cyl(0f, 0.17f, 0.38f, 14), CLOAK, G.P(0, 0.4f, 0.22f));
-            tip.transform.localRotation = G.R(0.7f, 0, 0);
-            var crown = Toon.Node(head, "crown", G.P(0.04f, 0.44f, -0.04f)).transform;
-            crown.localRotation = G.R(-0.1f, 0f, 0.2f);   // 비뚤어진 왕관
-            Toon.Add(crown, Toon.Cyl(0.2f, 0.18f, 0.12f, 16), GOLD, Vector3.zero, true, 0.3f);
-            for (int i = 0; i < 4; i++)
-            {
-                float a = Mathf.PI * 2f * i / 4f + 0.4f;
-                Toon.Add(crown, Toon.Cyl(0f, 0.05f, i != 2 ? 0.15f : 0.08f, 6), GOLD, G.P(Mathf.Sin(a) * 0.17f, 0.12f, Mathf.Cos(a) * 0.17f), true, 0.3f);
-            }
-            Toon.Add(crown, Toon.Sphere(0.045f, 8), G.C("ff4a6a"), G.P(0, 0f, -0.19f), false, 1.5f);
-            handR = Hand(1f);
-            handL = Hand(-1f);
+            var k = EnemyModels.King(body, true);
+            armR = k.armR; armL = k.armL; handR = armR.hand; handL = armL.hand;
+            glowMats.AddRange(k.blades); eyeMats.AddRange(k.eyes);
         }
 
-        /// 손 + 휜 단검(손 기준 +Y로 뻗음). 날 재질은 공격 예고 때 빛남.
-        Transform Hand(float sx)
+        /// 공격 자세가 잡힌 팔만 들고, 평소 · 어질어질 · 쓰러짐에는 내림
+        void PoseArm(EnemyModels.KingArm a, Vector3 cur, Vector3 pose, float dt)
         {
-            var h = Toon.Node(body, "hand", G.P(0.56f * sx, 0.62f, -0.16f)).transform;
-            var sleeve = Toon.Add(h, Toon.Cyl(0.15f, 0.1f, 0.34f, 12), CLOAK, G.P(0.02f * sx, -0.02f, 0.12f));
-            sleeve.transform.localRotation = G.R(1.1f, 0, 0);
-            Toon.Add(h, Toon.Sphere(0.12f, 12), SKIN, Vector3.zero);
-            Toon.Add(h, Toon.Cyl(0.03f, 0.03f, 0.18f, 6), G.C("5a3a2c"), G.P(0, 0.1f, 0));
-            Toon.Add(h, Toon.Box(new Vector3(0.2f, 0.035f, 0.06f)), GOLD, G.P(0, 0.2f, 0));
-            var bm = Toon.Mat(G.C("d9dcef"), true, 0f, 0.015f);
-            glowMats.Add(bm);
-            Toon.AddMat(h, Toon.Box(new Vector3(0.085f, 0.3f, 0.025f)), bm, G.P(0, 0.36f, 0));
-            var b2 = Toon.AddMat(h, Toon.Box(new Vector3(0.075f, 0.26f, 0.025f)), bm, G.P(0.035f * sx, 0.6f, 0));
-            b2.transform.localRotation = G.R(0, 0, -0.28f * sx);
-            var tp = Toon.AddMat(h, Toon.Cyl(0f, 0.04f, 0.1f, 4), bm, G.P(0.075f * sx, 0.77f, 0));
-            tp.transform.localRotation = G.R(0, 0, -0.28f * sx);
-            return h;
+            bool raise = pose != Vector3.zero && state != "chase" && state != "step" && state != "groggy" && state != "dying";
+            a.up = Mathf.Lerp(a.up, raise ? 1f : 0f, 1f - Mathf.Exp(-Mathf.Max(poseRate, 10f) * dt));
+            a.Pose(G.R(cur.x > 0f ? cur.x * 0.4f : cur.x, cur.y, cur.z));   // 뒤로 젖힐 때는 칼이 등 뒤에 숨지 않게 어깨 위까지만
         }
 
         // ───────── 피해 / 경직
@@ -296,8 +239,8 @@ namespace Ptc
             curTwist = Mathf.LerpAngle(curTwist * Mathf.Rad2Deg, twist * Mathf.Rad2Deg, k) * Mathf.Deg2Rad;
             curLean = Mathf.Lerp(curLean, lean, G.Damp(12f, dt));
             curRoll = Mathf.Lerp(curRoll, roll, G.Damp(12f, dt));
-            handR.localRotation = G.R(curR.x, curR.y, curR.z);
-            handL.localRotation = G.R(curL.x, curL.y, curL.z);
+            PoseArm(armR, curR, poseR, dt);
+            PoseArm(armL, curL, poseL, dt);
             float spin = 0f;
             if (spinT >= 0f) { spinT += dt; spin = -Mathf.PI * 2f * Mathf.Clamp01(spinT / 0.3f); if (spinT >= 0.3f) spinT = -1f; }
             body.localRotation = G.R(curLean, curTwist + spin, curRoll);
@@ -990,7 +933,12 @@ namespace Ptc
                 pending = "rain"; pendingT = 0f; actionCd = 0.3f;
                 patCount["rain"] = (patCount.TryGetValue("rain", out var rc) ? rc : 0) + 1;
                 patternLog.Add("rain");
-                foreach (var m in eyeMats) { m.SetColor("_BaseColor", EYE_RAGE); m.SetColor("_EmissionColor", EYE_RAGE * 3f); }
+                foreach (var m in eyeMats)
+                {
+                    // 눈이 커서 은은하게만 빛냄. 맞아서 번쩍인 뒤에도 붉은빛이 남도록 바탕값도 바꿈
+                    var e = EYE_RAGE * 0.35f; m.SetColor("_BaseColor", EYE_RAGE); m.SetColor("_EmissionColor", e);
+                    int i = flashMats.IndexOf(m); if (i >= 0) flashBase[i] = e;
+                }
                 M.hud.Banner("녹타가 분노했다!", "더 빠르고, 더 교활해집니다", EYE_RAGE, 1.4f);
                 if (M.botOn) Debug.Log($"PTC_BOSS phase2 hp={hp}");
             }

@@ -40,7 +40,7 @@ namespace Ptc
         protected Transform vis, body;
         protected Light glow;
         protected readonly List<Material> flashMats = new List<Material>(), glowMats = new List<Material>();
-        readonly List<Color> flashBase = new List<Color>();
+        protected readonly List<Color> flashBase = new List<Color>();
         readonly HpTrail trail = new HpTrail();
         float flash;
         Vector3 home, idleTo;
