@@ -113,7 +113,7 @@ namespace Ptc
 
         float atkRate = 1f;    // 공격 동작 빠르기(풀린 태엽 = 2.2배)
         bool atkFast;          // 풀린 태엽의 빠른 평타
-        int atkBonus;          // 맞물린 톱니: 마지막 타 +5
+        bool atkLast;          // 맞물린 톱니: 이번이 마지막 빠른 평타(두 번 맞은 것으로 침)
 
         /// 역행: 그 자리 · 그 체력(half = 하트 반 칸 수)으로. move = false면 체력만(보스 연출 구간).
         public void BackTo(Vector3 to, int half, bool move)

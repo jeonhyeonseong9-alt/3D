@@ -140,6 +140,8 @@ namespace Ptc
             clickHint.rectTransform.sizeDelta = new Vector2(800, 50);
             clickHint.rectTransform.anchoredPosition = new Vector2(0, -160);
 
+            BuildMap();   // 오른쪽 아래: 미니맵(HudMap.cs)
+
             // 가운데: 짧은 알림(띠 없이 글자만)
             var bn = Rect("banner", root, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 230), new Vector2(1000, 140));
             bannerGroup = bn.gameObject.AddComponent<CanvasGroup>();
@@ -358,7 +360,7 @@ namespace Ptc
                 if (Blood.CanFrenzy) s += " <color=#ff3b5c>(E)</color>";
                 if (Blood.uses > 0) s += $"  ×{Blood.uses}";
             }
-            if (m.lineage == Lineage.CLOCK)   // 정지: 차징 패링 ●●○, 다 모이면 (E). 멈춘 동안은 남은 시간
+            if (m.lineage == Lineage.CLOCK)   // 정지: 회전베기 ●●○, 1칸부터 (E). 멈춘 동안은 남은 시간
             {
                 if (m.Resonance && Clock.BackUsed) s += "(씀)";
                 if (Clock.Stopped) s += $"     <color=#ffc93c>정지 {Clock.stopT:0.0}</color>";
@@ -523,6 +525,7 @@ namespace Ptc
             foreach (var g in gone) bars.Remove(g);
 
             UpdateRipple(p, rd);
+            UpdateMap();
 
             // 대미지 숫자: 커지며 나타났다가 위로 떠오르며 사라짐
             for (int i = pops.Count - 1; i >= 0; i--)

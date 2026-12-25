@@ -22,7 +22,7 @@ namespace Ptc
         public bool Biting => biteT >= 0f;
 
         /// 다음 평타를 받는 시점. 부가 능력 콤보 휘두르기는 조금 빨리 이어짐(0.32 → 0.25초).
-        float Chain => Blood.Awakened && !atkBig && !atkSpin ? 0.25f : ATK_CHAIN;
+        float Chain => Blood.HasCombo && !atkBig && !atkSpin ? 0.25f : ATK_CHAIN;
 
         /// E: 혈인 = 피로 물든, 태엽 = 정지
         public void PressFrenzy()
@@ -198,7 +198,7 @@ namespace Ptc
                 var to = G.Flat(e.transform.position - transform.position);
                 float along = Vector3.Dot(to, fwd), lat = Mathf.Abs(Vector3.Dot(to, new Vector3(fwd.z, 0, -fwd.x)));
                 if (along < -0.3f || along > reach + e.radius || lat > 0.75f + e.radius) continue;
-                Blood.Hit(e, G.Roll(Blood.DMG_THRUST) + Blood.BonusDmg, fwd, true, heavy: true, flinch: false);
+                Blood.Hit(e, G.Roll(Blood.DMG_THRUST) + Blood.BonusDmg, fwd, true, heavy: true, spin: Blood.Awakened, flinch: false);   // 각성(4번째): 마무리 찌르기도 혈흔을 터뜨림
                 LinFx.RazorCuts(e.AimPoint, 2, 1.6f, true);
                 hit = true;
             }

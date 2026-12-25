@@ -28,7 +28,7 @@ namespace Ptc
         {
             if (!Clock.On || near == null) return false;
             bool boss = near is Boss;
-            if (Clock.CanStop && nd < (boss ? 4.5f : 3.5f) && near.alerted) { p.botHold = false; p.PressFrenzy(); }
+            if (Clock.CanStop && (Clock.Ready || p.hp <= 4) && nd < (boss ? 4.5f : 3.5f) && near.alerted) { p.botHold = false; p.PressFrenzy(); }
             if (!Clock.Stopped || !Clock.Frozen(near) || nd > 8f) return false;
             p.botHold = false;
             LookAt(M, p, near, 10f);
@@ -87,7 +87,7 @@ namespace Ptc
         /// PTC_STAT 줄에 붙는 태엽 · 유수검 기록
         static string LineageStat(GameMain M)
         {
-            if (Clock.On) return $" stop={M.stats["clock_stop"]} held={M.stats["clock_held"]} fast={M.stats["clock_fast"]} wound={M.stats["clock_wound"]} guard={M.stats["clock_guard"]} back={M.stats["clock_back"]} dagger={M.stats["clock_dagger"]} count={Clock.count}";
+            if (Clock.On) return $" stop={M.stats["clock_stop"]} held={M.stats["clock_held"]} fast={M.stats["clock_fast"]} wound={M.stats["clock_wound"]} guard={M.stats["clock_guard"]} back={M.stats["clock_back"]} dagger={M.stats["clock_dagger"]} cut={M.stats["clock_cut"]} knifeDmg={M.stats["clock_knife_dmg"]} dial={M.stats["clock_dial"]} dialDmg={M.stats["clock_dial_dmg"]} count={Clock.count}";
             if (Flow.On) return $" evade={M.stats["flow_evade"]} evadeY={M.stats["flow_evade_y"]} in={M.stats["flow_in"]} slash={M.stats["flow_slash"]} stab={M.stats["flow_stab"]} wet={M.stats["flow_wet"]} chain={M.stats["flow_chain"]}";
             return "";
         }

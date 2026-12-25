@@ -67,7 +67,7 @@ namespace Ptc
             QualitySettings.vSyncCount = 1;
             Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
             foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal", "clock_stop", "clock_held", "clock_fast", "clock_wound", "clock_guard", "clock_back",
-                "clock_dagger", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_chain" }) stats[k] = 0;
+                "clock_dagger", "clock_cut", "clock_knife_dmg", "clock_dial", "clock_dial_dmg", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_chain" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };

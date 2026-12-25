@@ -4,24 +4,25 @@ using UnityEngine;
 namespace Ptc
 {
     /// 태엽 계열(기획서 「계열과 각인 · 태엽」). 규칙과 시간은 여기, 플레이어 동작은 PlayerLineage.cs, 그림은 ClockFx.cs.
-    /// 정지: 회전베기가 3번 맞을 때마다(멈춘 동안은 안 셈) E로 시간을 6초 멈춤. 적과 날아오던 화살 · 단검 · 검기가 멈추고, 플레이어는 움직이고
-    ///   벨 수 있으며 회피가 스태미나를 안 씀. 그동안 준 대미지는 적마다 모였다가 풀릴 때 한 번에 들어감. 보스도 똑같이 멈춤.
-    /// 단검: 멈춘 적에게 평타를 4번 맞힐 때마다 그 적 둘레에 단검 8자루(합 8)가 놓이고, 풀릴 때 날아가 꽂힘(ClockDaggers.cs).
+    /// 정지: 회전베기가 맞을 때마다 1칸(최대 3칸, 멈춘 동안은 안 셈). E로 모인 칸을 모두 써서 한 칸에 2초씩 시간을 멈춤. 적과 날아오던 화살 · 단검 · 검기가 멈추고, 플레이어는 움직이고
+    ///   벨 수 있으며 회피가 스태미나를 안 씀. 그동안 준 대미지(평타 빼고)는 적마다 모였다가 풀릴 때 한 번에 들어감. 보스도 똑같이 멈춤.
+    /// 단검: 멈춘 적에게 평타는 대미지가 없고, 2번 맞을 때마다 그 적 둘레에 단검 8자루(한 자루 2~3)가 놓여 풀리는 순간 한꺼번에 꽂힘(ClockDaggers.cs).
+    /// 초침 단검: 패링하면 등 뒤 시계판에 1자루, 차징 패링은 3자루(최대 12). 강화 평타 · 회전베기가 맞으면 모두 날아감(ClockDial.cs).
     ///   보스 연출 구간(그림자 단검비 · 최종 단검비 · 최후의 발악)에는 못 쓰고, 정지 중에 시작되면 바로 풀림.
     /// 풀린 태엽: 멈춘 동안에만. 회피 직후 평타를 아주 빠르게 3번. 회피가 끝나고 3초 안에 첫 평타를 안 쓰거나 회피 · 평타 말고 다른 행동을 하면 사라짐.
     /// 각인: 되감기(패링 = 강화 평타, 차징 패링 = 회전베기가 2번 충전) · 감긴 태엽(다 모은 차징을 쥔 1초마다 다음 회전베기 +4, 3번까지)
-    ///   · 태엽 방어(다 모은 채 맞으면 1칸 덜 아픔, 20초에 한 번) · 맞물린 톱니(풀린 태엽 3 → 4번, 마지막 타 +5).
-    /// 공명 「역행」: 정지 +2초(8초). 쓰러질 피해를 받으면 3초 전 자리 · 체력으로 되돌아가고 바로 2초 정지(스테이지마다 한 번).
+    ///   · 태엽 방어(다 모은 채 맞으면 1칸 덜 아픔, 20초에 한 번) · 맞물린 톱니(풀린 태엽 3 → 4번, 마지막 타는 두 번 맞은 것으로 침).
+    /// 공명 「역행」: 정지 +2초(3칸이면 8초). 쓰러질 피해를 받으면 3초 전 자리 · 체력으로 되돌아가고 바로 2초 정지(스테이지마다 한 번).
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Clock
     {
-        public const int NEED = 3, LOOSE_N = 3, LOOSE_GEAR = 4, GEAR_DMG = 5, WOUND_MAX = 3, WOUND_DMG = 4;
-        public const float STOP_T = 6f, STOP_RES_T = 8f, BACK_STOP_T = 2f;
-        public const int DAGGER_EVERY = 4;   // 멈춘 적에게 맞힌 평타 이만큼마다 단검 한 묶음
+        public const int NEED = 3, LOOSE_N = 3, LOOSE_GEAR = 4, WOUND_MAX = 3, WOUND_DMG = 4;
+        public const float STOP_STEP = 2f, STOP_RES = 2f, BACK_STOP_T = 2f;   // 한 칸에 · 공명이면 더
+        public const int DAGGER_EVERY = 2;   // 멈춘 적에게 맞힌 평타 이만큼마다 단검 한 묶음
         public const float LOOSE_WAIT = 3f, LOOSE_NEXT = 1f, LOOSE_RATE = 2.2f;   // 첫 평타까지 · 다음 평타까지 · 동작 빠르기(한 번에 약 0.15초)
         public const float WOUND_STEP = 1f, GUARD_CD = 20f, BACK_T = 3f;
 
-        public static int count;                    // 맞힌 회전베기(0~3). 3이면 E로 정지
+        public static int count;                    // 맞힌 회전베기(0~3칸). 1칸부터 E로 정지
         public static float stopT, stopMax;         // 남은 정지 시간
         public static int loose;                    // 풀린 태엽: 남은 빠른 평타
         public static int moreBig, moreSpin;        // 되감기: 지금 충전 말고 더 남은 강화 평타 · 회전베기
@@ -42,7 +43,7 @@ namespace Ptc
         /// 이 적(또는 이 적이 쏜 것)이 멈춰 있나
         public static bool Frozen(Enemy e) => stopT > 0f;
         public static bool Ready => On && count >= NEED;
-        public static bool CanStop => Ready && !Stopped && M.state == "play" && M.player.hp > 0 && !BossScene;
+        public static bool CanStop => On && count > 0 && !Stopped && M.state == "play" && M.player.hp > 0 && !BossScene;
         public static bool BackUsed => backStage == GameMain.StageOf(M.floor);
 
         /// 보스 연출 구간: 그림자 단검비(최종 단검비 포함) · 최후의 발악 · 최종 공격
@@ -60,6 +61,7 @@ namespace Ptc
         {
             count = 0; loose = 0; moreBig = moreSpin = 0; wound = 0; guardCd = 0f; backStage = 0; looseT = woundT = 0f;
             EnterFloor();
+            ClockDial.Clear();
         }
 
         /// 층을 옮기거나 판을 새로 시작: 정지 · 모인 대미지 · 지난 자리를 비움
@@ -83,18 +85,35 @@ namespace Ptc
             else Sfx.Play("click", 0.8f + 0.2f * count, 2f);
         }
 
-        /// 멈춘 적에게 평타가 맞음: 4번마다 단검 한 묶음
-        public static void OnNormalHit(Enemy e)
+        /// 멈춘 적에게 평타가 맞음: 대미지는 없고 2번마다 단검 한 묶음(twice = 맞물린 톱니의 마지막 타). 정지 중이 아니면 false.
+        public static bool StoppedHit(Enemy e, bool twice)
         {
-            if (!On || !Stopped || e == null || !held.TryGetValue(e, out var h) || ++h.cuts % DAGGER_EVERY != 0) return;
-            if (!h.knives) h.knives = ClockDaggers.For(e);
-            h.knives.AddSet();
+            if (!On || e == null || !Frozen(e) || e.ArmorNow == "hyper") return false;
+            if (!held.TryGetValue(e, out var h)) held[e] = h = new Held();
+            M.stats["clock_cut"]++;
+            for (int i = twice ? 2 : 1; i > 0; i--)
+            {
+                if (++h.cuts % DAGGER_EVERY != 0) continue;
+                if (!h.knives) h.knives = ClockDaggers.For(e);
+                h.knives.AddSet();
+            }
+            HeldFx(e);
+            return true;
+        }
+
+        static void HeldFx(Enemy e)
+        {
+            e.HeldFlash();
+            CartoonFx.Hit(e.AimPoint);
+            Sfx.Play("hit_enemy", Random.Range(1.2f, 1.35f), -5f);
         }
 
         /// 패링 성공(ch = 차징 패링)
         public static void OnParry(Player p, bool ch)
         {
-            if (!On || !M.HasEngr(Lineage.C_REWIND)) return;
+            if (!On) return;
+            ClockDial.Add(p, ch ? 3 : 1);
+            if (!M.HasEngr(Lineage.C_REWIND)) return;
             // 되감기: 합쳐서 최대 2번. 남은 회전베기는 그대로 두고 빈 만큼만 강화 평타로 채움
             if (ch) { moreSpin = 1; moreBig = 0; }
             else if (moreSpin == 0) moreBig = 1;
@@ -110,11 +129,12 @@ namespace Ptc
         /// E: 정지. 보스 연출 구간이거나 덜 모였으면 아무 일도 없음.
         public static bool UseStop(Player p)
         {
-            if (!CanStop) { if (Ready && !Stopped) Sfx.Play("nope", 1f, -4f); return false; }
+            if (!CanStop) { if (On && count > 0 && !Stopped) Sfx.Play("nope", 1f, -4f); return false; }
+            float len = STOP_STEP * count + (M.Resonance ? STOP_RES : 0f);
             count = 0;
             loose = 0;   // 회피 · 평타 말고 다른 행동
             M.stats["clock_stop"]++;
-            Begin(p, M.Resonance ? STOP_RES_T : STOP_T);
+            Begin(p, len);
             return true;
         }
 
@@ -133,9 +153,7 @@ namespace Ptc
             if (!held.TryGetValue(e, out var h)) held[e] = h = new Held();
             h.dmg += dmg; h.dir = dir; h.big |= big;
             M.stats["clock_held"] += dmg;
-            e.HeldFlash();
-            CartoonFx.Hit(e.AimPoint);
-            Sfx.Play("hit_enemy", Random.Range(1.2f, 1.35f), -5f);
+            HeldFx(e);
             M.hud.PopText(e.AimPoint + Vector3.up * 0.7f + Random.insideUnitSphere * 0.25f, dmg.ToString(), ClockFx.DIM, 0.5f);   // 모이는 중: 작고 흐린 숫자
             return true;
         }
@@ -146,7 +164,7 @@ namespace Ptc
             if (!held.TryGetValue(e, out var h)) return;
             held.Remove(e);
             if (h.knives) h.knives.Fire();
-            if (e == null || e.dead) return;
+            if (e == null || e.dead || h.dmg <= 0) return;
             ClockFx.Burst(e.AimPoint, 3, 0.34f);
             Enemy.PopTint = ClockFx.BRASS; Enemy.PopSize = 1.2f;
             try { e.TakeDamage(h.dmg, h.dir, true); }
@@ -180,14 +198,14 @@ namespace Ptc
         /// 회피 · 평타 말고 다른 행동(패링 등)을 함
         public static void DropLoose() { loose = 0; }
 
-        /// 평타 한 번. 풀린 태엽이면 true(bonus = 맞물린 톱니의 마지막 타 +5)
-        public static bool TakeLoose(out int bonus)
+        /// 평타 한 번. 풀린 태엽이면 true(last = 맞물린 톱니의 마지막 타)
+        public static bool TakeLoose(out bool last)
         {
-            bonus = 0;
+            last = false;
             if (!On || loose <= 0) return false;
             loose--;
             looseT = LOOSE_NEXT;
-            if (loose == 0 && M.HasEngr(Lineage.C_GEAR)) bonus = GEAR_DMG;
+            last = loose == 0 && M.HasEngr(Lineage.C_GEAR);
             return true;
         }
 

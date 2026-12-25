@@ -47,7 +47,7 @@ namespace Ptc
         {
             Flow.OnAttack(this, false);
             parryBuffer = 0f;
-            atkSpin = atkBig = atkFast = false; atkBonus = 0;
+            atkSpin = atkBig = atkFast = false; atkLast = false;
             atkKind = K_SLASH;
             flowSide = -flowSide; atkDir = flowSide;
             BeginSwing(0.05f, 1.8f);   // 누르고 0.08초 뒤에 닿음(예전 0.14초)
@@ -63,7 +63,7 @@ namespace Ptc
             stabBuf = 0f; parryBuffer = 0f; parryOn = false; cwinT = 0f;
             AimEnemy(STAB_DASH + STAB_REACH);
             Flow.OnAttack(this, true);
-            atkSpin = atkBig = atkFast = false; atkBonus = 0;
+            atkSpin = atkBig = atkFast = false; atkLast = false;
             atkKind = K_STAB; atkDir = 1f;
             BeginSwing(0.06f, 1.15f);   // 누르고 0.12초 뒤에 찌르며 돌진
         }

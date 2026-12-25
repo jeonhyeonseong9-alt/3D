@@ -3,12 +3,13 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 태엽 정지 중 평타 4번마다 적 둘레에 놓이는 단검 8자루(사용자 2026-12-24).
-    /// 배치는 녹타 최종 단검비의 피날레처럼 적을 감싼 반구. 멈춘 동안 떠서 겨누고 있다가, 그 적이 풀리면 묶음(8자루)마다 한꺼번에 날아가 꽂힘.
+    /// 태엽 정지 중 평타 2번마다 적 둘레에 놓이는 단검 8자루, 한 자루 2~3(사용자 2026-12-25).
+    /// 배치는 녹타 최종 단검비의 피날레처럼 적을 감싼 반구. 멈춘 동안 떠서 겨누고 있다가, 정지가 끝나는 순간 모두 한꺼번에 꽂힘.
     public class ClockDaggers : MonoBehaviour
     {
-        public const int PER = 8, DMG = 8;   // 한 묶음의 자루 수 · 대미지 합
-        const float R = 3f, GAP = 0.03f, HOLD = 0.12f, SET_GAP = 0.07f, FLIGHT = 0.13f, PULL = 0.4f;
+        public const int PER = 8;   // 한 묶음의 자루 수
+        public static readonly Vector2Int DMG = new Vector2Int(2, 3);   // 한 자루
+        const float R = 3f, GAP = 0.03f, FLIGHT = 0.07f;
         static readonly float[] ROWS = { 0.08f, 0.45f, 0.85f, 1.2f };   // 피날레 반구의 줄 높이(라디안)
 
         class Blade { public Transform tr; public Vector3 dir, from; public float born, r; public int set; public bool shown; }
@@ -17,7 +18,7 @@ namespace Ptc
         Material mat;
         Vector3 aim;
         float t, fireT = -1f, spin0;
-        int sets, landed;
+        int sets;
 
         static GameMain M => GameMain.I;
 
@@ -51,7 +52,7 @@ namespace Ptc
         }
 
         /// 그 적이 풀림: 날아가기 시작
-        public void Fire() { if (fireT < 0f) { fireT = t + HOLD; Sfx.Play("volley", 1.15f, 0f); } }
+        public void Fire() { if (fireT < 0f) { fireT = t; Sfx.Play("volley", 1.15f, 0f); } }
 
         void Update()
         {
@@ -61,13 +62,12 @@ namespace Ptc
             foreach (var b in blades)
             {
                 if (!b.tr) continue;
-                float go = fireT < 0f ? float.PositiveInfinity : fireT + b.set * SET_GAP;
+                float go = fireT < 0f ? float.PositiveInfinity : fireT;
                 if (t < b.born && t < go) continue;
                 if (!b.shown) { b.shown = true; Sfx.Play("shing", 1.1f + 0.05f * (b.set % 6), -13f); }
                 if (t < go)
                 {
-                    float pull = PULL * Mathf.Clamp01((t - go + HOLD) / HOLD);   // 날아가기 직전 살짝 뒤로
-                    b.from = aim + b.dir * (b.r + pull);
+                    b.from = aim + b.dir * b.r;
                     b.from.y = Mathf.Max(b.from.y, 0.25f);
                     b.tr.position = b.from;
                     b.tr.localScale = Vector3.one * Mathf.Clamp01((t - b.born) / 0.08f) * DaggerRain.NearCam(b.from);
@@ -75,24 +75,29 @@ namespace Ptc
                     continue;
                 }
                 float k = Mathf.Clamp01((t - go) / FLIGHT);
+                if (b.from == Vector3.zero) b.from = aim + b.dir * b.r;   // 놓이자마자 풀림
                 b.tr.position = Vector3.Lerp(b.from, aim - (aim - b.from).normalized * 0.5f, k * k);
                 b.tr.localScale = Vector3.one;
                 DaggerRain.Point(b.tr, aim);
                 if (k >= 1f) { Destroy(b.tr.gameObject); b.tr = null; }
             }
-            while (fireT >= 0f && landed < sets && t >= fireT + landed * SET_GAP + FLIGHT) { landed++; Land(); }
-            if (fireT >= 0f && landed >= sets && t > fireT + sets * SET_GAP + FLIGHT + 0.05f) Destroy(gameObject);
+            if (fireT >= 0f && t >= fireT + FLIGHT) { Land(); Destroy(gameObject); }
         }
 
-        /// 한 묶음이 꽂힘
+        /// 자루 수만큼 한 자루 대미지를 더함
+        public static int Roll(int n) { int d = 0; for (int i = 0; i < n; i++) d += Random.Range(DMG.x, DMG.y + 1); return d; }
+
+        /// 모두 꽂힘: 숫자 하나로
         void Land()
         {
-            Fx.Burst(aim, ClockFx.BRASS, 8, 6f, 0.05f, 0.3f);
+            Fx.Burst(aim, ClockFx.BRASS, Mathf.Min(8 + 3 * sets, 30), 7f, 0.05f, 0.35f);
             if (target == null || target.dead) return;
-            Enemy.PopTint = ClockFx.BRASS; Enemy.PopSize = 0.7f;
-            try { Blood.Hit(target, DMG, G.Flat(target.transform.position - M.player.transform.position), false); }
+            int dmg = Roll(PER * sets);
+            M.stats["clock_knife_dmg"] += dmg;
+            Enemy.PopTint = ClockFx.BRASS; Enemy.PopSize = 1.2f;
+            try { Blood.Hit(target, dmg, G.Flat(target.transform.position - M.player.transform.position), sets >= 3); }
             finally { Enemy.PopTint = null; Enemy.PopSize = 0f; }
-            if (M.botOn) Debug.Log("PTC_CLOCK daggers land");
+            if (M.botOn) Debug.Log($"PTC_CLOCK daggers land n={PER * sets} dmg={dmg}");
         }
 
         void OnDestroy() { if (mat) Destroy(mat); }

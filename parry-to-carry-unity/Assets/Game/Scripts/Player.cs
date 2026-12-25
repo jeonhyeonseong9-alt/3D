@@ -40,6 +40,7 @@ namespace Ptc
         float chargeFx;
         public float dodgeT, invuln, staggerT, dodgeRec;
         Vector3 dodgeDir;
+        bool dashCarry;   // 직전 프레임까지 대시 속도로 움직였음
         public bool empowered;
         public bool camHide;
         public bool parryOnly;   // 녹타 최후의 발악: 패링만(이동 · 공격 · 구르기 · 차징 없음)
@@ -376,7 +377,10 @@ namespace Ptc
             Vector3 h = hv - lastPush;
             if (biteV.HasValue) h = biteV.Value;   // 물기 돌진
             else if (dodgeT > 0f)
+            {
                 h = DashStep(dt);   // 웅크렸다가 튀어 나감
+                dashCarry = true;
+            }
             else if (glideT > 0f && atkT >= 0f) { h = glideV * Mathf.Min(1f, glideT / dt); glideT -= dt; glideCut = stabDash && glideT <= 0f; }   // 유수공격: 적 앞으로 미끄러짐 · 파문찌르기 돌진
             else
             {
@@ -384,8 +388,9 @@ namespace Ptc
                 if (parryOn) mult = 0.25f;
                 else if (chargeT >= HOLD_POSE_T || cwinT > 0f) mult = 0.35f;
                 else if (atkT >= 0f) mult = 0.5f;
-                else if (dodgeRec > 0f) mult = 0.35f;
-                h = Vector3.MoveTowards(h, dir * SPEED * mult, ACCEL * dt);
+                // 대시가 끝나거나 베기로 끊긴 순간: 대시 속도를 버리고 바로 걷는 속도로(남기면 0.5~2.2m 미끄러짐, 사용자 2026-12-25)
+                h = dashCarry ? dir * SPEED * mult : Vector3.MoveTowards(h, dir * SPEED * mult, ACCEL * dt);
+                dashCarry = false;
             }
             lastPush = push;
             hv = h + push;
@@ -453,16 +458,15 @@ namespace Ptc
                 SetEmpowered(false);
                 Clock.Reload(this, ms, mb);   // 태엽 되감기: 한 번 더 남아 있으면 다시 충전
             }
-            if (atkSpin && Blood.Awakened) { atkSpin = false; StartBite(); return; }   // 부가 능력: 회전베기 → 뱀파이어 물기
+            if (atkSpin && Blood.HasBite) { atkSpin = false; StartBite(); return; }   // 부가 능력: 회전베기 → 뱀파이어 물기
             atkKind = 0;
-            if (!atkSpin && !atkBig && Blood.Awakened)   // 부가 능력: 평타 4타 콤보
+            if (!atkSpin && !atkBig && Blood.HasCombo)   // 부가 능력: 평타 4타 콤보
             {
                 int step = Blood.NextCombo();
                 atkKind = step == 2 ? 2 : step == 3 ? 3 : 0;
                 atkDir = step == 1 ? -1f : 1f;
             }
-            atkBonus = 0;
-            atkFast = !atkSpin && !atkBig && Clock.TakeLoose(out atkBonus);   // 태엽 풀린 태엽: 회피 직후의 빠른 평타
+            atkFast = !atkSpin && !atkBig && Clock.TakeLoose(out atkLast);   // 태엽 풀린 태엽: 회피 직후의 빠른 평타
             BeginSwing(fast ? ATK_WIND * 0.75f : 0f, atkFast ? Clock.LOOSE_RATE : 1f);
         }
 
@@ -580,7 +584,7 @@ namespace Ptc
             var fwd = Forward;
             float reach = (big ? 3.1f : 2.5f) * Blood.ReachMul;
             push += fwd * (big ? 3.2f : 2.2f);
-            if (big && Blood.Awakened) { BloodCleave.Fire(transform.position, visYaw); Sfx.Play("slash_big", 0.75f, -2f); return; }   // 부가 능력: 폭 6m 가로 참격
+            if (big && Blood.HasCleave) { BloodCleave.Fire(transform.position, visYaw); Sfx.Play("slash_big", 0.75f, -2f); return; }   // 부가 능력: 폭 6m 가로 참격
             bool hit = false;
             var echo = !big && Echo.On ? new System.Collections.Generic.List<Enemy>() : null;
             foreach (var e in M.enemies.ToArray())
@@ -590,17 +594,18 @@ namespace Ptc
                 float d = to.magnitude;
                 if (d > reach + e.radius) continue;
                 if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
-                Blood.Hit(e, big ? DmgBig() : DmgNormal() + atkBonus, fwd, big, heavy: big);   // 혈인이면 혈흔이 쌓임
-                if (!big) Clock.OnNormalHit(e);   // 태엽: 멈춘 적에게 평타 4번마다 단검
+                if (!big && Clock.StoppedHit(e, atkLast)) { hit = true; continue; }   // 태엽 정지 중 평타: 대미지 대신 단검이 쌓임
+                Blood.Hit(e, big ? DmgBig() : DmgNormal(), fwd, big, heavy: big, spin: big);   // 혈인이면 혈흔이 쌓임(강화 평타는 먼저 모두 터뜨림)
                 if (big && Blood.Stained) LinFx.RazorCuts(e.AimPoint, 3, 1.8f, Blood.Awakened);   // 피로 물든 강화 평타: 면도날 참격선
                 hit = true;
                 if (!e.dead) echo?.Add(e);
                 else if (big) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f);
             }
             if (Blood.Stained) LinFx.BloodArc(transform.position + Vector3.up * 0.75f, visYaw, reach, big, atkDir, Blood.Awakened);   // 튀는 핏방울(궤적은 AttackAnim이 칼을 따라 그림)
+            if (big && hit) ClockDial.Throw(this);   // 태엽: 등 뒤에 모인 초침 단검이 날아감
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (atkFast) M.stats["clock_fast"]++;
-            if (hit && atkFast) M.HitFeel(atkBonus > 0 ? 0.3f : 0.12f, atkBonus > 0 ? 0.09f : 0.035f); else if (hit) M.OnPlayerHitEnemy(big);
+            if (hit && atkFast) M.HitFeel(atkLast ? 0.3f : 0.12f, atkLast ? 0.09f : 0.035f); else if (hit) M.OnPlayerHitEnemy(big);
             if (echo != null && echo.Count > 0) Echo.OnNormalHit(this, echo, fwd, reach);   // 메아리: 궤적이 한 번 더 터짐
         }
 
@@ -619,7 +624,7 @@ namespace Ptc
                 hit = true;
                 if (e.dead && fell == null) fell = e;
             }
-            if (hit) Clock.OnSpinHit(this);   // 태엽 정지 충전
+            if (hit) { Clock.OnSpinHit(this); ClockDial.Throw(this); }   // 태엽 정지 충전 · 초침 단검
             var c = transform.position + Vector3.up * 0.75f;
             float sr = SPIN_R * Blood.ReachMul;
             if (Blood.Stained) { LinFx.BloodArc(c, visYaw, sr, true, atkDir, false); LinFx.BloodArc(c, visYaw + Mathf.PI, sr, true, atkDir, false); }

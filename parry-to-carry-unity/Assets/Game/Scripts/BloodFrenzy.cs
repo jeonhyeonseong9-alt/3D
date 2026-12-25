@@ -7,11 +7,13 @@ namespace Ptc
     /// - 스택 3개면 E로 사용, 스택을 모두 씀. 그 판 동안 영구 강화:
     ///   쓸 때마다 평타류 사거리 +6%(8번째 +48%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
     /// - 한 번이라도 쓰면 플레이어 이펙트가 검붉은색(혈액으로 휘두르는 모양)으로 바뀜. 적의 빨간 신호는 그대로.
-    /// - 4번째부터 부가 능력: 가시 돋은 검 · 뿔 · 찢어진 망토, 평타 4타 콤보(휘두르기 · 휘두르기 · 돌려베기 · 찌르기),
-    ///   강화 평타 = 폭 6m 가로 참격(혈흔을 터뜨림), 회전베기 = 5m 돌진 뱀파이어 물기(한 번에 2마리 이상 쓰러뜨리면 하트 반 칸 회복).
+    /// - 쓸 때마다 하나씩 열림(사용자 2026-12-25, 예전에는 4번째에 한꺼번에):
+    ///   1번째 평타 4타 콤보(휘두르기 · 휘두르기 · 돌려베기 · 찌르기), 2번째 강화 평타 = 폭 6m 가로 참격,
+    ///   3번째 회전베기 = 5m 돌진 뱀파이어 물기(한 번에 2마리 이상 쓰러뜨리면 하트 반 칸 회복),
+    ///   4번째 각성: 가시 돋은 검 · 뿔 · 찢어진 망토 + 콤보 마무리 찌르기도 혈흔을 터뜨림.
     public static partial class Blood
     {
-        public const int STACK_MAX = 3, REACH_USES = 8, AWAKE_USES = 4;
+        public const int STACK_MAX = 3, REACH_USES = 8, COMBO_USES = 1, CLEAVE_USES = 2, BITE_USES = 3, AWAKE_USES = 4;
         public const float REACH_STEP = 0.06f, COMBO_RESET = 2f;
         public const int BITE_HEAL_KILLS = 2;   // 물기 한 번에 이만큼 쓰러뜨리면 하트 반 칸(사용자 2026-12-23, 예전 5% 확률 1칸)
         public const float CLEAVE_W = 6f, CLEAVE_LEN = 9f, BITE_LEN = 5f;
@@ -26,7 +28,10 @@ namespace Ptc
 
         /// 한 번이라도 피로 물든을 씀(검붉은 이펙트)
         public static bool Stained => On && uses > 0;
-        /// 4번째부터 부가 능력
+        public static bool HasCombo => On && uses >= COMBO_USES;
+        public static bool HasCleave => On && uses >= CLEAVE_USES;
+        public static bool HasBite => On && uses >= BITE_USES;
+        /// 4번째: 각성(겉모습 + 찌르기도 혈흔을 터뜨림)
         public static bool Awakened => On && uses >= AWAKE_USES;
         public static bool CanFrenzy => On && stacks >= STACK_MAX;
         public static float ReachMul => On ? 1f + REACH_STEP * Mathf.Min(uses, REACH_USES) : 1f;
