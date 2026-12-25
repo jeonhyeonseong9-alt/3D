@@ -31,7 +31,7 @@ namespace Ptc
         {
             for (int i = 0; i < D.rooms.Count; i++)
             {
-                var st = Style(i); var list = BigOf(st.id); var walls = bays.FindAll(b => b.s.region == i && b.kind == BK.Wall && !b.gate); int want = Mathf.Clamp(Mathf.RoundToInt(walls.Count * 0.5f), 2, 5), got = 0;
+                var st = Style(i); var list = Sand ? SandBig(st.id) : BigOf(st.id); var walls = bays.FindAll(b => b.s.region == i && b.kind == BK.Wall && !b.gate); int want = Mathf.Clamp(Mathf.RoundToInt(walls.Count * 0.5f), 2, 5), got = 0;
                 r.Shuffle(walls);
                 foreach (var (id, w) in list)
                 {
@@ -49,7 +49,7 @@ namespace Ptc
                 foreach (var b in walls)
                 {
                     if (b.mod != 0 || b.W < 2.3f) continue; k++;
-                    b.mod = !b.must && k % 3 != 2 ? 1 : k % 3 == 0 ? 2 : 0;
+                    b.mod = Sand ? (k % 3 != 0 ? 0 : b.must ? 2 : 1) : !b.must && k % 3 != 2 ? 1 : k % 3 == 0 ? 2 : 0;   // 2스테이지는 창보다 상형문자 석판이 많음
                 }
             }
             foreach (var b in bays) if (b.s.region == R_CHEST && b.W >= 2.3f && b.kind == BK.Wall && !NearMouth(b.Mid, 2.4f)) b.mod = FloorNear(b.Mid, -b.s.n, 3f) ? 2 : 1;
@@ -65,6 +65,7 @@ namespace Ptc
             foreach (var kv in big)
             {
                 Use(kv.Key); m = props; var b = kv.Key; float w = b.W; var st = b.st; m.Push(b.Mid, b.Rot);
+                if (SandModule(m, kv.Value, w, r, st)) { m.Pop(); continue; }
                 switch (kv.Value)
                 {
                     case "cask": GiantCask(m, w, r, st); break;
@@ -117,6 +118,7 @@ namespace Ptc
                 if (b.mod == 2) { Niche(b, r); continue; }
                 if (b.mod != 0) continue;
                 m.Push(b.Mid, b.Rot); var st = b.st; float q = r.Randf(); float h = Mathf.Min(b.h0, b.h1);
+                if (Sand && st.id != "prep") { if (q < 0.5f && h > 2.6f) { m.Push(UP * 0.75f); HieroSlab(m, Mathf.Min(b.W - 0.5f, 2f), 1.7f, 3, 2, r); m.Pop(); } else Cloth1(b, 1.3f, 1.8f, r); m.Pop(); continue; }
                 switch (st.id)
                 {
                     case "prison": if (q < 0.55f) Shackles(m, r); else Cloth1(b, 1.2f, 1.7f, r); break;
@@ -137,8 +139,8 @@ namespace Ptc
 
         void Cloth1(Bay b, float w, float h, Rng r)
         {
-            var st = b.st; props.Push(V(0, Mathf.Min(Mathf.Min(b.h0, b.h1) - 0.35f, 2.95f), 0.02f)); var cs = new[] { G.C("7a5ae0"), G.C("4a74f0"), G.C("5f88f6"), G.C("8a5fe8"), G.C("4f66ea") }; var c = Pick(r, cs);
-            Cloth(props, w, h, Sh(c, 0.96f), GOLD, r.RangeI(0, 2), r.Randf() < 0.4f, r); props.Pop();
+            var st = b.st; props.Push(V(0, Mathf.Min(Mathf.Min(b.h0, b.h1) - 0.35f, 2.95f), 0.02f)); var cs = Sand ? new[] { G.C("2a948a"), G.C("b8512c"), G.C("37a59b"), G.C("c77f2c"), G.C("a8452c") } : new[] { G.C("7a5ae0"), G.C("4a74f0"), G.C("5f88f6"), G.C("8a5fe8"), G.C("4f66ea") }; var c = Pick(r, cs);
+            Cloth(props, w, h, Sh(c, 0.96f), Sand ? S_GOLD : GOLD, Sand ? r.RangeI(0, 1) * 2 : r.RangeI(0, 2), r.Randf() < 0.4f, r); props.Pop();
         }
 
         void Niche(Bay b, Rng r)   // 벽감 안
@@ -164,6 +166,7 @@ namespace Ptc
                 foreach (var u in used) if ((u - p).sqrMagnitude < 9f) ok = false; foreach (var o in big.Keys) if ((o.Mid - p).magnitude < o.W * 0.5f + 0.75f) ok = false; if (!ok) continue;
                 used.Add(p); got++; kind = (kind + 1) % 4; m.Push(b.Mid, b.Rot); m.Push(V(x, 0, 0.55f), r.Range(-8f, 8f)); float q = r.Randf();
                 if (boss) { RubblePile(m, V(0, 0, -0.1f), 0.9f, st.trim, st.cap, r); if (q < 0.4f) Grass(m, V(0.4f, 0, 0.2f), 1f, LEAF_D, r); }
+                else if (Sand) SandFiller(m, st, kind, r);
                 else switch (st.id)
                 {
                     case "cellar":
@@ -200,13 +203,14 @@ namespace Ptc
         {
             var st = Style(room); var m = props; var rc = D.rooms[room].rect; var c = D.Center(new Vector2Int(rc.x, rc.y)) * 0.5f + D.Center(new Vector2Int(rc.xMax - 1, rc.yMax - 1)) * 0.5f; string sh = D.rooms[room].shape;
             bool mid = D.IsFloor(c) && D.WallDist(c, 5f) > 3.6f; var cells = D.RoomCells(room); r.Shuffle(cells);
-            if (mid && (st.id == "crypt" || st.id == "arena" || st.id == "library" || st.id == "throne" || st.id == "moon")) Medallion(m, c, st.id == "arena" ? 5.2f : 2.7f, st, r);
+            if (mid && (Sand && (st.id == "tomb" || st.id == "temple" || st.id == "cat" || st.id == "gold") || st.id == "crypt" || st.id == "arena" || st.id == "library" || st.id == "throne" || st.id == "moon")) Medallion(m, c, st.id == "arena" ? 5.2f : 2.7f, st, r);
+            else if (mid && Sand) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "lotus" ? G.C("2f8f86") : G.C("b4532e"), r);
             else if (mid && (st.id == "prison" || st.id == "crystal" || st.id == "mushroom")) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "prison" ? G.C("5f5fdc") : st.id == "crystal" ? G.C("7a5ae2") : G.C("6c56de"), r);
             int planksN = st.id == "arena" ? 3 : 2, done = 0; var used = new List<Vector3> { c };
             foreach (var q in cells)
             {
                 if (done >= planksN + 2) break; if (D.Openness(q) < 9 || !PropCell(q)) continue; var p = D.Center(q) + V(r.Range(-0.5f, 0.5f), 0, r.Range(-0.5f, 0.5f)); bool ok = true; foreach (var u in used) if ((u - p).magnitude < 4f) ok = false; if (!ok) continue; used.Add(p); done++;
-                if (done <= planksN) Planks2(m, p, r); else if (done == planksN + 1) { if (st.id == "prison") Grate(m, p, r); else Rug(m, p, r.Range(0f, 360f), 2.6f, 1.7f, Pick(r, new[] { G.C("7e58e4"), G.C("6262e2"), G.C("9a58da") }), r); }
+                if (done <= planksN) Planks2(m, p, r); else if (done == planksN + 1) { if (st.id == "prison") Grate(m, p, r); else Rug(m, p, r.Range(0f, 360f), 2.6f, 1.7f, Sand ? Pick(r, new[] { G.C("2f8f86"), G.C("b4532e"), G.C("c98a34") }) : Pick(r, new[] { G.C("7e58e4"), G.C("6262e2"), G.C("9a58da") }), r); }
             }
         }
 
@@ -259,12 +263,13 @@ namespace Ptc
         {
             if (D.doorCell.x < 0) return; Use(R_PREP); var m = props; var dc = D.Center(D.doorCell); doorPos = dc; var st = styles[R_PREP];
             foreach (float x in new[] { -1f, 1f }) foreach (float z in new[] { -1f, 1f }) Pier(dc + V(x * 1.42f, 0, z * 0.86f), Quaternion.identity, 2.75f, st, r, 0.85f, 0.95f);
-            stone.mode = 3f; const int N = 7; for (int i = 0; i < N; i++) { float a = Mathf.PI * (i + 0.5f) / N; bool key = i == 3; stone.Push(dc + V(-Mathf.Cos(a) * 1.42f, 2.86f + Mathf.Sin(a) * 0.86f, 0), Quaternion.Euler(0, 0, 90f - a * Mathf.Rad2Deg)); stone.col = Sh(key ? st.accent : i % 2 == 0 ? st.trim : st.cap, Vary(r, 0.04f)); stone.Box(V(0, 0, 0), V(0.62f, key ? 0.7f : 0.5f, key ? 2.2f : 2f), 0.07f, r, 0.015f); stone.Pop(); } stone.mode = 0f;
+            if (Sand) Lintel(dc, Quaternion.identity, 3.9f, 2.75f, 0.92f, 0.62f, st, r, false);
+            stone.mode = 3f; const int N = 7; if (!Sand) for (int i = 0; i < N; i++) { float a = Mathf.PI * (i + 0.5f) / N; bool key = i == 3; stone.Push(dc + V(-Mathf.Cos(a) * 1.42f, 2.86f + Mathf.Sin(a) * 0.86f, 0), Quaternion.Euler(0, 0, 90f - a * Mathf.Rad2Deg)); stone.col = Sh(key ? st.accent : i % 2 == 0 ? st.trim : st.cap, Vary(r, 0.04f)); stone.Box(V(0, 0, 0), V(0.62f, key ? 0.7f : 0.5f, key ? 2.2f : 2f), 0.07f, r, 0.015f); stone.Pop(); } stone.mode = 0f;
             var bm = new MapMesh(); bm.ink = 0.022f; for (int i = 0; i < 5; i++) { float x = -0.72f + i * 0.36f; bm.col = IRON_L; bm.Rod(V(x, -0.1f, 0), V(x, 2.35f, 0), 0.07f, 9); Lt(bm, GOLD_D, V(x, 2.3f, 0), 8, 0.11f, 0f, 0.1f, 0.08f, 0.004f, 0.42f); } foreach (float y in new[] { 0.5f, 1.75f }) Bx(bm, IRON_D, 0, y, 0, 1.9f, 0.16f, 0.17f, 0.04f);
             prepBars = new GameObject("prepBars").transform; prepBars.SetParent(transform, false); prepBars.position = dc + Vector3.down * 3f;
             var pm = MapStyle.Mat(0, Color.white, Color.white, Color.white, Color.black, Color.green, 0f, 0f, 1f, 1f, ctl, ctlRect); bm.Bake(prepBars, "bars", pm, true, false);
             prepCol = Solid(dc + UP * 1.5f, V(Dungeon.C, 3f, 0.4f), BARS_LAYER, "prepBarsCol"); prepCol.enabled = false;
-            var c = D.Center(D.startCell); Rug(m, V(D.Center(new Vector2Int(D.prepRect.x + D.prepRect.width / 2, 0)).x, 0, c.z + 0.4f), 90f, 5f, 3f, G.C("6862e0"), r);
+            var c = D.Center(D.startCell); Rug(m, V(D.Center(new Vector2Int(D.prepRect.x + D.prepRect.width / 2, 0)).x, 0, c.z + 0.4f), 90f, 5f, 3f, Sand ? G.C("2f8f86") : G.C("6862e0"), r);
             // 구석: 허수아비 · 무기 거치대 · 짐
             var a0 = D.Center(new Vector2Int(D.prepRect.x, D.prepRect.yMax - 1)); var a1 = D.Center(new Vector2Int(D.prepRect.xMax - 1, D.prepRect.yMax - 1)); m.Push(a0 + V(0.15f, 0, 0.2f), 40f); Dummy(m, Vector3.zero, r); m.Pop();
             m.Push(a1 + V(-0.1f, 0, 0.1f), -35f); Crate2(m, V(-0.1f, 0, -0.1f), 0.85f, 12f, r); Crate2(m, V(-0.1f, 0.85f, -0.1f), 0.56f, -16f, r); Sack(m, V(0.62f, 0, 0.35f), 0.9f, r); Blk(m, V(0.1f, 0.6f, 0f), V(1.4f, 1.2f, 1f)); m.Pop();
@@ -283,9 +288,11 @@ namespace Ptc
             {
                 Bx(m, s2, x * 2.02f, 0.5f, 0.55f, 1.04f, 1.06f, 1.3f, 0.16f, r, 0.03f); Bx(m, s1, x * 1.98f, 1.5f, 0.5f, 0.92f, 1.1f, 1.16f, 0.16f, r, 0.03f); Bx(m, s1, x * 2.02f, 2.5f, 0.52f, 1.02f, 1.1f, 1.2f, 0.18f, r, 0.03f);
                 Bl(m, s3, x * 1.98f, 1.62f, 1.05f, 0.3f, 0.26f, 0.14f); m.ink = 0.024f; m.col = BONE; m.Lathe(V(x * 1.34f, 0f, 0.86f), 9, new[] { 0.17f, 0f, 0.15f, 0.28f, 0.07f, 0.58f, 0.004f, 0.78f }); m.ink = 0.036f;
+                if (Sand) continue;   // 2스테이지는 뿔 대신 고양이 귀와 줄무늬 두건
                 m.col = BONE_D; m.Tube(MapMesh.Curve(6, V(x * 1.9f, 3.9f, 0.4f), V(x * 2.75f, 4.12f, 0.45f), V(x * 3.0f, 4.95f, 0.55f)), k => 0.34f * (1f - k * 0.88f), 12); m.ink = 0.02f; m.col = GOLD; m.Ring(V(x * 2.36f, 4.02f, 0.42f), V(x, 0.28f, 0), 0.31f, 0.06f, 16); m.ink = 0.036f;
                 m.col = s2; m.Slab(MapMesh.Pts(x * 2.35f, 2.75f, x * 3.35f, 3.35f, x * 3.05f, 2.75f, x * 3.2f, 2.3f, x * 2.75f, 2.2f, x * 2.35f, 2.05f), 0.3f, 0.5f, 0.06f);
             }
+            if (Sand) CatGate(m, r);
             Bx(m, s1, 0, 3.52f, 0.55f, 4.7f, 1.16f, 1.3f, 0.26f, r, 0.03f, 0.05f); Bx(m, s2, 0, 2.98f, 0.72f, 3.3f, 0.36f, 1.2f, 0.14f, r, 0.02f); Bx(m, s3, 0, 4.18f, 0.5f, 2.3f, 0.5f, 1.06f, 0.18f, r, 0.03f, 0.2f);
             foreach (float x in new[] { -1f, 1f }) { m.ink = 0.02f; Bl(m, s2, x * 0.3f, 3.22f, 1.24f, 0.2f, 0.15f, 0.15f); m.ink = 0f; Bl(m, DARK, x * 0.3f, 3.19f, 1.36f, 0.09f, 0.07f, 0.05f, 9); m.ink = 0.03f; Bl(m, G.C("f2efff"), x * 1.12f, 3.72f, 1.12f, 0.46f, 0.44f, 0.26f, 18); }
             m.ink = 0.02f; m.col = Color.white; for (int i = 0; i < 6; i++) { float x = (i - 2.5f) * 0.52f; m.Lathe(V(x, 2.84f, 1.12f), 7, i == 0 || i == 5 ? new[] { 0.004f, -0.62f, 0.08f, -0.36f, 0.14f, 0f } : new[] { 0.004f, -0.3f, 0.07f, -0.16f, 0.12f, 0f }); }
@@ -297,10 +304,10 @@ namespace Ptc
             // 이빨 창살(열리면 내려감)
             gateBars = new GameObject("bars").transform; gateBars.SetParent(gt, false); var bm = new MapMesh { ink = 0.022f }; for (int i = 0; i < 6; i++) { float x = -1.2f + i * 0.48f; Lt(bm, i % 2 == 0 ? BONE : BONE_D, V(x, 0, 0.05f), 9, 0.17f, 0f, 0.17f, 1.7f, 0.12f, 2.25f, 0.005f, 2.75f); } Bx(bm, IRON_D, 0, 0.55f, 0.05f, 2.9f, 0.18f, 0.24f, 0.05f); Bx(bm, IRON_D, 0, 1.5f, 0.05f, 2.9f, 0.18f, 0.24f, 0.05f);
             var pm = MapStyle.Mat(0, Color.white, Color.white, Color.white, Color.black, Color.green, 0f, 0f, 1f, 1f, ctl, ctlRect); bm.Bake(gateBars, "teeth", pm, true, false);
-            var portal = Toon.AddMat(gt, Toon.Box(V(3.1f, 2.9f, 0.02f)), Toon.Unshaded(G.C("7fc4ff")), V(0, 1.42f, 0.5f), false); portal.sharedMaterial.SetColor("_BaseColor", G.C("2b2a66")); portalMat = portal.sharedMaterial;
+            var portal = Toon.AddMat(gt, Toon.Box(V(3.1f, 2.9f, 0.02f)), Toon.Unshaded(G.C("7fc4ff")), V(0, 1.42f, 0.5f), false); portal.sharedMaterial.SetColor("_BaseColor", Warm(G.C("2b2a66"))); portalMat = portal.sharedMaterial;
             portalLight = Toon.Node(gt, "portalLight", V(0, 1.5f, -1.2f)).AddComponent<Light>(); portalLight.type = LightType.Point; portalLight.color = G.C("7fc4ff"); portalLight.range = 7f; portalLight.intensity = 0f;
             // 눈꺼풀(감긴 눈) · 눈동자
-            eyeMat = Toon.Unshaded(G.C("2f2a5a")); gateLids = new Transform[2]; for (int i = 0; i < 2; i++)
+            eyeMat = Toon.Unshaded(Warm(G.C("2f2a5a"))); gateLids = new Transform[2]; for (int i = 0; i < 2; i++)
             {
                 float x = i == 0 ? -1.12f : 1.12f; var ey = Toon.AddMat(gt, Toon.Sphere(0.16f, 14), eyeMat, V(x * 0.96f, 3.7f, -0.76f), false); ey.transform.localScale = V(0.8f, 1.25f, 0.6f); gateExtra.Add(ey.gameObject);
                 var lid = new MapMesh { ink = 0.024f }; lid.col = s3; lid.Lathe(Vector3.zero, 16, new[] { 0.5f, 0f, 0.49f, 0.12f, 0.4f, 0.3f, 0.24f, 0.42f, 0.001f, 0.48f }, 0f, 0, 0.72f); var lt = new GameObject("lid").transform; lt.SetParent(gt, false); lt.localPosition = V(x, 3.62f, -0.56f); lt.localRotation = Quaternion.Euler(-38f, 0, 0); lid.Bake(lt, "lidMesh", pm, false, false); gateLids[i] = lt;
@@ -313,7 +320,7 @@ namespace Ptc
         void OpenEyes()
         {
             if (gateLids == null) return; var ls = gateLids; var em = eyeMat;
-            Tw.Run(this, 0.5f, k => { foreach (var l in ls) if (l) l.localRotation = Quaternion.Euler(Mathf.LerpUnclamped(-38f, 42f, G.EaseOutBack(k)), 0, 0); em.SetColor("_BaseColor", Color.Lerp(G.C("2f2a5a"), G.C("4f8bff"), k)); });
+            Tw.Run(this, 0.5f, k => { foreach (var l in ls) if (l) l.localRotation = Quaternion.Euler(Mathf.LerpUnclamped(-38f, 42f, G.EaseOutBack(k)), 0, 0); em.SetColor("_BaseColor", Color.Lerp(Warm(G.C("2f2a5a")), Sand ? G.C("2fc4b4") : G.C("4f8bff"), k)); });
         }
 
         // ───────── 보물방
@@ -343,6 +350,7 @@ namespace Ptc
                 if (b.s.region != R_CORR || b.kind != BK.Open) continue; Use(b); var m = stone; for (float t = 1.9f; t < b.W; t += 4.6f)
                 {
                     var p = b.At(t / b.W) - b.s.n * 0.32f; bool ok = true; foreach (var q in placed) if ((q - p).magnitude < 4.2f) ok = false; if (!ok) continue; placed.Add(p); i++;
+                    if (Sand) { CausewayMark(b, p, i, r); continue; }
                     m.Push(p, b.Rot * Quaternion.Euler(0, 0, r.Range(-3f, 3f))); m.col = WOODC; m.Tube(MapMesh.Curve(4, V(0, -0.2f, 0), V(0.02f, 1.3f, 0.02f), V(0, 2.3f, 0.05f), V(0, 2.62f, 0.32f), V(0, 2.52f, 0.6f)), k => Mathf.Lerp(0.11f, 0.055f, k), 8); m.Pop();
                     var lp = p + b.s.n * 0.6f + UP * 1.88f; m.col = IRON_L; m.Rod(lp + UP * 0.54f, lp + UP * 0.7f, 0.016f, 5); props.Push(lp, b.Rot); Lantern(props, Vector3.zero, 1.15f, i % 2 == 0 ? G.C("b4dcff") : G.C("d0baff")); props.Pop(); Glow(lp + b.s.n * 0.5f + UP * 0.1f, G.C("a4b4ff"), 7.5f, 1.35f, true);
                 }

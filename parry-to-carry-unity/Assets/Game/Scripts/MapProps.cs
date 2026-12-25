@@ -9,7 +9,8 @@ namespace Ptc
     public partial class Level
     {
         static readonly Color GOLD = G.C("ccd4fc"), GOLD_D = G.C("9aa6e8"), BONE = G.C("efe8fb"), BONE_D = G.C("cfc3e8"), DARK = G.C("2d2456"), LEAF = G.C("7d9cf4"), LEAF_D = G.C("6a74da"), WAX = G.C("f1ecff"), RED = G.C("a05cf0"), STRAW = G.C("bfb0ea");
-        static readonly Color FIRE_L = G.C("ff3d3a");   // 횃불 · 촛불의 붉은 불빛(불꽃 색은 셰이더 Ptc/Map)
+        static readonly Color FIRE_V = G.C("ff3d3a"), FIRE_S = G.C("ff9a3e");   // 횃불 · 촛불의 불빛: 1스테이지 붉은빛, 2스테이지 금빛(불꽃 색은 셰이더 Ptc/Map)
+        static Color FIRE_L => Sand ? FIRE_S : FIRE_V;
         static readonly Color TREASURE = G.C("efdcab");   // 보물만 옅은 금빛
         static readonly Color[] BOOKS = { G.C("8f6bff"), G.C("5f8df2"), G.C("b783f5"), G.C("6fb4f7"), G.C("7a5ad8"), G.C("c7a4ff"), G.C("4f6fdc"), G.C("9ab4ff") };
         static readonly Color[] POTION = { G.C("8fd6ff"), G.C("b98bff"), G.C("7fa4ff"), G.C("d9a6ff"), G.C("a9e4ff") };
@@ -479,7 +480,7 @@ namespace Ptc
 
         void Glow(Vector3 p, Color c, float range, float inten, bool flicker = false)
         {
-            var l = Toon.Node(transform, "glow", p).AddComponent<Light>(); l.type = LightType.Point; l.color = c; l.range = range; l.intensity = inten; l.shadows = LightShadows.None; if (flicker) torches.Add(l);
+            var l = Toon.Node(transform, "glow", p).AddComponent<Light>(); l.type = LightType.Point; l.color = Warm(c); l.range = range; l.intensity = inten; l.shadows = LightShadows.None; if (flicker) torches.Add(l);
         }
     }
 

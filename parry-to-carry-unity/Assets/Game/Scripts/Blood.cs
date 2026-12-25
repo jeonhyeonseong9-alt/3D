@@ -84,7 +84,7 @@ namespace Ptc
                     M.stats["blood_rem"]++;
                 }, REM_DELAY);
             }
-            if (M.botOn) Debug.Log($"PTC_BLOOD burst={amt} target={e.GetType().Name}{(e is Boss ? " boss" : "")}");
+            if (M.botOn) Debug.Log($"PTC_BLOOD burst={amt} target={e.GetType().Name}{(e is BigFoe ? " boss" : "")}");
         }
 
         /// 혈흔 · 잔혈 · 혈폭 대미지: 다시 쌓이지 않음(Hit을 거치지 않음), 숫자는 진한 붉은색

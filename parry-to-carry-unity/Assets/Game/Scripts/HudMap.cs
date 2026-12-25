@@ -12,6 +12,7 @@ namespace Ptc
         const int MAP_PX = 6;   // 한 칸(2m)의 픽셀 수
         static readonly Color32 MAP_NONE = new Color32(0, 0, 0, 0), MAP_EDGE = new Color32(205, 192, 240, 210),
             MAP_FLOOR = new Color32(120, 104, 176, 215), MAP_DARK = new Color32(72, 60, 112, 190);
+        static readonly Color32 SAND_EDGE = new Color32(240, 220, 178, 210), SAND_FLOOR = new Color32(146, 108, 64, 220), SAND_DARK = new Color32(88, 64, 40, 195);   // 2스테이지: 사암
 
         RectTransform mapBox, mapArea, mapMe;
         RawImage mapImg;
@@ -87,19 +88,20 @@ namespace Ptc
             mapRect = new RectInt(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
             int w = mapRect.width * MAP_PX + 2, h = mapRect.height * MAP_PX + 2;
             var px = new Color32[w * h];
+            Color32 lit = Level.Sand ? SAND_FLOOR : MAP_FLOOR, dim = Level.Sand ? SAND_DARK : MAP_DARK, edge = Level.Sand ? SAND_EDGE : MAP_EDGE;
             // 칸 색: 가 본 방은 밝게, 복도는 이어진 방 중 하나라도 가 봤으면 밝게(복도는 옆 칸으로 판단)
             Color32 At(int ix, int iy)
             {
                 int cx = Mathf.FloorToInt((ix - 1) / (float)MAP_PX) + mapRect.x, cy = Mathf.FloorToInt((iy - 1) / (float)MAP_PX) + mapRect.y;
                 if (!mapD.IsFloorCell(cx, cy)) return MAP_NONE;
                 int r = mapD.RoomAt(new Vector2Int(cx, cy));
-                return r < 0 || mapSeen.Contains(r) ? MAP_FLOOR : MAP_DARK;
+                return r < 0 || mapSeen.Contains(r) ? lit : dim;
             }
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
                     var c = At(x, y);
-                    if (c.a == 0 && (At(x - 1, y).a > 0 || At(x + 1, y).a > 0 || At(x, y - 1).a > 0 || At(x, y + 1).a > 0)) c = MAP_EDGE;   // 벽 선
+                    if (c.a == 0 && (At(x - 1, y).a > 0 || At(x + 1, y).a > 0 || At(x, y - 1).a > 0 || At(x, y + 1).a > 0)) c = edge;   // 벽 선
                     px[(h - 1 - y) * w + x] = c;   // 칸 y는 남쪽으로 커짐
                 }
             if (mapTex) Destroy(mapTex);
@@ -143,7 +145,7 @@ namespace Ptc
                 if (n == mapDots.Count) { mapDots.Add(MapMark(G.C("ff4d5e"), 8f, UiKit.Round(4))); mapMe.SetAsLastSibling(); }
                 var d = mapDots[n++];
                 if (!d.enabled) d.enabled = true;
-                d.rectTransform.sizeDelta = Vector2.one * (e is Boss ? 14f : 8f);
+                d.rectTransform.sizeDelta = Vector2.one * (e is BigFoe ? 14f : 8f);
                 d.rectTransform.anchoredPosition = MapPos(e.transform.position);
             }
             for (; n < mapDots.Count; n++) if (mapDots[n].enabled) mapDots[n].enabled = false;

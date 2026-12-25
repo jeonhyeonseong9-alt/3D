@@ -53,7 +53,7 @@ namespace Ptc
             {
                 if (M.finisherOn || M.rains.Count > 0 || (M.finale != null && !M.finale.done)) return true;
                 var b = M.boss;
-                return b != null && !b.dead && (b.state == "rain" || b.state == "barrage" || b.state == "groggy" || b.state == "dying");
+                return b != null && !b.dead && b.Scene;
             }
         }
 

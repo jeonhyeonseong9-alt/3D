@@ -36,7 +36,7 @@ namespace Ptc
         static GameMain M => GameMain.I;
         public static bool On => M != null && M.lineage == Lineage.FLOW;
         /// 단검비 · 최후의 발악 · 최종 공격: 벨 적이 없고 패링만 해야 하니 우클릭은 늘 패링
-        static bool Blocked => M.player.parryOnly || M.player.finisher || M.rains.Count > 0 || (M.finale != null && !M.finale.done);
+        static bool Blocked => M.player.parryOnly || M.player.finisher || M.rains.Count > 0 || (M.finale != null && !M.finale.done) || M.blueOn;
         public static bool Evading(Player p) => On && evade && !on && p.dodgeT > 0f;
         public static float DodgeMul => On && M.HasEngr(Lineage.F_LONG) ? LONG_K : 1f;
         public static float SpeedMul => on && On && M.HasEngr(Lineage.F_RAPID) ? RAPID_K : 1f;

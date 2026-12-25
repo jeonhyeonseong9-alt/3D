@@ -234,7 +234,7 @@ namespace Ptc
         protected void LogStrike(float d, int hurt0, int par0)
         {
             var p = M.player;
-            if (M.botOn) Debug.Log($"PTC_STRIKE who={GetType().Name} kind={kind} d={d:0.00} parryOn={p.parryOn} charged={p.charged} dodge={p.dodgeT:0.00} -> parried={M.stats["parry"] > par0} hurt={M.stats["hurt"] > hurt0}");
+            if (M.botOn) Debug.Log($"PTC_STRIKE who={GetType().Name} kind={kind} d={d:0.00} parryOn={p.parryOn} charged={p.charged} dodge={p.dodgeT:0.00} cue={Time.time - cueT:0.00} -> parried={M.stats["parry"] > par0} hurt={M.stats["hurt"] > hurt0}");
         }
 
         /// 빨간 베기 한 번. 패링당했으면 true(반동은 부르는 쪽에서).

@@ -136,7 +136,7 @@ Shader "Ptc/Map"
                 float2 r = p - _PtcPool[j].xy, d = _PtcPoolD[j].xy; float hw = _PtcPoolD[j].z, hl = _PtcPoolD[j].w, v = dot(r, d) / hl, u = dot(r, float2(-d.y, d.x)) / (hw * (1.0 + 0.10 * v)); if (abs(v) > 1.1 || abs(u) > 1.2) continue;
                 float t = saturate((v - 0.15) / 0.85), wd = 1.0 - t * sqrt(t); half in1 = (1.0h - Over(abs(u) - wd, 0.0, aa / hw)) * Over(v, -1.0, aa / hl);
                 float bar = min(abs(abs(u) - 0.36) * hw, min(abs(v - 0.15), abs(v + 0.42)) * hl); in1 *= lerp(0.25h, 1.0h, Over(bar, 0.10, aa));
-                if (in1 > k) { k = in1; tint = frac((floor(u / 0.72 + 0.5) + floor((v + 0.42) / 0.57)) * 0.5) > 0.25 ? half3(1.10h, 0.96h, 1.16h) : half3(0.94h, 1.04h, 1.14h); }
+                if (in1 > k) { k = in1; bool od = frac((floor(u / 0.72 + 0.5) + floor((v + 0.42) / 0.57)) * 0.5) > 0.25; tint = lerp(od ? half3(1.10h, 0.96h, 1.16h) : half3(0.94h, 1.04h, 1.14h), od ? half3(1.14h, 1.03h, 0.84h) : half3(0.95h, 1.10h, 1.06h), (half)_PtcWarm); }
             }
             return k;
         }
@@ -165,7 +165,7 @@ Shader "Ptc/Map"
                 o.ws = Sway(TransformObjectToWorld(i.pos.xyz), i.x); Section(o.ws, i.x, Anchor(i.an).xz, i.uv);
                 o.cs = TransformWorldToHClip(o.ws);
                 o.n = TransformObjectToWorldNormal(i.n);
-                o.col = half4(SRGBToLinear(i.col.rgb), i.col.a); o.an = Anchor(i.an).xz; o.cw = i.x.xzw;
+                o.col = half4(Warm(SRGBToLinear(i.col.rgb)), i.col.a); o.an = Anchor(i.an).xz; o.cw = i.x.xzw;
                 o.uvf = _Kind < 0.5 ? float2(step(2.5, i.x.w) * step(i.x.w, 3.5), 0) : i.uv;
                 return o;
             }
@@ -302,6 +302,10 @@ Shader "Ptc/Map"
                 {
                     float ab = aa / 0.44, wb = (VN(uv * 2.1 + 90.0) - 0.5) * 0.08, u = frac(uv.x / 0.46) - 0.5, v = fy - 0.5 + wb, dm = abs(u) * 2.1 + abs(v) * 2.5 - 0.82;
                     half3 bc = lerp(_BandHi.rgb, _Band.rgb, Over(dm, 0.0, ab)); bc = lerp(bc, _Line.rgb, (1.0h - Over(abs(dm), 0.07, ab)) * 0.8h); bc = lerp(_Band.rgb * 0.8h, bc, Over(length(float2(u, v)), 0.11, ab));
+                    if (_PtcWarm > 0.5)   // 이집트 띠장식: 색을 번갈아 칠한 연꽃잎
+                    {
+                        float pt = abs(u) - 0.45 * sqrt(saturate(1.0 - fy * fy * 0.98)); bc = lerp(frac(floor(uv.x / 0.46) * 0.5) < 0.25 ? _Band.rgb : half3(0.48h, 0.105h, 0.035h), _BandHi.rgb, Over(pt, 0.0, ab)); bc = lerp(bc, _Line.rgb, (1.0h - Over(abs(pt), 0.045, ab)) * 0.8h);
+                    }
                     half in1 = Over(v, -0.5, ab) * (1.0h - Over(v, 0.5, ab)), ln = 1.0h - Over(min(abs(v + 0.5), abs(v - 0.5)), 0.05, ab);
                     c = lerp(c, bc, in1); ink = max(ink * (1.0h - in1), ln);
                 }
@@ -343,7 +347,7 @@ Shader "Ptc/Map"
                 }
                 if (!face)   // 잘린 속 · 뒷면은 한 색으로 채워 속이 꽉 찬 단면처럼
                 {
-                    half3 fb = _Kind > 0.5 ? _A.rgb : (left + i.ws.y < 3.6 ? lerp(half3(0.40, 0.31, 0.60), i.col.rgb, 0.2h) : i.col.rgb * 0.86h);   // 잘린 물건의 속은 줄무늬 없이 나무 속살 같은 한 색, 잘리지 않은 천의 뒷면은 제 색
+                    half3 fb = _Kind > 0.5 ? _A.rgb : (left + i.ws.y < 3.6 ? lerp(lerp(half3(0.40, 0.31, 0.60), half3(0.50, 0.35, 0.20), (half)_PtcWarm), i.col.rgb, 0.2h) : i.col.rgb * 0.86h);   // 잘린 물건의 속은 줄무늬 없이 나무 속살 같은 한 색, 잘리지 않은 천의 뒷면은 제 색
                     fb = Tone(fb) * (SampleSH(half3(0, 1, 0)) + 0.34h);
                     if (_Kind > 1.5 && _Kind < 2.5) fb = lerp(_OutlineColor.rgb, fb, min(Over(left, 0.05, 0.008), StepInk(i.ws, i.an, normalize(i.n), i.cw.xy)));
                     return half4(Haze(fb, i.ws, 0), 1);
@@ -352,7 +356,7 @@ Shader "Ptc/Map"
                 if (_Kind < 0.5 && i.cw.z > 0.5 && i.cw.z < 1.5)   // 불꽃: 겉은 붉고, 아래 가운데에 밝은 심이 두 겹(정점 색 r = 높이)
                 {
                     float y = pow(abs(i.col.r), 0.4545), q = saturate(dot(n, vdir)) - y * 0.85, fa = max(fwidth(q), 0.01);
-                    half3 f = lerp(half3(1.7, 0.025, 0.055), half3(2.3, 0.36, 0.09), Over(q, 0.40, fa)); f = lerp(f, half3(2.3, 1.15, 0.5), Over(q, 0.70, fa));
+                    half wm = (half)_PtcWarm; half3 f = lerp(lerp(half3(1.7, 0.025, 0.055), half3(2.0, 0.42, 0.05), wm), lerp(half3(2.3, 0.36, 0.09), half3(2.4, 1.15, 0.20), wm), Over(q, 0.40, fa)); f = lerp(f, lerp(half3(2.3, 1.15, 0.5), half3(2.4, 2.0, 1.1), wm), Over(q, 0.70, fa));
                     return half4(Haze(f, i.ws, 0.25h), 1);
                 }
                 half3 b; Stone s = (Stone)0; half ink = 0; float h = 0;

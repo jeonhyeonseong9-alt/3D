@@ -27,7 +27,7 @@ namespace Ptc
         bool ClockThink(GameMain M, Player p, Enemy near, float nd, float dt)
         {
             if (!Clock.On || near == null) return false;
-            bool boss = near is Boss;
+            bool boss = near is BigFoe;
             if (Clock.CanStop && (Clock.Ready || p.hp <= 4) && nd < (boss ? 4.5f : 3.5f) && near.alerted) { p.botHold = false; p.PressStop(); }
             if (!Clock.Stopped || !Clock.Frozen(near) || nd > 8f) return false;
             p.botHold = false;
@@ -73,7 +73,7 @@ namespace Ptc
             // 빨간 공격(수룡이면 노란 강공격도)은 닿기 직전에 회피. 스태미나가 없으면 원래대로 패링.
             if (threat == null || (threat.kind == "yellow" && !M.Resonance) || p.stamina < 1f || p.botHold) return false;
             float d = G.Flat(threat.transform.position - p.transform.position).magnitude;
-            if (d > (threat is Boss ? 6f : 4.2f) && threat.state != "charge") return false;
+            if (d > threat.RedR + 0.6f) return false;
             LookAt(M, p, threat, 6f);
             p.botMove = Vector2.zero;
             if (tRemain < 0.15f && p.dodgeT <= 0f)

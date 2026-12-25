@@ -476,6 +476,21 @@ namespace Ptc
             Foe(RING, pos, 2.4f, 0.5f, Fx.C_WHITE, T("ff9ade"), T("a05cff"), 0, 0.12f);
         }
 
+        /// 보스가 낸 바닥 균열(2스테이지): 메아리의 파란 균열과 헷갈리지 않게 호박색 → 갈색
+        public static void FoeCrack(Vector3 at, float size, float dur)
+        {
+            var it = Foe(CRACK, new Vector3(at.x, 0.045f + Random.value * 0.01f, at.z), size, dur, T("fff0c8"), T("f09a3c"), T("7a3c14"));
+            it.t.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
+        }
+
+        /// 2스테이지 포효(세트 · 라메스): 같은 모양, 색만 다르게
+        public static void Roar(Vector3 pos, Color main, Color deep)
+        {
+            Foe(FOCUS, pos, 6f, 0.55f, Fx.C_WHITE, main, deep, -3);
+            Foe(RING, pos, 3.6f, 0.5f, Fx.C_WHITE, main, deep, -1);
+            Foe(RING, pos, 2.4f, 0.5f, Fx.C_WHITE, main, deep, 0, 0.12f);
+        }
+
         /// 신호 섬광: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색) 뒤로 같은 색 빛이 번짐. 어두운 색은 섞지 않음(사용자 2026-12-23: 더 밝게)
         public static void Cue(Vector3 pos, Color c, float k)
         {

@@ -13,7 +13,8 @@ float4 _PtcTone;   // 지도 바탕색의 짙기 · 밝기(PtcMap과 같은 값)
 #define DS3(r, g, b) pow(abs(half3(r, g, b) / 255.0h), 2.2h)
 static const half3 D_STONE = DS3(123, 133, 227), D_STONE2 = DS3(101, 111, 211), D_TRIM = DS3(176, 188, 252), D_LINE = DS3(56, 62, 158), D_DEEP = DS3(50, 54, 151);
 static const half3 D_ICE = DS3(196, 232, 255), D_BLUE = DS3(112, 164, 255), D_VIO = DS3(166, 128, 255), D_LAMP = DS3(226, 236, 255);
-static const half3 D_FIRE = DS3(238, 30, 40);
+static const half3 D_FIRE0 = DS3(238, 30, 40);
+#define D_FIRE lerp(D_FIRE0, DS3(255, 146, 48), (half)_PtcWarm)
 static const half3 D_VLO = DS3(98, 109, 214), D_VHI = DS3(62, 68, 177), D_NIGHT = DS3(37, 40, 134), D_NIGHT2 = DS3(73, 83, 201);
 // 빛나는 것: 나중에 걸리는 짙기 조절을 미리 거꾸로 걸어 제 밝기를 지킴
 half3 Em(half3 c) { return _PtcTone.x > 0.01 ? pow(abs(c) / (_PtcTone.y * _PtcTone.z), 1.0 / _PtcTone.x) : c; }
@@ -66,7 +67,7 @@ half3 DWall(float bay, float f, float y, float2 sh, float2 aa)
         half3 ic = lerp(D_VIO * 0.42h, D_DEEP, (half)saturate((q2.y - 1.0) / 7.0));
         ic = lerp(ic, D_BLUE * 0.8h, (1.0h - Ov(max(DArch(q2 + float2(0, 0.2), 0.95, 3.3), 1.3 - q2.y), 0.0, e)) * 0.8h);
         if (q2.y < 1.3) ic = D_STONE * 0.8h;
-        float lr = length(q3 * float2(1.0, 0.8)); ic += D_FIRE * (half)(0.95 / (1.0 + lr * lr * 1.1)); float fy = q3.y + 0.12 * sin(_Time.y * 7.0 + bay * 2.0 + floor(k3) * 1.7), fw = q3.y < 0.0 ? 0.36 : 0.36 * saturate(1.0 - fy / 0.95); ic = lerp(ic, Em(lerp(half3(1.7, 0.03, 0.06), half3(2.2, 0.36, 0.09), (half)step(q3.y, 0.16))), (1.0h - Ov(abs(q3.x), fw, e)) * (half)step(-0.34, q3.y) * (half)step(q3.y, 1.0));
+        float lr = length(q3 * float2(1.0, 0.8)); ic += D_FIRE * (half)(0.95 / (1.0 + lr * lr * 1.1)); float fy = q3.y + 0.12 * sin(_Time.y * 7.0 + bay * 2.0 + floor(k3) * 1.7), fw = q3.y < 0.0 ? 0.36 : 0.36 * saturate(1.0 - fy / 0.95); ic = lerp(ic, Em(lerp(lerp(half3(1.7, 0.03, 0.06), half3(2.0, 0.55, 0.06), (half)_PtcWarm), lerp(half3(2.2, 0.36, 0.09), half3(2.4, 1.4, 0.34), (half)_PtcWarm), (half)step(q3.y, 0.16))), (1.0h - Ov(abs(q3.x), fw, e)) * (half)step(-0.34, q3.y) * (half)step(q3.y, 1.0));
         half3 in1 = lerp(ic, D_STONE2 * 0.72h, Ov(d1, 0.0, e));
         c = lerp(in1, c, Ov(d, 0.0, e)); c = lerp(c, D_LINE, Ln(d, 0.08, e) * 0.9h);
     }
@@ -192,6 +193,7 @@ half3 DomeColor(float3 ro, float3 rd)
     half3 c = wall ? DWall(bay, f, p.y, sh, aa) : DVault(bay, f, th, p, sh, aa, _Time.y);
     // 창에서 비스듬히 쏟아지는 빛줄기(옅게)
     float bm = az * 1.1 + (DH0 + 6.0 - p.y) * 0.045; half ray = (half)(smoothstep(0.55, 0.78, Dn(float2(bm, 3.0))) * saturate((DH0 + 8.0 - p.y) / 12.0) * saturate(p.y / 14.0 + 0.2)); c += D_ICE * 0.10h * ray;
+    c = Warm(c);
     if (_PtcTone.x > 0.01) c = pow(abs(c), _PtcTone.x) * _PtcTone.y * _PtcTone.z;
     c *= lerp(1.0h, 0.46h, _PtcMood);
     // 안개 너머로 뿌옇게 번지는 빛: 큰 창은 끝이 뾰족한 창문 모양 그대로 보라에서 파랑으로, 회랑의 횃불은 작은 붉은 점, 돔 발치의 작은 창은 옅은 띠. 무늬는 안개에 묻히고 빛만 남음
@@ -205,6 +207,7 @@ half3 DomeColor(float3 ro, float3 rd)
         sil = (half)max(max(exp(-xl * xl / 7.0) * smoothstep(-4.0, 2.0, p.y), 0.7 * exp(-pow((p.y - 30.6) / 2.2, 2.0))), 0.75 * exp(-pow((p.y - 10.6) / 1.5, 2.0)));   // 벽기둥 · 처마 · 난간 띠
     }
     else { g = D_ICE * 0.10h * (half)_PtcDomeK.x * (half)exp(-pow((th * 66.0 - 3.6) / 3.0, 2.0)) + D_ICE * 0.5h * (half)smoothstep(1.24, 1.46, th); float xr = xl * max(cos(th), 0.02); sil = (half)(exp(-xr * xr / 5.0) * (1.0 - smoothstep(0.9, 1.05, th))); }
+    g = Warm(g);
     float y = p.y * k + _PtcDome.w; half fg = HazeAt(t * k, y);
     return lerp(c, HazeCol(y) * (1.0h - (half)_PtcDomeK.y * sil), fg) + g * fg * lerp(1.0h, 0.6h, _PtcMood);
 }

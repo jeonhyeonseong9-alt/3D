@@ -146,9 +146,11 @@ namespace Ptc
         }
 
         /// 공격 타이밍 섬광: 잉크 테두리 별 + 고리 + 전용 효과음(빨강이면 이때 패링, 노랑이면 이때 회피)
+        public float cueT = -9f;   // 마지막 섬광 시각(시험 기록)
         protected void FlashCue(Vector3 pos, string k)
         {
             CartoonFx.Cue(pos, k == "blue" ? BLUE : k == "red" ? RED : YELLOW, k == "blue" ? 1.35f : 1f);
+            cueT = Time.time; if (M.botOn) Bot.Saw(k, this, null);
             if (k == "blue") { Sfx.Play("glint", 0.62f); Sfx.Play("glint_y", 0.8f, -4f); }
             else Sfx.Play(k == "red" ? "glint" : "glint_y");
         }

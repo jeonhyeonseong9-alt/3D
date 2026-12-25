@@ -20,7 +20,7 @@ namespace Ptc
             domeR = Mathf.Max(66f, far + 30f); Shader.SetGlobalVector("_PtcDome", new Vector4(domeC.x, domeC.z, domeR, BASE_Y));
         }
         /// 그 자리에서 돔 천장까지의 높이(월드 y)
-        float DomeY(Vector3 p) { float q = Mathf.Clamp01(G.Flat(p - domeC).magnitude / domeR); return BASE_Y + domeR / 80f * (33.6f + 52.8f * Mathf.Sqrt(1f - q * q)); }
+        float DomeY(Vector3 p) { if (Sand) return TombY(p); float q = Mathf.Clamp01(G.Flat(p - domeC).magnitude / domeR); return BASE_Y + domeR / 80f * (33.6f + 52.8f * Mathf.Sqrt(1f - q * q)); }
 
         /// 섬 가장자리까지의 거리(섬 안이면 음수)
         float Shore(Vector3 p) { float best = 1e9f; foreach (var s in sides) { var d = s.b - s.a; float k = Mathf.Clamp01(Vector3.Dot(p - s.a, d) / (s.len * s.len)); best = Mathf.Min(best, G.Flat(s.a + d * k - p).sqrMagnitude); } return Mathf.Sqrt(best) * (D.IsFloor(p) ? -1f : 1f); }
@@ -29,6 +29,7 @@ namespace Ptc
         /// 섬 아래 낭떠러지의 안개: 맨 아래는 불투명한 한 겹(빈 곳이 보이지 않게), 그 위로 뭉게 안개 두 겹이 천천히 흐름
         void Mist()
         {
+            if (Sand) { SandSea(); return; }
             for (int i = 0; i < 3; i++)
             {
                 var w = new Material(Toon.MapMistShader); w.SetFloat("_Layer", i);
@@ -46,7 +47,7 @@ namespace Ptc
             Vector3 At(float rad, float deg) => V(domeC.x + Mathf.Sin(deg * Mathf.Deg2Rad) * rad, BASE_Y, domeC.z + Mathf.Cos(deg * Mathf.Deg2Rad) * rad);
             // 돔을 받치는 기둥 고리: 돔 벽의 갈비와 줄을 맞춰 24개. 벌어진 기둥머리가 서로 맞닿아 거대한 아치가 됨
             float ra = domeR - 8f, half = ra * Mathf.Sin(Mathf.PI / 24f), up = domeR / 80f;
-            for (int i = 0; i < 24; i++) { var p = At(ra, (i + 0.5f) * 15f); UseAt(p); RingColumn(far, p, 2.05f * up, half * 1.03f, 31.2f * up, (i + 0.5f) * 15f + 180f, r); taken.Add(p); }
+            if (!Sand) for (int i = 0; i < 24; i++) { var p = At(ra, (i + 0.5f) * 15f); UseAt(p); RingColumn(far, p, 2.05f * up, half * 1.03f, 31.2f * up, (i + 0.5f) * 15f + 180f, r); taken.Add(p); }
             // 돔까지 닿는 큰 기둥: 안쪽 고리마다 줄지어. 섬과는 떨어짐
             var hang = new List<Vector3>();
             for (int ring = 1; ring < 5; ring++)
@@ -54,7 +55,7 @@ namespace Ptc
                 float rr = ra - ring * 16.5f; if (rr < 12f) break; int n = rr > 50f ? 12 : rr > 30f ? 12 : 8; float off = ring % 2 == 1 ? 0f : 0.5f;
                 for (int i = 0; i < n; i++)
                 {
-                    var p = At(rr, (i + off) * 360f / n); float s = Shore(p); if (s > 8.2f && Clear(p, 10f)) { UseAt(p); GrandColumn(p, r.Range(1.45f, 1.85f), r); taken.Add(p); }
+                    var p = At(rr, (i + off) * 360f / n); float s = Shore(p); if (s > 8.2f && Clear(p, 10f)) { UseAt(p); if (Sand) PapyrusColumn(far, p, r.Range(1.25f, 1.6f), r); else GrandColumn(p, r.Range(1.45f, 1.85f), r); taken.Add(p); }
                     var h = At(rr, (i + off + 0.5f) * 360f / n); if (Shore(h) > 4.5f) hang.Add(h);
                 }
             }
@@ -62,7 +63,7 @@ namespace Ptc
             int statues = 0; var spots = new List<(Vector3 p, float sc)>();
             foreach (var b in bays) if (b.kind == BK.Open && b.W > 1.5f && b.s.region >= 0) for (float d = 7f; d <= 13f; d += 2f) { var p = b.Mid - b.s.n * d; p.y = BASE_Y; float s = Shore(p); if (s > 5.6f && G.Flat(p - domeC).magnitude < ra - 9f) spots.Add((p, Mathf.Abs(s - 8.5f) + r.Range(0f, 2.5f))); }
             spots.Sort((a, b) => a.sc.CompareTo(b.sc));
-            foreach (var (p, _) in spots) { if (statues >= 6 || !Clear(p, 7.5f)) continue; bool ok = true; foreach (var o in statueAt) if (G.Flat(o - p).magnitude < 17f) ok = false; if (!ok) continue; statues++; statueAt.Add(p); taken.Add(p); UseAt(p); var s = NearSide(p); var look = (s.a + s.b) * 0.5f - p; Guardian(far, p, Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg, 1.18f, r); }
+            foreach (var (p, _) in spots) { if (statues >= 6 || !Clear(p, 7.5f)) continue; bool ok = true; foreach (var o in statueAt) if (G.Flat(o - p).magnitude < 17f) ok = false; if (!ok) continue; statues++; statueAt.Add(p); taken.Add(p); UseAt(p); var s = NearSide(p); var look = (s.a + s.b) * 0.5f - p; float gy = Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg; if (Sand) GiantCat(far, p, gy, r); else Guardian(far, p, gy, 1.18f, r); }
             Landmarks(r, gb, taken);
             // 낭떠러지 위의 샹들리에: 기둥 사이마다
             int lamps = 0; foreach (var h in hang) { if (lamps >= 14 || !Clear(h, 5.5f)) continue; lamps++; UseAt(h); var hp = h + UP * (r.Range(8.6f, 10.4f) - BASE_Y); float hr = r.Range(1.7f, 2.3f); Chandelier(far, hp, hr, r, false); Halo(hp - UP * 0.4f, hr * 1.7f, HALO, 0.17f, false, true); }
@@ -71,9 +72,10 @@ namespace Ptc
             for (int i = 0; i < 600 && lan + deb < 18; i++)
             {
                 var p = V(r.Range(x0, x1), 0f, r.Range(z0, z1)); float s = Shore(p); if (s < 2.4f || s > 9f || !Clear(p, 4.2f)) continue; bool ok = true; foreach (var o in air) if ((o - p).magnitude < 7f) ok = false; if (!ok) continue; air.Add(p); UseAt(p);
-                if (lan <= deb) { lan++; FloatLamp(p + UP * r.Range(-0.5f, 1.9f), r); }
+                if (lan <= deb) { lan++; if (Sand) GoldFloat(p + UP * r.Range(-0.3f, 2.1f), r); else FloatLamp(p + UP * r.Range(-0.5f, 1.9f), r); }
                 else { deb++; far.mode = 2f; far.sway = r.Range(0.1f, 0.2f); far.phase = r.Range(0f, 6f); far.Push(p + UP * r.Range(-3.4f, -1.3f), Quaternion.Euler(r.Range(-16f, 16f), 0f, r.Range(-16f, 16f))); Marble(far, Vector3.zero, r.Range(0.5f, 0.95f), r); far.Pop(); far.mode = 0f; far.sway = 0f; far.phase = 0f; far.ink = 0.026f; }
             }
+            if (Sand) { int fall = 0; foreach (var h in hang) { if (fall >= 6 || Shore(h) < 5f || !Clear(h, 3f) || r.Randf() < 0.5f) continue; fall++; UseAt(h); SandStream(far, h + V(2.6f, 0f, 1.4f), r); } }
             Motes(r); LightShafts(r);
             // 방마다 천장에서 내려온 샹들리에(카메라가 가까우면 사라짐) + 돔 한가운데의 대샹들리에
             foreach (var rm in D.rooms) { Use(rm.id); var c = D.Center(new Vector2Int(rm.rect.x, rm.rect.y)) * 0.5f + D.Center(new Vector2Int(rm.rect.xMax - 1, rm.rect.yMax - 1)) * 0.5f; float cr = rm.shape == "arena" ? 2.5f : 1.75f; Chandelier(far, c + UP * 6.9f, cr, r, true); Halo(c + UP * 6.4f, cr * 1.7f, HALO, 0.15f, false, true); if (pools.Count < 16) { pools.Add(new Vector4(c.x, c.z, Mathf.Min(Mathf.Min(rm.rect.width, rm.rect.height) * 0.62f, rm.shape == "arena" ? 9f : 4.7f), 1f)); poolDirs.Add(Vector4.zero); } }
@@ -87,13 +89,13 @@ namespace Ptc
         readonly List<Vector3> hv = new List<Vector3>(), hs = new List<Vector3>(); readonly List<Vector2> hu = new List<Vector2>(); readonly List<Color> hc = new List<Color>(); readonly List<int> ht = new List<int>();
         void Halo(Vector3 p, float rad, Color c, float k, bool onWall = false, bool soft = false)
         {
-            c = c.linear; c.a = k; int b = hv.Count; for (int j = 0; j < 4; j++) { hv.Add(p); hu.Add(new Vector2(j == 0 || j == 3 ? -1f : 1f, j < 2 ? -1f : 1f)); hs.Add(V(rad, b * 0.43f, onWall ? 1f : soft ? -1f : 0f)); hc.Add(c); }
+            c = Warm(c).linear; c.a = k; int b = hv.Count; for (int j = 0; j < 4; j++) { hv.Add(p); hu.Add(new Vector2(j == 0 || j == 3 ? -1f : 1f, j < 2 ? -1f : 1f)); hs.Add(V(rad, b * 0.43f, onWall ? 1f : soft ? -1f : 0f)); hc.Add(c); }
             ht.AddRange(new[] { b, b + 1, b + 2, b, b + 2, b + 3 });
         }
         /// 창에서 비스듬히 쏟아지는 빛줄기(여덟모 기둥). w = 굵기, a = 밝기(아래 0, 위 1, 가운데는 1). 바닥에 닿기 전에 스러져 싸우는 자리를 가리지 않음
         void Beam(Vector3 lo, Vector3 hi, float w0, float w1, float a0, float a1)
         {
-            var d = (hi - lo).normalized; var sx = Vector3.Cross(d, UP); sx = sx.sqrMagnitude < 0.001f ? Vector3.right : sx.normalized; var sy = Vector3.Cross(sx, d); const int N = 8; int b = hv.Count; var c = SHAFT.linear;
+            var d = (hi - lo).normalized; var sx = Vector3.Cross(d, UP); sx = sx.sqrMagnitude < 0.001f ? Vector3.right : sx.normalized; var sy = Vector3.Cross(sx, d); const int N = 8; int b = hv.Count; var c = Warm(SHAFT).linear;
             for (int i = 0; i <= N; i++) for (int j = 0; j < 3; j++) { float a = i * Mathf.PI * 2f / N, t = j == 0 ? 0f : j == 1 ? 0.3f : 1f; var o = sx * Mathf.Cos(a) + sy * Mathf.Sin(a); hv.Add(Vector3.Lerp(lo, hi, t) + o * Mathf.Lerp(w0, w1, t)); hu.Add(Vector2.zero); hs.Add(Vector3.zero); c.a = SHAFT_A * (j == 0 ? a0 : j == 1 ? 1f : a1); hc.Add(c); }
             for (int i = 0; i < N; i++) for (int j = 0; j < 2; j++) { int k = b + i * 3 + j; ht.AddRange(new[] { k, k + 1, k + 4, k, k + 4, k + 3 }); }
         }
@@ -173,6 +175,7 @@ namespace Ptc
         /// 두 단짜리 궁전 샹들리에: 굽은 팔 · 등 · 수정 방울. 줄은 돔 천장까지
         void Chandelier(MapMesh m, Vector3 p, float R, Rng r, bool near)
         {
+            if (Sand) { SunLamp(m, p, R * 0.92f, r, near); return; }
             m.Push(p, r.Range(0f, 60f)); m.mode = near ? 3f : 0f; int n = R > 2.1f ? 8 : 6; float ls = Mathf.Lerp(1.05f, 1.55f, Mathf.InverseLerp(1.4f, 2.5f, R));
             m.ink = 0.03f; m.col = SILVER; m.Ring(Vector3.zero, UP, R, 0.085f, 28); m.Ring(UP * R * 0.52f, UP, R * 0.52f, 0.07f, 20); m.Lathe(UP * (-R * 0.42f), 12, new[] { 0.02f, 0f, R * 0.11f, R * 0.12f, R * 0.15f, R * 0.3f, R * 0.07f, R * 0.52f, R * 0.06f, R * 1.02f, R * 0.13f, R * 1.12f, R * 0.05f, R * 1.3f });
             for (int i = 0; i < n; i++)
@@ -191,6 +194,7 @@ namespace Ptc
         /// 돔 한가운데 천창에서 내려온 세 단짜리 대샹들리에
         void GrandChandelier(MapMesh m, Vector3 p, float R, Rng r)
         {
+            if (Sand) { SunLamp(m, p, R, r, false); return; }
             m.Push(p); m.ink = 0.05f; float[] rr = { R, R * 0.66f, R * 0.36f }, yy = { 0f, R * 0.44f, R * 0.78f }; int[] nn = { 16, 10, 6 };
             m.col = SILVER; m.Lathe(UP * (-R * 0.34f), 14, new[] { 0.05f, 0f, R * 0.08f, R * 0.1f, R * 0.13f, R * 0.24f, R * 0.05f, R * 0.44f, R * 0.045f, R * 1.0f, R * 0.1f, R * 1.12f, R * 0.035f, R * 1.3f });
             for (int t = 0; t < 3; t++)
@@ -254,7 +258,7 @@ namespace Ptc
         /// 바위섬에 남은 옛 궁전: 무너진 아치 · 꽂힌 거대한 칼 · 수정 군락 · 반쯤 묻힌 해골
         void Landmarks(Rng r, Bounds gb, List<Vector3> taken)
         {
-            var ids = new List<string> { "sword", "arch", "crystal", "skull" }; r.Shuffle(ids); noBlk = true; var mine = new List<Vector3>();
+            var ids = Sand ? new List<string> { "obelisk", "columns", "pyramid" } : new List<string> { "sword", "arch", "crystal", "skull" }; r.Shuffle(ids); noBlk = true; var mine = new List<Vector3>();
             foreach (var id in ids)
             {
                 Vector3 best = default; float score = -1f; for (int i = 0; i < (id == "skull" ? 240 : 90); i++)
@@ -262,8 +266,8 @@ namespace Ptc
                     var p = V(r.Range(gb.min.x - 8f, gb.max.x + 8f), BASE_Y, r.Range(gb.min.z - 8f, gb.max.z + 10f)); float s = Shore(p); if (s < (id == "arch" ? 8f : 6f) || s > 13f || (p - D.Center(D.startCell)).magnitude < 14f) continue; if (id == "skull") { var f0 = NearSide(p); var lk = (f0.a + f0.b) * 0.5f - p; bool back = false; foreach (var o in sides) { var d = o.a - p; if (d.sqrMagnitude < 28f * 28f && Vector3.Dot(d, lk) < 0f) { back = true; break; } } if (back) continue; }   // 뒷모습만 보이는 자리는 피함
                     float near = 30f, any = 30f; foreach (var q in mine) near = Mathf.Min(near, (q - p).magnitude); foreach (var q in taken) any = Mathf.Min(any, G.Flat(q - p).magnitude); if (near < 13f || any < 6.2f) continue; float sc = near - s; if (sc > score) { score = sc; best = p; }
                 }
-                if (score < 0f) continue; mine.Add(best); taken.Add(best); UseAt(best); var m = props; var side = NearSide(best); var look = (side.a + side.b) * 0.5f - best; m.Push(best, Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg + r.Range(-14f, 14f)); m.ink = 0.05f; far.Push(best, id == "arch" ? Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg : r.Range(0f, 60f)); if (id == "arch") Crag(far, 6.2f, 2.3f, r); else Crag(far, 3f, 3f, r); far.Pop();
-                switch (id)
+                if (score < 0f) continue; if (Sand) best.y = SAND_Y; mine.Add(best); taken.Add(best); UseAt(best); var m = props; var side = NearSide(best); var look = (side.a + side.b) * 0.5f - best; m.Push(best, Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg + r.Range(-14f, 14f)); m.ink = 0.05f; far.Push(best, id == "arch" ? Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg : r.Range(0f, 60f)); if (Sand) { } else if (id == "arch") Crag(far, 6.2f, 2.3f, r); else Crag(far, 3f, 3f, r); far.Pop(); if (Sand && id != "columns") Mound(far, best, id == "pyramid" ? 5.4f : 4.4f, r);
+                if (!SandLandmark(m, id, best, look, r)) switch (id)
                 {
                     case "sword":
                         m.Push(V(0, -1.2f, 0), Quaternion.Euler(9f, 25f, -13f)); m.glow = 0.12f; m.col = G.C("a9bcf6"); m.Slab(MapMesh.Pts(-0.62f, 0f, 0.62f, 0f, 0.7f, 7.2f, -0.7f, 7.2f), -0.16f, 0.16f, 0.12f); m.glow = 0.4f; m.col = ICE; m.ink = 0f; m.Box(V(0, 3.9f, 0), V(0.14f, 6.2f, 0.36f), 0.04f); m.glow = 0f; m.ink = 0.05f; m.col = SILVER; m.Box(V(0, 7.35f, 0), V(3.3f, 0.5f, 0.6f), 0.16f); foreach (float x in new[] { -1f, 1f }) m.Ball(V(x * 1.7f, 7.35f, 0), 0.36f, 12); m.col = G.C("6a58c8"); m.Rod(V(0, 7.5f, 0), V(0, 9.4f, 0), 0.24f, 10); m.glow = 0.5f; m.col = LILAC; m.Ball(V(0, 9.7f, 0), 0.42f, 12); m.glow = 0f; m.Pop();

@@ -21,7 +21,7 @@ namespace Ptc
         public float OuterR => huddle ? HUDDLE_OUTER : OUTER_R;
         public float LoiterR => huddle ? HUDDLE_LOITER : LOITER_R;
         const float CAM_ARM = 6.8f, BOSS_ARM = 8.4f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
-        float CamArm => (IsBossFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
+        float CamArm => (IsDuelFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
         const float AIR_PITCH = -0.22f, BARRAGE_CAM_RATE = 5f;   // 공중의 녹타를 볼 때 기울기(덜 내려다봄) · 난타 중 카메라가 녹타 쪽으로 도는 빠르기
         float camAir;
         Vector3 camAirOff;
@@ -37,11 +37,12 @@ namespace Ptc
         public float camYaw, camPitch = -0.34f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
         public bool botOn;
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
+        public string forcePat = "";    // 테스트용: 2스테이지 적 · 보스가 쓸 패턴 이름
         public SettingsMenu menu;
         public bool Paused => (menu != null && menu.IsOpen) || Picking;
         public bool Picking => pick != null && pick.IsOpen;
         public RelicPick pick;
-        public Boss boss;
+        public BigFoe boss;
         bool bossReward;   // 보스를 쓰러뜨리고 유물을 고르는 중(고를 때까지 문이 안 열림)
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
 
@@ -355,6 +356,7 @@ namespace Ptc
             tokens.Clear();
             foreach (var a in arrows.ToArray()) if (a) Destroy(a.gameObject);
             foreach (var w in waves.ToArray()) if (w) Destroy(w.gameObject);
+            ClearSand();
             foreach (var r in rains.ToArray()) if (r) Destroy(r.gameObject);
             rains.Clear();
             if (finale) Destroy(finale.gameObject);
@@ -376,7 +378,8 @@ namespace Ptc
             var d = new Dungeon();
             boss = null;
             bossReward = false;
-            d.Generate(rng, IsBossFloor ? "arena" : "", RoomsFor(floor));
+            d.Generate(rng, IsDuelFloor ? "arena" : "", RoomsFor(floor));
+            Level.Sand = StageOf(floor) >= 2;   // 2스테이지부터 모래빛 피라미드
             level = Level.Build(d, rng);
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
@@ -384,11 +387,11 @@ namespace Ptc
             camYaw = 0f; camPitch = -0.34f; domePan = DOME_PAN;   // 기둥과 돔까지 보이는 높이
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = false;
-            if (IsBossFloor) SpawnBoss(); else SpawnEnemies(rng);
+            if (IsDuelFloor) SpawnBoss(); else if (Level.Sand) SpawnSand(rng); else SpawnEnemies(rng);
             state = "play";
             ResetTime();
             introT = 1f;
-            if (IsBossFloor) hud.Banner($"{FloorName(floor)} · 보스", Boss.TITLE, Boss.EYE, 2.4f);
+            if (IsDuelFloor) hud.Banner($"{FloorName(floor)} · {(IsEliteFloor ? "정예" : "보스")}", boss.Title, boss.TitleCol, 2.4f);
             else hud.Banner(FloorName(floor), floor == 1 ? "준비방에서 나가면 문이 닫혀요" : "", G.C("ffd27a"), 1.6f);
             Sfx.Play("door", 1.1f, -4f);
         }
@@ -446,6 +449,8 @@ namespace Ptc
         // ───────── 보스(스테이지 마지막 층: 1-6 · 2-6 …, 투기장에서 1대1)
 
         public bool IsBossFloor => SubOf(floor) == FLOORS_PER_STAGE;
+        public bool IsEliteFloor => StageOf(floor) == 2 && SubOf(floor) == 3;   // 2-3: 정예 세트
+        public bool IsDuelFloor => IsBossFloor || IsEliteFloor;                 // 투기장에서 1대1
 
         /// 녹타는 투기장 가운데 줄, 입구(남쪽)와 먼 쪽에 혼자 섬
         void SpawnBoss()
@@ -464,7 +469,7 @@ namespace Ptc
             pos = OnNav(pos, pos);
             var g = new GameObject("Boss") { layer = CHAR_LAYER };
             g.transform.position = pos;
-            boss = g.AddComponent<Boss>();
+            boss = IsEliteFloor ? g.AddComponent<SetBoss>() : StageOf(floor) == 2 ? g.AddComponent<RamesBoss>() : (BigFoe)g.AddComponent<Boss>();
             boss.Build(floor);
             boss.FaceInstant(entry);
             boss.SetHome(pos);
@@ -499,9 +504,9 @@ namespace Ptc
             float e = G.Smooth(moodK);
             RenderSettings.ambientLight = Color.Lerp(Level.AMB, Level.AMB_MOOD, e);
             RenderSettings.fogColor = Color.Lerp(Level.FOG, Level.FOG_MOOD, e);
-            if (level != null) level.MoodTo(e);   // 돔 · 안개 · 햇빛도 함께
+            if (level != null) level.MoodTo(e, rd);   // 돔 · 안개 · 햇빛도 함께
             stopK = Mathf.MoveTowards(stopK, Clock.Stopped ? 1f : 0f, rd / 0.16f);
-            if (grade) grade.saturation.value = Mathf.Lerp(SATURATION, STOP_SATURATION, stopK);
+            if (grade) grade.saturation.value = Time.realtimeSinceStartup < monoEnd ? -100f : Mathf.Lerp(SATURATION, STOP_SATURATION, stopK);
         }
 
         /// 최종 단검비의 파란 단검을 막을 때마다: 작은 불꽃 · 묵직한 '챙' · 은은한 흔들림(박자 유지를 위해 멈칫 · 슬로우 없음)
@@ -595,12 +600,13 @@ namespace Ptc
         }
 
         /// 보스 격파: 잠깐 뒤 유물 카드(아직 없는 유물 중). 고르면 출구 앞에 상자가 나오고 문이 열림.
-        public void OnBossDefeated(Boss b)
+        public void OnBossDefeated(BigFoe b)
         {
             stats["bosses"]++;
-            bossReward = true;
-            hud.Banner($"{Boss.TITLE} 격파!", "", Boss.EYE, 1.6f);
+            bossReward = true; blueOn = false;
+            hud.Banner($"{b.Title} 격파!", "", b.TitleCol, 1.6f);
             if (botOn) Debug.Log($"PTC_BOSS defeated patterns={string.Join(",", b.patternLog)} heavy={b.heavyParried}");
+            if (IsEliteFloor) { EliteReward(); return; }
             var offer = new List<string>();
             foreach (var id in Relics.ORDER) if (!HasRelic(id)) offer.Add(id);
             Tw.Run(this, 0.01f, null, () =>
@@ -658,7 +664,7 @@ namespace Ptc
             state = "cleared";
             level.OpenGate();
             if (player.Heal(Player.HEART)) Sfx.Play("heal", 1f, -4f);
-            if (IsBossFloor)
+            if (IsDuelFloor)
             {
                 level.SpawnChest();   // 보스 층: 출구 앞에 회복 물약 상자
                 if (botOn) Debug.Log($"PTC_BOSS chest off={level.chestPos - level.gatePos}");

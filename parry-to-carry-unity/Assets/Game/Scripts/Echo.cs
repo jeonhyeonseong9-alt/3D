@@ -115,7 +115,7 @@ namespace Ptc
                 var to = G.Flat(e.transform.position - c);
                 if (to.magnitude > r + e.radius) continue;
                 var dir = to.magnitude > 0.05f ? to.normalized : Vector3.forward;
-                bool boss = e is Boss;
+                bool boss = e is BigFoe;
                 bool wasThreat = e.Telegraphing;
                 e.TakeDamage(G.Roll(dmg), dir, false);
                 n++;
@@ -151,7 +151,7 @@ namespace Ptc
             caught.RemoveWhere(e => e == null || e.dead);
             foreach (var e in M.enemies)
             {
-                if (e == null || e.dead || e is Boss) continue;
+                if (e == null || e.dead || e is BigFoe) continue;
                 var to = G.Flat(pp - e.transform.position);
                 float d = to.magnitude;
                 if (!caught.Contains(e))

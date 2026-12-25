@@ -742,6 +742,9 @@ namespace Ptc
             else PressParry(held);
         }
 
+        /// 파란 신호가 끝난 뒤: 쥐고 있던 차징을 조용히 거둠(손을 떼도 아무 패링도 나가지 않음)
+        public void DropCharge() => EndCharge();
+
         void EndCharge()
         {
             chargeT = -1f;
@@ -794,6 +797,7 @@ namespace Ptc
             }
             dmg -= guard;
             if (Clock.TryBack(this, dmg * HEART)) return true;   // 태엽 역행: 쓰러질 피해면 3초 전으로
+            if (M.botOn) Debug.Log($"PTC_HURT {Bot.Why(this)}");
             hp = Mathf.Max(hp - dmg * HEART, 0);   // dmg는 하트 칸 수
             invuln = 0.8f;
             var away = G.Flat(transform.position - from);

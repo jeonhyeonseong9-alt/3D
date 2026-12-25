@@ -5,6 +5,16 @@
 float4 _PtcHazeK;  // 안개 색의 밝기: x 지평선, y 위쪽, z ~ w 바뀌는 높이(m)
 float4 _PtcHaze;   // x 안개가 시작되는 거리(m), y 짙어지는 빠르기, z 안개 바다의 높이
 
+float _PtcWarm;   // 0 보랏빛 돔 궁전(1스테이지), 1 모래빛 피라미드(2스테이지)
+// 보라 · 파랑을 모래 · 금빛으로, 초록이 섞인 파랑(얼음빛)은 터키석으로 바꿔 칠함. 밝기는 지키고 이미 따뜻한 색은 그대로(C#의 Level.Warm과 같은 식)
+half3 Warm(half3 c)
+{
+    float hi = max(c.r, max(c.g, c.b)), lo = min(c.r, min(c.g, c.b)), b = max(c.b, 1e-4), w = smoothstep(0.0, 0.10, (c.b - max(c.r, c.g)) / b) * _PtcWarm;
+    if (w <= 0.0) return c;
+    float3 d = lerp(float3(1.62, 0.89, 0.22), float3(0.34, 1.15, 1.02), smoothstep(0.08, 0.24, (c.g - c.r) / b));   // 밝기 1짜리 모래빛 · 터키석
+    return (half3)lerp(c, dot(c, float3(0.2126, 0.7152, 0.0722)) * lerp(float3(1, 1, 1), d, saturate((hi - lo) / max(hi, 1e-4))), w);
+}
+
 float FgH(float2 p) { float3 q = frac(float3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return frac((q.x + q.y) * q.z); }
 float FgN(float2 p) { float2 i = floor(p), f = p - i; f = f * f * (3 - 2 * f); return lerp(lerp(FgH(i), FgH(i + float2(1, 0)), f.x), lerp(FgH(i + float2(0, 1)), FgH(i + 1), f.x), f.y); }
 

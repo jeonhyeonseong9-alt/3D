@@ -12,6 +12,7 @@ namespace Ptc
         public Vector3 vel;
         public float spd = 12f;
         public bool yellow, deflected, dagger, heavyBack;
+        public int look;   // 0 화살, 1 단검, 2 마법탄(고양이 사제 · 태양신 석상)
         public Enemy shooter, target;
         float life = 4f;
         bool warned;
@@ -21,12 +22,15 @@ namespace Ptc
 
         static GameMain M => GameMain.I;
 
-        public static Arrow Fire(Vector3 from, Vector3 dir, float speed, bool isYellow, Enemy src, bool dagger = false)
+        public static Arrow Fire(Vector3 from, Vector3 dir, float speed, bool isYellow, Enemy src, bool dagger = false) => Fire(from, dir, speed, isYellow, src, dagger ? 1 : 0);
+
+        public static Arrow Fire(Vector3 from, Vector3 dir, float speed, bool isYellow, Enemy src, int look)
         {
+            bool dagger = look == 1;
             var g = new GameObject(dagger ? "dagger" : "arrow");
             g.transform.position = from;
             var a = g.AddComponent<Arrow>();
-            a.yellow = isYellow; a.spd = speed; a.shooter = src; a.dagger = dagger;
+            a.yellow = isYellow; a.spd = speed; a.shooter = src; a.dagger = dagger; a.look = look;
             a.vel = dir.normalized * speed;
             a.BuildMesh();
             M.arrows.Add(a);
@@ -37,7 +41,8 @@ namespace Ptc
         {
             var col = yellow ? Enemy.YELLOW : Enemy.RED;
             var t = transform;
-            if (dagger)
+            if (look == 2) OrbMesh(t, yellow);
+            else if (dagger)
             {
                 var blade = Toon.Add(t, Toon.Box(new Vector3(0.09f, 0.03f, 0.5f)), G.C("d9dcef"), G.P(0, 0, -0.12f), true, 0.6f);
                 blade.transform.localRotation = G.R(0, 0.08f, 0);
@@ -65,6 +70,14 @@ namespace Ptc
             lt = gameObject.AddComponent<Light>();
             lt.type = LightType.Point; lt.color = col; lt.intensity = 2f; lt.range = 2.8f; lt.shadows = LightShadows.None;
             Orient();
+        }
+
+        /// 동그란 마법탄: 빨간 알 + 금 고리
+        public static void OrbMesh(Transform t, bool yellow)
+        {
+            var col = yellow ? Enemy.YELLOW : Enemy.RED;
+            Toon.Add(t, Toon.Sphere(0.2f, 18), col, Vector3.zero, true, 1.6f); Toon.Add(t, Toon.Sphere(0.09f, 10), Color.white, new Vector3(0, 0.04f, 0.13f), false, 1.5f);
+            Toon.Add(t, Toon.Torus(0.24f, 0.29f), G.C("ffcf4a"), Vector3.zero, true, 0.4f).transform.localRotation = Quaternion.Euler(70f, 0, 20f);
         }
 
         // 모델은 Godot 방향(-z가 앞) 그대로 만들어 G.P로 뒤집었으므로 +z가 앞

@@ -21,17 +21,20 @@ Shader "Ptc/MapMist"
             #pragma fragment frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-            #include "PtcFog.hlsl"
+            #include "PtcTomb.hlsl"
             CBUFFER_START(UnityPerMaterial)
                 float _Layer, _Alpha, _Src, _Dst, _ZW;
             CBUFFER_END
-            float4 _PtcDome;   // xy 가운데(xz), z 반지름(m)
             struct V { float4 cs : SV_POSITION; float3 ws : TEXCOORD0; float eye : TEXCOORD1; };
             V vert (float4 p : POSITION) { V o; o.ws = TransformObjectToWorld(p.xyz); o.cs = TransformWorldToHClip(o.ws); o.eye = -TransformWorldToView(o.ws).z; return o; }
             half4 frag (V i) : SV_Target
             {
-                clip(_PtcDome.z - length(i.ws.xz - _PtcDome.xy));   // 돔 벽 바깥은 그리지 않음
                 half hz = HazeAt(length(i.ws - _WorldSpaceCameraPos), i.ws.y);
+                if (_PtcWarm > 0.5)   // 2스테이지: 피라미드 바닥을 덮은 모래 바다
+                {
+                    float2 q = abs(i.ws.xz - _PtcDome.xy); clip(_PtcDome.z - max(q.x, q.y)); return half4(lerp(SandSea(i.ws.xz) * lerp(1.0h, 0.45h, _PtcMood), HazeCol(i.ws.y), hz), 1);
+                }
+                clip(_PtcDome.z - length(i.ws.xz - _PtcDome.xy));   // 돔 벽 바깥은 그리지 않음
                 if (_Layer < 0.5) return half4(lerp(MistCol(i.ws.xz), HazeCol(i.ws.y), hz), 1);
                 float n = MistN(i.ws.xz * (0.9 + _Layer * 0.25) + _Layer * 37.0);
                 half a = (half)smoothstep(0.47, 0.525, n) * 0.5h + (half)smoothstep(0.59, 0.645, n) * 0.5h;

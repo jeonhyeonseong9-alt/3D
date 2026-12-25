@@ -28,9 +28,51 @@ namespace Ptc
 
         public static readonly string[] ROOMS = { "crypt", "crystal", "mushroom", "prison", "moon", "library", "throne" };
 
+        public static readonly string[] SAND_ROOMS = { "tomb", "temple", "cat", "gold", "scribe", "lotus" };
+
+        /// 2스테이지(이집트): 황금빛 사암 벽 · 터키석 기둥 · 상아색 갓돌. 바닥은 빨강 · 노랑 신호가 묻히지 않게 가라앉은 흙빛과 청록 타일
+        static MapStyle SandGet(string id)
+        {
+            var s = new MapStyle { id = id };
+            switch (id)
+            {
+                case "tomb":
+                    s.name = "왕의 묘실";
+                    return s.Floor("9f8268", "94785f", "896e56", "58422f", 0f, 1.6f, 1.6f).Wall("c99a5c", "bc8d52", "ae8049", "6b4626", "f2e6c8", "58b4aa").Point("ffc94a", "3fd0c4", 0);
+                case "temple":
+                    s.name = "태양 신전";
+                    return s.Floor("86a59e", "7b9a93", "708f88", "3f5c57", 45f, 1.5f, 1.5f).Wall("d0a266", "c3955b", "b58850", "6e4a2a", "f6eacd", "4fb0a8").Point("ffcf57", "4fd8cc", 0);
+                case "cat":
+                    s.name = "고양이 신전";
+                    return s.Floor("82a1a0", "779695", "6c8b8a", "3d5959", 0f, 1.4f, 2f).Wall("c39459", "b6874f", "a87a46", "664325", "f0e3c4", "62b8b0").Point("3fd0c4", "ffc94a", 0);
+                case "gold":
+                    s.name = "황금 창고";
+                    return s.Floor("a0815c", "957653", "8a6c4b", "594027", 45f, 1.4f, 1.4f).Wall("d6a75f", "c99a55", "bb8c4b", "704a24", "f8ecca", "54b2a6").Point("ffd15c", "ffb84a", 0);
+                case "scribe":
+                    s.name = "서기관의 방";
+                    return s.Floor("9a8370", "8f7966", "846f5d", "524233", 0f, 1.35f, 1.8f).Wall("c8a06c", "bb9461", "ad8756", "674a2e", "f4e8ce", "6abdb4").Point("4fd8cc", "ffc94a", 2);
+                case "lotus":
+                    s.name = "연꽃 안뜰";
+                    return s.Floor("80a698", "759b8d", "6a9082", "3c5c52", 12f, 1.5f, 2f).Wall("cfa468", "c2985e", "b48b53", "6a4a2c", "f5eace", "57b6a4").Point("ff9fb0", "4fd8cc", 3, "6f9e58", 0.32f);
+                case "vault":
+                    s.name = "보물방";
+                    return s.Floor("9c7d58", "91734f", "866947", "563d24", 45f, 1.2f, 1.2f).Wall("d8a95e", "cb9c54", "bd8e4a", "714b23", "f8ecca", "4fb0a4").Point("ffd15c", "4fd8cc", 0);
+                case "prep":
+                    s.name = "준비방";
+                    return s.Floor("9a826c", "8f7863", "846e59", "533f2e", 0f, 1.3f, 1.7f).Wall("caa065", "bd935a", "af864f", "674729", "f3e7cb", "60b6ae").Point("4fd8cc", "ffc94a", 0);
+                case "arena":
+                    s.name = "왕의 투기장";
+                    return s.Floor("957b63", "8a715a", "7f6751", "503c2a", 0f, 1.7f, 2.2f).Wall("cb9a58", "be8d4e", "b08045", "694523", "f3e6c4", "4eaea4").Point("ffc94a", "3fd0c4", 0);
+                default:   // 다리 · 통로
+                    s.name = "다리";
+                    return s.Floor("a08970", "957e66", "8a745d", "584531", 0f, 1.1f, 2.1f).Wall("c79c62", "ba9057", "ac834d", "664628", "f0e4c8", "5cb3aa").Point("4fd8cc", "ffc94a", 0);
+            }
+        }
+
         /// 색은 파랑(225도) ~ 보라(285도) 사이에서만. 방마다 그 안에서 색조와 밝기만 달라짐
         public static MapStyle Get(string id)
         {
+            if (Level.Sand) return SandGet(id);
             var s = new MapStyle { id = id };
             switch (id)
             {

@@ -113,13 +113,17 @@ namespace Ptc
                 float d = G.Flat(e.transform.position - p.transform.position).magnitude;
                 if (d < nd) { nd = d; near = e; }
                 if (e.hasToken && e.state == "approach") approacher = e;
-                if (e.Telegraphing && (e.Melee || e is Boss) && (e.state == "wind" || e.state == "charge"))
+                if (e.Telegraphing && (e.Melee || e is BigFoe || e is CatPriest) && (e.state == "wind" || e.state == "charge"))
                 {
                     float r = e.HitIn;
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
+            I = this;
+            if (BlueThink(M, p)) return;
             if (BossSpecial(M, p)) return;
+            if (human) HumanPress(M, p);
+            if (SandThink(M, p, threat)) return;
             if (ClockThink(M, p, near, nd, dt)) return;
             if (p.FlowSwing || Flow.Evading(p)) return;   // 유수공격을 휘두르거나 회피패링을 기다리는 짧은 동안에 패링을 누르면 제 공격이 끊김
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
@@ -144,7 +148,7 @@ namespace Ptc
             // 이동: 적과 2.2m 정도를 유지하며 살짝 옆걸음
             var to = G.Flat(near.transform.position - p.transform.position);
             Vector3 mv = Vector3.zero;
-            float far = near is Boss ? 3.2f : 2.6f, close = near is Boss ? 2.3f : 1.6f;   // 보스는 몸이 커서 조금 더 떨어져 섬
+            float far = near is BigFoe ? 3.2f : 2.6f, close = near is BigFoe ? 2.3f : 1.6f;   // 보스는 몸이 커서 조금 더 떨어져 섬
             if (nd > far) mv = to.normalized;
             else if (nd < close) mv = -to.normalized;
             mv += Vector3.Cross(Vector3.up, to.normalized) * 0.35f;
@@ -160,23 +164,23 @@ namespace Ptc
                 redSeen++;
                 if (chargeTarget != null && p.botHold) chargeTarget = approacher;
             }
-            if (!p.botHold && threat == null && !Flow.On && (Clock.On ? redSeen % 3 != 0 : redSeen % 3 == 2))   // 태엽은 정지를 모으려고 세 번에 두 번
+            if (!human && !p.botHold && threat == null && !Flow.On && (Clock.On ? redSeen % 3 != 0 : redSeen % 3 == 2))   // 태엽은 정지를 모으려고 세 번에 두 번
             {
                 foreach (var e in M.enemies)
-                    if (e != null && !e.dead && e.state == "wait" && e is Goblin gb && gb.atkCd < 0.2f && e.reactT <= 0f && e.stun <= 0f)
+                    if (e != null && !e.dead && e.state == "wait" && (e is Goblin gb && gb.atkCd < 0.2f || e is SandMob sm && sm.Melee && sm.engaged && sm.atkCd < 0.2f) && e.reactT <= 0f && e.stun <= 0f)
                     {
                         chargeTarget = e; p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT hold");
                         break;
                     }
             }
             // 보스가 공격을 고르기 직전에 미리 차징을 쥠: 태엽은 정지가 모일 때까지 늘, 메아리 · 혈인은 세 번에 두 번
-            if (near is Boss bq && bq.AboutToAct) { if (!actSeen) { actSeen = true; actN++; } } else actSeen = false;
-            if (!p.botHold && threat == null && actSeen && !Flow.On && (Clock.On ? !Clock.Ready : actN % 3 != 0)) { chargeTarget = near; p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT hold boss"); }
+            if (near is BigFoe bq && bq.AboutToAct) { if (!actSeen) { actSeen = true; actN++; } } else actSeen = false;
+            if (!human && !p.botHold && threat == null && actSeen && !Flow.On && (Clock.On ? !Clock.Ready : actN % 3 != 0)) { chargeTarget = near; p.HoldParry(); p.botHold = true; Debug.Log("PTC_BOT hold boss"); }
+            if (threat != null && human) return;   // 사람 모드: 누르는 건 HumanPress가 함
             if (threat != null)
             {
                 float d = G.Flat(threat.transform.position - p.transform.position).magnitude;
-                bool bossT = threat is Boss;
-                float spinR = bossT ? 4.2f : 3.4f;   // 녹타의 회전 베기는 반지름 3.6m
+                float spinR = threat.YellowR;   // 녹타의 회전 베기는 반지름 3.6m
                 if (threat.kind == "yellow")
                 {
                     // 회심의 방패 + 다 모은 차징: 노란 공격도 차징 패링으로 받아침
@@ -210,7 +214,7 @@ namespace Ptc
                 // 패링 판정은 누른 뒤 0.12~0.42초: 0.3초 전에 누르면 프레임이 길어도 맞음
                 // 기를 모으는 중이면 맞기 직전에 떼기만 하면 됨(다 모였으면 차징 패링, 아니면 그 순간 일반 패링)
                 if (p.botHold) { if (tRemain < 0.22f) p.botHold = false; return; }
-                if (tRemain < 0.3f && (!p.parryOn || p.parryHit) && (d < 3.6f || (bossT && (d < 5.5f || threat.state == "charge")))) p.PressParry();   // 보스: 판정 4.6m, 장거리 돌진은 거리 무관
+                if (tRemain < 0.3f && (!p.parryOn || p.parryHit) && d < threat.RedR) p.PressParry();   // 적마다 닿는 거리가 다름(보스 5.5m, 돌진은 거리 무관)
                 return;
             }
             // 기를 모으던 상대가 쓰러지거나 공격을 거두면 손을 뗌
@@ -219,8 +223,8 @@ namespace Ptc
             // 공격: 강화 평타가 있거나 적이 휘청이면 바로, 아니면 가끔
             atkT -= dt;
             // 보스: 공격 뒤 숨 고르기 · 투척 뒤 · 어질어질할 때가 반격 기회
-            bool bossOpen = near is Boss bs && (bs.state == "recover" || bs.state == "aftercast");
-            if (nd < (near is Boss ? 3.6f : 2.6f) && atkT <= 0f && (p.empowered || near.stun > 0f || bossOpen || Random.value < 0.02f))
+            bool bossOpen = near is BigFoe bs && (bs.state == "recover" || bs.state == "aftercast");
+            if (nd < (near is BigFoe ? 3.6f : 2.6f) && atkT <= 0f && (p.empowered || near.stun > 0f || bossOpen || Random.value < 0.02f))
             {
                 p.PressAttack();
                 atkT = 0.33f;

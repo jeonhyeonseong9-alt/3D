@@ -172,6 +172,7 @@ namespace Ptc
             var tick = Img("tick", bbr, new Color(1, 1, 1, 0.55f));
             tick.rectTransform.anchorMin = tick.rectTransform.anchorMax = new Vector2(0.6f, 0.5f);
             tick.rectTransform.sizeDelta = new Vector2(2, 16);
+            bossTick = tick.rectTransform;
             bossStun = Label(bossRoot, "어질어질", 18, G.C("fff3a0"), TextAnchor.MiddleCenter, F_BOLD);
             bossStun.rectTransform.anchorMin = bossStun.rectTransform.anchorMax = new Vector2(0.5f, 1);
             bossStun.rectTransform.sizeDelta = new Vector2(200, 24); bossStun.rectTransform.anchoredPosition = new Vector2(0, -60);
@@ -215,6 +216,7 @@ namespace Ptc
         RectTransform bossRoot;
         CanvasGroup bossGroup;
         Text bossName, bossStun;
+        RectTransform bossTick;
         Image bossFill, bossTrail;
         Image bossBlood;
         RectTransform finRoot;
@@ -242,12 +244,13 @@ namespace Ptc
             bool on = b != null && !b.dead && m.prepDone;
             bossGroup.alpha = Mathf.MoveTowards(bossGroup.alpha, on ? 1f : 0f, rd * (on ? 3f : 1.5f));
             if (b == null) return;
-            bossName.text = Boss.TITLE;
+            bossName.text = b.Title;
+            bossTick.anchorMin = bossTick.anchorMax = new Vector2(b.BarTick, 0.5f);
             bossFill.fillAmount = b.hpShown;
             if (!bossBlood) bossBlood = BloodSeg(bossFill.rectTransform.parent as RectTransform, 0f);
             SetBloodSeg(bossBlood, b);
             bossTrail.fillAmount = b.hpTrail;
-            bossFill.color = b.phase2 ? Color.Lerp(G.C("b06cff"), Boss.EYE_RAGE, 0.55f) : G.C("b06cff");
+            bossFill.color = b.phase2 ? b.BarCol2 : b.BarCol;
             bossStun.gameObject.SetActive(b.state == "groggy" || (b.stunVisible && b.stun > 0f));   // 최종 공격(쓰러짐) 동안에도 표시
         }
 
@@ -504,15 +507,16 @@ namespace Ptc
             // 적 체력 막대
             foreach (var e in m.enemies)
             {
-                if (e == null || e is Boss) continue;
+                if (e == null || e is BigFoe) continue;
+                float by = Mathf.Max(e.BarY, 1.75f);   // 키 큰 적은 머리 위로
                 if (!bars.TryGetValue(e, out var b)) bars[e] = b = MakeBar();
                 var cam = Camera.main;
                 bool on = !e.dead && (e.alerted || e.hp < e.maxHp) && cam && (e.transform.position - cam.transform.position).sqrMagnitude < 26f * 26f
-                    && !Physics.Linecast(cam.transform.position, e.transform.position + Vector3.up * 1.75f, 1, QueryTriggerInteraction.Ignore)
-                    && ToScreen(e.transform.position + Vector3.up * 1.75f, out var lp);
+                    && !Physics.Linecast(cam.transform.position, e.transform.position + Vector3.up * by, 1, QueryTriggerInteraction.Ignore)
+                    && ToScreen(e.transform.position + Vector3.up * by, out var lp);
                 b.r.gameObject.SetActive(on);
                 if (!on) continue;
-                ToScreen(e.transform.position + Vector3.up * 1.75f, out lp);
+                ToScreen(e.transform.position + Vector3.up * by, out lp);
                 b.r.anchoredPosition = lp;
                 b.fill.fillAmount = e.hpShown;
                 b.trail.fillAmount = e.hpTrail;

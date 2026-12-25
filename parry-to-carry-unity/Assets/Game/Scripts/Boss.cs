@@ -14,10 +14,15 @@ namespace Ptc
     /// 2페이즈(60% 이하): 더 자주 휙휙 움직이고, 연속 베기가 빨라지고, 멈칫했다 치는 페이크, 플레이어 뒤로 그림자 걸음 기습, 돌진 2연속.
     /// 라운드 6에서 더할 것: 그림자 단검비(최종 단검비 포함), 최후의 발악(패링 전용 난타) → 좌클릭 연타 마무리.
     /// 지금은 체력이 0이 되면 바로 쓰러짐.
-    public class Boss : Enemy
+    public class Boss : BigFoe
     {
         public const string TITLE = "그림자 단검왕 녹타";
         public static readonly Color EYE = G.C("c9a0ff"), EYE_RAGE = G.C("ff4a6a");
+        public override string Title => TITLE;
+        public override Color TitleCol => EYE;
+        public override Color BarCol2 => Color.Lerp(BarCol, EYE_RAGE, 0.55f);
+        public override bool Scene => state == "rain" || state == "barrage" || state == "groggy" || state == "dying";
+        public override float RedR => state == "charge" ? 99f : 5.5f;   // 장거리 돌진은 거리 무관
         static readonly Color SMOKE = G.C("8a55d0"), SMOKE_D = G.C("4a2585"), GHOST = G.C("9a5cff"), GHOST_D = G.C("4a1fa0");
         const float SCALE = 2.4f;
         const float REACH = 3.7f;          // 단검에 맞는 거리
@@ -40,10 +45,7 @@ namespace Ptc
 
         class Step { public float w; public string move, kind = "red"; public bool feint, offbeat; public float rec; }
 
-        public bool phase2;
         public float speed = 3.3f;
-        public readonly List<string> patternLog = new List<string>();
-        public int heavyParried;
         float actionCd = 1.2f;
         List<Step> seq = new List<Step>();
         int stepI;
@@ -79,12 +81,12 @@ namespace Ptc
         public override Vector3 AimPoint => transform.position + Vector3.up * 1.6f;
         public override bool WantsToken => false;
         public bool IsThreat => state == "wind" || state == "throw" || state == "charge" || state == "barrage";
-        public bool InBarrage => state == "barrage";
+        public override bool InBarrage => state == "barrage";
         /// 난타 중 공중에 떠 있는 정도(0 = 땅, 1 = 내려찍기 전 높이). 카메라가 올려다볼 때 씀.
-        public float AirK => state == "barrage" ? Mathf.Clamp01(transform.position.y / AIR_H) : 0f;
+        public override float AirK => state == "barrage" ? Mathf.Clamp01(transform.position.y / AIR_H) : 0f;
         public override bool Telegraphing => IsThreat;
         /// 곧 공격을 고름(봇이 미리 기를 모으는 때)
-        public bool AboutToAct => state == "chase" && actionCd < 0.35f;
+        public override bool AboutToAct => state == "chase" && actionCd < 0.35f;
 
         /// 다음 타격까지 남은 시간(봇 · 화면 경고용). 단검 투척은 화살 쪽에서 다룸.
         public override float HitIn
@@ -994,7 +996,6 @@ namespace Ptc
         int rainI;
         float rainWait;
 
-        public void Cue(Vector3 pos, string k) => FlashCue(pos, k);
 
         void StartRain()
         {
@@ -1075,7 +1076,7 @@ namespace Ptc
         int bi, appeared = -1;
         float bt, arcA0, arcA1, diveSide = 1f;
         public int barrageParried, barrageTotal, barrageHitsTaken;
-        public float camYawTarget;
+
         bool finalReady, blinked, thrown;
         Vector3 bFrom, bTo, bAfter, blinkPos, arcC, flyFrom, flyTo;
         Transform fly;
@@ -1505,7 +1506,7 @@ namespace Ptc
         }
 
         /// 연타 한 번 맞음(게이지 g)
-        public void FinisherHit(float g)
+        public override void FinisherHit(float g)
         {
             Flash();
             Sfx.Play("hit_enemy", Random.Range(0.8f, 1.1f), -2f);
@@ -1516,7 +1517,7 @@ namespace Ptc
         }
 
         /// 연타 실패: 체력 15%로 다시 일어섬. 다음에 0이 되면 바로 연타 단계.
-        public void GetUp()
+        public override void GetUp()
         {
             finalReady = true;
             hp = Mathf.Max(Mathf.FloorToInt(maxHp * 0.15f), 1);
@@ -1530,7 +1531,7 @@ namespace Ptc
 
         // ───────── 쓰러짐(최종 공격 연타를 채우면)
 
-        public void FinalBlow()
+        public override void FinalBlow()
         {
             if (state == "dying") return;
             ClearMarks();

@@ -11,7 +11,17 @@ namespace Ptc
     {
         /// 시야를 막는 층: 트인 난간 너머(낭떠러지 건너)로는 예전 벽처럼 서로 못 봄
         public const int LosMask = (1 << 0) | (1 << BARS_LAYER);
-        public static readonly Color AMB = G.C("949ff8") * 0.66f, FOG = G.C("403a90");
+        /// 2스테이지: 모래빛 피라미드. 1스테이지의 보라 · 파랑 바탕을 모래 · 금 · 터키석으로 바꿔 칠함(셰이더 PtcFog의 Warm과 같은 식)
+        public static bool Sand;
+        public static Color Warm(Color c)
+        {
+            if (!Sand) return c; var l = c.linear; float hi = Mathf.Max(l.r, Mathf.Max(l.g, l.b)), lo = Mathf.Min(l.r, Mathf.Min(l.g, l.b)), b = Mathf.Max(l.b, 1e-4f), w = G.Smooth(Mathf.Clamp01((l.b - Mathf.Max(l.r, l.g)) / b * 10f)); if (w <= 0f) return c;
+            float lum = 0.2126f * l.r + 0.7152f * l.g + 0.0722f * l.b, s = (hi - lo) / Mathf.Max(hi, 1e-4f), k = G.Smooth(Mathf.Clamp01(((l.g - l.r) / b - 0.08f) / 0.16f));
+            var d = Color.Lerp(new Color(1.62f, 0.89f, 0.22f), new Color(0.34f, 1.15f, 1.02f), k); var o = Color.Lerp(l, new Color(lum * Mathf.Lerp(1f, d.r, s), lum * Mathf.Lerp(1f, d.g, s), lum * Mathf.Lerp(1f, d.b, s)), w).gamma; o.a = c.a; return o;
+        }
+        static readonly Color AMB_V = G.C("949ff8") * 0.66f, FOG_V = G.C("403a90"), AMB_S = G.C("e6c49a") * 0.58f, FOG_S = G.C("a67f50");
+        public static Color AMB => Sand ? AMB_S : AMB_V;
+        public static Color FOG => Sand ? FOG_S : FOG_V;
         const float BASE_Y = -1.35f, MIST_Y = -8.4f, DEEP_Y = -9f, CHAMFER = 1f, WALL_T = 0.9f, EDGE_T = 0.6f;
         // BASE_Y 기둥 · 석상의 밑돌이 놓이는 높이, MIST_Y 안개 바닥 층, DEEP_Y 안개에 잠긴 돌의 밑동 끝
         const int R_CORR = -1, R_PREP = -2, R_CHEST = -3, R_DOOR = -4;
@@ -257,7 +267,7 @@ namespace Ptc
         void PickStyles(Rng rng)
         {
             styles[R_CORR] = MapStyle.Get("bridge"); styles[R_PREP] = MapStyle.Get("prep"); styles[R_DOOR] = styles[R_PREP]; styles[R_CHEST] = MapStyle.Get("vault");
-            var bag = new List<string>(MapStyle.ROOMS); rng.Shuffle(bag);
+            var bag = new List<string>(Sand ? MapStyle.SAND_ROOMS : MapStyle.ROOMS); rng.Shuffle(bag);
             if (TestThemes != null) for (int i = TestThemes.Length - 1; i >= 0; i--) { bag.Remove(TestThemes[i]); bag.Insert(0, TestThemes[i]); }
             for (int i = 0; i < D.rooms.Count; i++) styles[i] = MapStyle.Get(D.rooms[i].shape == "arena" ? "arena" : bag[i % bag.Count]);
             foreach (var s in styles.Values)
@@ -265,7 +275,7 @@ namespace Ptc
                 if (s.floorMat) continue;
                 s.floorMat = MapStyle.Mat(1, s.fA, s.fB, s.fC, s.fLine, s.moss, s.mossK, s.turn, s.row, s.wide, ctl, ctlRect);
                 if (s.id != "bridge") { var bd = Color.Lerp(s.fB, s.wB, 0.42f); bd.a = 1f; s.floorMat.SetColor("_Band", bd); s.floorMat.SetColor("_BandHi", Color.Lerp(s.fA, s.cap, 0.42f)); }   // 벽 색을 섞은 테두리 타일
-                s.wallMat = MapStyle.Mat(2, s.wA, s.wB, s.wC, s.wLine, s.moss, s.mossK, 0f, 0.44f, 0.92f, ctl, ctlRect);
+                s.wallMat = MapStyle.Mat(2, s.wA, s.wB, s.wC, s.wLine, s.moss, s.mossK, 0f, Sand ? 0.88f : 0.44f, Sand ? 1.84f : 0.92f, ctl, ctlRect);   // 2스테이지는 큰 돌덩이(걷히는 칸 0.44 · 0.92의 두 배라 잘린 선과 맞음)
                 var wb = Color.Lerp(s.trim, s.wA, 0.35f); wb.a = 1f; s.wallMat.SetColor("_Band", wb); s.wallMat.SetColor("_BandHi", s.cap);   // 궁전 띠장식
             }
         }
@@ -415,7 +425,7 @@ namespace Ptc
         {
             int Run(int dx, int dy) { int n = 0; for (int i = 1; i < 30; i++) { if (!F(c.x + dx * i, c.y + dy * i)) break; n++; } return n; }
             int rx = Run(1, 0) + Run(-1, 0) + 1, ry = Run(0, 1) + Run(0, -1) + 1;
-            alongX = rx > ry;
+            alongX = rx > ry; if (Sand) return false;   // 2스테이지는 널다리 대신 돌길
             return Mathf.Min(rx, ry) <= Dungeon.CORR_W;
         }
 
@@ -488,6 +498,7 @@ namespace Ptc
                 {
                     float hw = b.mod == 1 ? Mathf.Min(len * 0.5f - 0.55f, 0.72f) : Mathf.Min(len * 0.5f - 0.5f, 0.78f), mid = len * 0.5f;
                     hole = new Hole { x0 = mid - hw, x1 = mid + hw, y0 = b.mod == 1 ? 1.15f : 0.75f, y1 = b.mod == 1 ? 1.95f : 1.85f, rise = hw * 0.85f };
+                    if (Sand) hole = new Hole { x0 = mid - hw * 0.94f, x1 = mid + hw * 0.94f, y0 = b.mod == 1 ? 1.1f : 0.75f, y1 = b.mod == 1 ? 2.02f : 1.98f, rise = 0f };   // 이집트식은 네모난 창
                 }
                 w.col = Color.white;
                 Panel(w, o, dx, n, u0, len, 0f, b.h0, b.h1, hole);
@@ -612,6 +623,7 @@ namespace Ptc
                     var p = b.At((s + l * 0.5f) / b.W) - b.s.n * (WALL_T * 0.5f - r.Range(-0.02f, 0.05f)) + UP * (y + h * 0.5f - 0.05f);
                     float tilt = -Mathf.Atan2(b.h1 - b.h0, b.W) * Mathf.Rad2Deg * (Vector3.Dot(b.Rot * Vector3.right, b.s.Dir) < 0f ? 1f : -1f);
                     m.back = 0f; m.Push(p, b.Rot * Quaternion.Euler(0f, r.Range(-2.5f, 2.5f), tilt + r.Range(-2f, 2f))); m.back = 0.45f;
+                    if (Sand) { m.col = Sh(b.st.trim, Vary(r, 0.04f)); m.Box(UP * -0.02f, new Vector3(l - 0.02f, h * 0.7f, WALL_T + 0.06f), 0.04f, r, 0.01f, -0.1f); m.col = Sh(b.st.cap, Vary(r, 0.04f)); m.Box(UP * h * 0.45f, new Vector3(l - 0.03f, h * 0.42f, WALL_T + 0.34f), 0.05f, r, 0.015f); m.Pop(); s += l; continue; }
                     m.col = Sh(b.st.cap, Vary(r, 0.06f)); m.Box(Vector3.zero, new Vector3(l - 0.03f, h, WALL_T + r.Range(0.16f, 0.3f)), 0.07f, r, 0.025f);
                     if (b.kind == BK.Wall && r.Randf() < 0.13f) { m.col = Sh(b.st.cap, 0.93f * Vary(r)); m.Box(new Vector3(r.Range(-0.1f, 0.1f), h * 0.5f + 0.16f, 0f), new Vector3(l * 0.62f, 0.32f, WALL_T * 0.8f), 0.07f, r, 0.04f); }
                     m.Pop();
@@ -631,7 +643,7 @@ namespace Ptc
                 if (r.Randf() > 0.08f)
                 {
                     m.Push(b.At((s + l * 0.5f) / b.W) + b.s.n * 0.02f, b.Rot);
-                    m.col = Sh(b.st.trim, 0.9f * Vary(r, 0.06f)); m.Box(new Vector3(0f, h * 0.5f - 0.03f, 0f), new Vector3(l - 0.03f, h, 0.3f), 0.06f, r, 0.015f); m.Pop();
+                    m.col = Sand ? Sh(b.st.cap, 0.86f * Vary(r, 0.05f)) : Sh(b.st.trim, 0.9f * Vary(r, 0.06f)); m.Box(new Vector3(0f, h * 0.5f - 0.03f, 0f), new Vector3(l - 0.03f, h, 0.3f), 0.06f, r, 0.015f); m.Pop();
                 }
                 s += l;
             }
@@ -653,6 +665,7 @@ namespace Ptc
         /// 창 · 벽감 둘레의 쐐기돌과 턱, 창에는 쇠창살
         void HoleTrim(Bay b, Hole h, Rng r)
         {
+            if (Sand) { SandHole(b, h, r); return; }
             var m = stone; float mid = (h.x0 + h.x1) * 0.5f, hw = (h.x1 - h.x0) * 0.5f; Vector3 dx = b.s.Dir, n = b.s.n;
             const int N = 7; var q0 = Quaternion.LookRotation(n);
             for (int i = 0; i < N; i++)
@@ -688,6 +701,7 @@ namespace Ptc
         /// 쌓은 돌기둥(벽 사이 · 벽 끝). h = 전체 높이
         void Pier(Vector3 p, Quaternion rot, float h, MapStyle st, Rng r, float w, float d, Vector3? at = null, int fin = -1, float fs = 1f)
         {
+            if (Sand) { SandPier(p, rot, h, st, r, w, d, at, fin, fs); return; }
             var m = stone; var c = at ?? p; m.tag = new Vector2(c.x, c.z); m.mode = 5f; m.Push(p, rot); float y = 0.4f;
             m.col = Sh(st.trim, 0.74f); float ik0 = m.ink; m.ink = 0f; m.Box(new Vector3(0f, h * 0.5f, 0f), new Vector3(w * 0.88f, h - 0.3f, d * 0.92f), 0.03f); m.ink = ik0;   // 돌 틈으로 안쪽이 비치지 않게 속기둥
             m.col = Sh(st.trim, 0.8f); m.Box(new Vector3(0, (DEEP_Y + 0.1f) * 0.5f, 0), new Vector3(w + 0.08f, 0.1f - DEEP_Y, d + 0.06f), 0.06f);
@@ -739,7 +753,7 @@ namespace Ptc
                     t += l;
                 }
             }
-            Rail(b, plank ? 1 : bridge ? 0 : b.st.edge, r);
+            Rail(b, Sand ? (!bridge && b.st.edge == 3 ? 3 : 0) : plank ? 1 : bridge ? 0 : b.st.edge, r);
         }
 
         static readonly Color WOODA = G.C("a898d2"), WOODB = G.C("8879ba"), WOODC = G.C("695c9e"), ROPE = G.C("cccdf4");
@@ -756,6 +770,7 @@ namespace Ptc
                     for (int i = 0; i <= spans; i++)
                     {
                         if (i == spans && NextTo(b, 1f)?.kind == BK.Open) continue;
+                        if (Sand) { m.Push(At(i * sp), q); m.col = Sh(Mix(b.st.wA, S_IVORY, 0.4f), Vary(r, 0.04f)); m.Box(new Vector3(0, 0.5f, 0), new Vector3(0.5f, 0.8f, 0.5f), 0.05f, r, 0.012f, 0.1f); m.col = b.st.trim; m.Box(new Vector3(0, 0.97f, 0), new Vector3(0.46f, 0.16f, 0.46f), 0.03f, null, 0f, -0.24f); m.Push(new Vector3(0, 1.05f, 0), Quaternion.Euler(0, 45f, 0)); m.col = S_GOLD; m.Lathe(Vector3.zero, 4, new[] { 0.32f, 0f, 0.01f, 0.32f }); m.Pop(); m.Pop(); continue; }
                         m.Push(At(i * sp), q); m.col = Sh(b.st.trim, Vary(r, 0.05f)); m.Box(new Vector3(0, 0.52f, 0), new Vector3(0.46f, 0.78f, 0.46f), 0.05f, r, 0.015f, 0.06f);
                         m.col = b.st.cap; m.Box(new Vector3(0, 0.96f, 0), new Vector3(0.6f, 0.16f, 0.6f), 0.05f); m.Ball(new Vector3(0, 1.16f, 0), new Vector3(0.19f, 0.17f, 0.19f), 12); m.Pop();
                     }
@@ -766,6 +781,7 @@ namespace Ptc
                         {
                             if (gone && r.Randf() < 0.65f) continue;
                             m.col = Sh(b.st.trim, 1.03f * Vary(r, 0.04f));
+                            if (Sand) { m.col = j % 2 == 0 ? b.st.trim : Sh(b.st.cap, 0.95f); m.Lathe(At((i * sp + 0.25f) + (sp - 0.5f) * (j + 0.5f) / k) + UP * 0.16f, 9, new[] { 0.1f, 0f, 0.1f, 0.06f, 0.055f, 0.1f, 0.05f, 0.3f, 0.075f, 0.36f, 0.13f, 0.5f, 0.12f, 0.53f }); continue; }   // 파피루스 봉오리 살
                             m.Lathe(At((i * sp + 0.25f) + (sp - 0.5f) * (j + 0.5f) / k) + UP * 0.16f, 9, new[] { 0.09f, 0f, 0.11f, 0.05f, 0.06f, 0.12f, 0.13f, 0.24f, 0.1f, 0.36f, 0.055f, 0.46f, 0.09f, 0.52f });
                         }
                         if (!gone) { m.Push(At((i + 0.5f) * sp), q); m.col = b.st.cap; m.Box(new Vector3(0, 0.74f, 0), new Vector3(sp - 0.44f, 0.15f, 0.36f), 0.05f, r, 0.012f); m.Pop(); }
@@ -856,6 +872,7 @@ namespace Ptc
                     Pier(p, rot, ph, st, r, 1.12f, 1.16f);
                     Solid(p + UP * 1.6f, new Vector3(1.15f, 3.2f, 1.2f), BARS_LAYER, "gatePost").transform.rotation = rot; posts.Add(p);
                 }
+                if (Sand) { Lintel((mo.a + mo.b) * 0.5f + mo.outw * 0.42f, rot, w + 2.0f, ph, 1.08f, 1f, st, r, broken); continue; }   // 이집트식 석문
                 // 아치: 쐐기돌을 반원보다 납작하게. 머리 위라 카메라가 가까우면 사라짐
                 const int N = 13; float hw = w * 0.5f + 0.3f, rise = 1.75f; var c = (mo.a + mo.b) * 0.5f + mo.outw * 0.42f; m.mode = 3f;
                 for (int i = 0; i < N; i++)
@@ -878,7 +895,7 @@ namespace Ptc
         {
             foreach (var kv in floorM) kv.Value.Bake(transform, "floor_" + kv.Key.id, kv.Key.floorMat, false, false);
             foreach (var kv in wallM) kv.Value.Bake(transform, "wall_" + kv.Key.id, kv.Key.wallMat, true, false);
-            var pl = MapStyle.Mat(3, G.C("a89ad6"), G.C("9b8ecb"), G.C("8e81bf"), G.C("40397c"), Color.green, 0f, 0f, 1f, 1f, ctl, ctlRect);
+            var pl = MapStyle.Mat(3, Warm(G.C("a89ad6")), Warm(G.C("9b8ecb")), Warm(G.C("8e81bf")), Warm(G.C("40397c")), Color.green, 0f, 0f, 1f, 1f, ctl, ctlRect);
             planks.Bake(transform, "planks", pl, false, false);
             var pm = MapStyle.Mat(0, Color.white, Color.white, Color.white, Color.black, Color.green, 0f, 0f, 1f, 1f, ctl, ctlRect);
             var fm = new Material(pm); fm.SetFloat("_Dot", 0f);   // 큰 기둥 · 석상 · 샹들리에: 망점도 그림자도 없음
@@ -910,7 +927,7 @@ namespace Ptc
             bool any = false; float need = 0f, side = 0f; var rt = new Vector3(f.z, 0f, -f.x); int reg = Region(D.CellOf(p));
             if (CutFoe) foreach (var e in gm.enemies)
             {
-                if (!e || e.dead) continue; bool big = e is Boss; var q = e.transform.position; var r = G.Flat(q - p); float m = r.magnitude; if (m > (big ? 9f : 6.5f) || (m > 4.5f && Region(D.CellOf(q)) != reg) || Vector3.Dot(G.Flat(q - cam), f) < 1f) continue;
+                if (!e || e.dead) continue; bool big = e is BigFoe; var q = e.transform.position; var r = G.Flat(q - p); float m = r.magnitude; if (m > (big ? 9f : 6.5f) || (m > 4.5f && Region(D.CellOf(q)) != reg) || Vector3.Dot(G.Flat(q - cam), f) < 1f) continue;
                 int n = 0; for (int j = -1; j <= 1; j++) { var b = q + UP * (big ? 1.9f : 0.8f) + rt * ((big ? 0.9f : 0.35f) * j); if (Physics.Linecast(cam, b, GameMain.WALL_MASK, QueryTriggerInteraction.Ignore) || PostBetween(b, cam, 0f, 0f)) n++; }
                 if (n < (big ? 1 : 2)) continue; any = true; need = Mathf.Max(need, Vector3.Dot(r, f) - 0.1f); side = Mathf.Max(side, Mathf.Abs(Vector3.Dot(r, rt)) + (big ? 1.3f : 0.8f));
             }
@@ -935,8 +952,19 @@ namespace Ptc
         }
 
         // 보스의 단검비 · 난타: 보랏빛 황혼으로 가라앉음(바닥과 예고는 계속 잘 보일 만큼만)
-        public static readonly Color AMB_MOOD = G.C("6470cc") * 0.52f, FOG_MOOD = G.C("222a72"); Light sun; const float SUN_I = 1.1f;
-        public void MoodTo(float e) { Shader.SetGlobalFloat("_PtcMood", e); Shader.SetGlobalVector("_PtcLit", Vector4.Lerp(LIT, new Vector4(LIT.x + 0.22f, LIT.y * 1.1f, LIT.z, LIT.w), e)); if (sun) sun.intensity = Mathf.Lerp(SUN_I, 0.62f, e); }
+        static readonly Color MOOD_AV = G.C("6470cc") * 0.52f, MOOD_FV = G.C("222a72"), MOOD_AS = G.C("a4825e") * 0.52f, MOOD_FS = G.C("3a2618"); Light sun; const float SUN_I = 1.1f;
+        public static Color AMB_MOOD => Sand ? MOOD_AS : MOOD_AV;
+        public static Color FOG_MOOD => Sand ? MOOD_FS : MOOD_FV;
+        /// 라메스의 일식 · 결투: 어두운 분위기 위에 보랏빛 어둠을 한 겹 더(0~1). 2스테이지 보스 방에서만 씀
+        public float ecl, eclTo;
+        void EclipseTo(float rd)
+        {
+            if (ecl == eclTo && ecl == 0f) return; ecl = Mathf.MoveTowards(ecl, eclTo, rd / 0.7f); float k = G.Smooth(ecl); Shader.SetGlobalFloat("_PtcEcl", k);
+            RenderSettings.ambientLight = Color.Lerp(RenderSettings.ambientLight, G.C("7a70c8") * 0.5f, 0.8f * k); RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, G.C("1e1838"), 0.9f * k);
+            if (sun) { sun.intensity = Mathf.Lerp(sun.intensity, 0.4f, k); sun.color = Color.Lerp(G.C("fff0cf"), G.C("b9a8ff"), 0.8f * k); }
+        }
+        public void MoodTo(float e, float rd) { MoodTo(e); EclipseTo(rd); }
+        void MoodTo(float e) { Shader.SetGlobalFloat("_PtcMood", e); Shader.SetGlobalVector("_PtcLit", Vector4.Lerp(LIT, new Vector4(LIT.x + 0.22f, LIT.y * 1.1f, LIT.z, LIT.w), e)); if (sun) sun.intensity = Mathf.Lerp(SUN_I, 0.62f, e); }
 
         public static Vector2 HAZE = new Vector2(10f, 0.042f);   // 먼 곳을 가리는 안개: 시작 거리(m) · 짙어지는 빠르기(20m 16%, 30m 51%, 40m 80%, 50m 94%)
         public static Vector4 TONE = new Vector4(1.5f, 0.43f, 0.76f, 0f);   // 지도 바탕색의 짙기 · 밝기
@@ -946,14 +974,15 @@ namespace Ptc
         public static Vector4 INK = new Vector4(0.5f, 0.75f, 0.04f, 1.9f);      // 바닥 선의 짙기 · 굵기, 금 간 돌의 비율, 창빛의 세기
         public static Vector4 HAZEK = new Vector4(1.12f, 0.24f, 0f, 18f);       // 안개 밝기: 지평선, 위쪽, 바뀌는 높이(m)
         public static Vector4 DOMEK = new Vector4(1.7f, 0.38f, 0f, 0f);        // 안개 너머로 비치는 돔의 창빛, 벽기둥 그림자
+        public static Vector2 HAZE_S = new Vector2(16f, 0.0205f); public static Vector4 HAZEK_S = new Vector4(1.06f, 0.5f, 2f, 34f);   // 2스테이지: 먼 석상과 문 너머 사막이 보이게 더 옅은 모래 안개
         void MapMood()
         {
-            Shader.SetGlobalVector("_PtcLit", LIT); Shader.SetGlobalVector("_PtcLamp", LAMP); Shader.SetGlobalVector("_PtcInk", INK); Shader.SetGlobalVector("_PtcHazeK", D.rooms.Exists(q => q.shape == "arena") ? new Vector4(HAZEK.x * 0.74f, HAZEK.y, HAZEK.z, HAZEK.w) : HAZEK);   // 보스 방: 뒤쪽을 가라앉혀 녹타의 윤곽이 뜨게
-            Shader.SetGlobalVector("_PtcDomeK", DOMEK);
-            Shader.SetGlobalVector("_PtcTone", TONE); Shader.SetGlobalVector("_PtcHaze", new Vector4(HAZE.x, HAZE.y, MIST_Y, 0f));
-            RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = HAZE.x + 2f; RenderSettings.fogEndDistance = HAZE.x + 1.75f / HAZE.y;   // 캐릭터도 지도와 비슷하게 멀수록 안개에 묻힘
+            Shader.SetGlobalVector("_PtcLit", LIT); Shader.SetGlobalVector("_PtcLamp", LAMP); Shader.SetGlobalVector("_PtcInk", INK); var hk = Sand ? HAZEK_S : HAZEK; Shader.SetGlobalVector("_PtcHazeK", D.rooms.Exists(q => q.shape == "arena") ? new Vector4(hk.x * (Sand ? 0.86f : 0.74f), hk.y, hk.z, hk.w) : hk);   // 보스 방: 뒤쪽을 가라앉혀 녹타의 윤곽이 뜨게
+            Shader.SetGlobalVector("_PtcDomeK", DOMEK); Shader.SetGlobalFloat("_PtcWarm", Sand ? 1f : 0f);
+            var hz = Sand ? HAZE_S : HAZE; Shader.SetGlobalVector("_PtcTone", TONE); Shader.SetGlobalVector("_PtcHaze", new Vector4(hz.x, hz.y, Sand ? -60f : MIST_Y, 0f)); Shader.SetGlobalFloat("_PtcSkyOpen", 0f); Shader.SetGlobalFloat("_PtcEcl", 0f);   // 모래 바다에는 섬 아래의 안개가 없음
+            RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = hz.x + 2f; RenderSettings.fogEndDistance = hz.x + 1.75f / hz.y;   // 캐릭터도 지도와 비슷하게 멀수록 안개에 묻힘
             foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
-                if (l.type == LightType.Directional) { sun = l; l.color = G.C("e8ebff"); l.intensity = SUN_I; l.shadowStrength = 0.8f; }
+                if (l.type == LightType.Directional) { sun = l; l.color = G.C(Sand ? "fff0cf" : "e8ebff"); l.intensity = SUN_I; l.shadowStrength = 0.8f; }
         }
     }
 }
