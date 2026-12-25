@@ -371,7 +371,7 @@ namespace Ptc
                 if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) PressAttack();
                 if (ms != null && ms.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) HoldParry();
                 if (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)) PressDodge(dir);
-                if (kb != null && kb.eKey.wasPressedThisFrame) PressFrenzy();   // 혈인 피로 물든
+                if (kb != null && kb.eKey.wasPressedThisFrame) PressStop();   // 태엽 정지
             }
 
             Vector3 h = hv - lastPush;
@@ -448,7 +448,7 @@ namespace Ptc
             else if (dodgeRec > 0f) fast = true;
             if (atkT >= 0f && atkT < Chain) { atkBuffer = 0.35f; return; }
             atkDir = atkT >= 0f && !turned ? -atkDir : 1f;   // 한 바퀴 돈 뒤에는 칼이 다시 오른쪽
-            var best = AimEnemy(Flow.slash ? SLASH_GLIDE + SLASH_REACH : 3.4f);
+            var best = Flow.slash ? AimEnemy(SLASH_GLIDE + SLASH_REACH, FLOW_AIM) : AimEnemy(3.4f);
             if (Flow.slash) { StartFlowSlash(best); return; }   // 유수검 흘려베기가 강화 평타보다 먼저
             atkSpin = spinReady;
             atkBig = empowered && !atkSpin;
@@ -470,9 +470,10 @@ namespace Ptc
             BeginSwing(fast ? ATK_WIND * 0.75f : 0f, atkFast ? Clock.LOOSE_RATE : 1f);
         }
 
-        /// 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌. 없으면 카메라 쪽을 봄.
-        Enemy AimEnemy(float range)
+        /// 카메라가 보는 쪽 부채꼴(좌우 half도 안)의 가까운 적에게만 조준을 맞춰 줌. 없으면 카메라 쪽을 봄.
+        Enemy AimEnemy(float range, float half = 75f)
         {
+            float near = half < 75f ? 0.1f : 0.8f;   // 이만큼 붙어 있으면 방향을 안 따짐. 유수공격은 거의 늘 따짐
             var camFwd = G.Fwd(M.camYaw);
             Enemy best = null;
             foreach (var e in M.enemies)
@@ -480,15 +481,8 @@ namespace Ptc
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 float d = to.magnitude;
-                if (d < range && (d < 0.8f || Vector3.Dot(camFwd, to / d) > Mathf.Cos(75f * Mathf.Deg2Rad))) { range = d; best = e; }
+                if (d < range && (d < near || Vector3.Dot(camFwd, to / d) > Mathf.Cos(half * Mathf.Deg2Rad))) { range = d; best = e; }
             }
-            if (!best && Flow.on)   // 유수: 파문찌르기로 뚫고 지나간 뒤에도 이어 가게, 앞에 없으면 뒤쪽까지
-                foreach (var e in M.enemies)
-                {
-                    if (e == null || e.dead) continue;
-                    float d = G.Flat(e.transform.position - transform.position).magnitude;
-                    if (d < range) { range = d; best = e; }
-                }
             if (best) Face(best.transform.position);
             else if (inputEnabled) { targetYaw = M.camYaw; visYaw = targetYaw; }
             return best;

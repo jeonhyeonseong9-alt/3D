@@ -9,7 +9,7 @@ namespace Ptc
     ///   유수 중에는 스태미나가 저절로 안 차고 유수공격을 쓸 때마다 1칸 참. 회피하면 흘려베기가 충전되고,
     ///   흘려베기가 맞을 때마다 파문 +1. 파문 3개면 우클릭이 파문찌르기(모자라면 아무 일도 없음, 패링 · 회피패링 불가).
     ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
-    /// 유수 밖에서 받은 충전 · 파문은 4초 안에 써야 함.
+    /// 유수가 끝나는 순간 남은 충전 · 파문은 바로 0(사용자 2026-12-25). 유수에 들어가려고 회피패링으로 받은 충전 · 파문만 4초 남음.
     /// 각인: 긴 물길(회피 거리 +20%) · 불어나는 물(유수에서 흘려베기를 맞힐 때마다 다음 흘려베기 +2, 최대 +10)
     ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(유수에서 이동 속도 +40%).
     /// 공명 「수룡」: 노란 강공격도 회피패링. 성공하면 파문이 바로 3개.
@@ -29,6 +29,7 @@ namespace Ptc
         public static float limit, limitMax;  // 유수: 다음 행동까지 남은 시간
         public static int chain;              // 이번 유수에서 이어 간 흘려베기 수(기록용)
         static float slashT, rippleT;         // 유수 밖에서 받은 충전 · 파문이 사라지기까지
+        static bool swingIn;                  // 지금 휘두르는 유수공격이 유수 중에 시작됨
         static bool evade;                    // 유수 밖에서 시작한 회피(회피패링이 됨)
         static readonly HashSet<Enemy> wet = new HashSet<Enemy>();   // 이번 회피에서 잔물결이 이미 닿은 적
 
@@ -87,15 +88,16 @@ namespace Ptc
         {
             if (stab) ripple = 0; else slash = false;
             M.stats[stab ? "flow_stab" : "flow_slash"]++;
+            swingIn = on;
             if (!on) return;
             p.stamina = 1f;       // 유수: 유수공격을 쓸 때마다 회피 1칸
             Limit(0.8f);          // 휘두르는 동안은 기다려 줌(맞거나 빗나가면 바로 정해짐)
         }
 
-        /// 유수공격이 닿기 전에 패링하거나 맞아서 끊김: 충전을 돌려줌(남은 시간은 그대로)
+        /// 유수공격이 닿기 전에 패링하거나 맞아서 끊김: 충전을 돌려줌(남은 시간은 그대로). 유수 중에 휘둘렀는데 그새 유수가 끝났으면 안 돌려줌.
         public static void Refund(bool stab)
         {
-            if (!On) return;
+            if (!On || (swingIn && !on)) return;
             if (stab) ripple = RIPPLE_MAX; else slash = true;
             if (M.botOn) Debug.Log($"PTC_FLOW swing cancelled stab={stab}");
         }

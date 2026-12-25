@@ -2,10 +2,10 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 혈인 「피로 물든」(E키, 기획서 rev 129).
+    /// 혈인 「피로 물든」(스택 3개면 저절로, 사용자 2026-12-25. 예전에는 E키).
     /// - 혈흔이 터질 때마다 스택 1개(최대 3). 한 번 휘두를 때 여러 적이 터져도 1개, 잔혈 · 혈폭은 안 셈.
-    /// - 스택 3개면 E로 사용, 스택을 모두 씀. 그 판 동안 영구 강화:
-    ///   쓸 때마다 평타류 사거리 +6%(8번째 +48%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
+    /// - 스택 3개가 모이면 바로 스택을 모두 써서 한 번 쌓임. 그 판 동안 영구 강화:
+    ///   쌓일 때마다 평타류 사거리 +6%(8번째 +48%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
     /// - 한 번이라도 쓰면 플레이어 이펙트가 검붉은색(혈액으로 휘두르는 모양)으로 바뀜. 적의 빨간 신호는 그대로.
     /// - 쓸 때마다 하나씩 열림(사용자 2026-12-25, 예전에는 4번째에 한꺼번에):
     ///   1번째 평타 4타 콤보(휘두르기 · 휘두르기 · 돌려베기 · 찌르기), 2번째 강화 평타 = 폭 6m 가로 참격,
@@ -33,7 +33,7 @@ namespace Ptc
         public static bool HasBite => On && uses >= BITE_USES;
         /// 4번째: 각성(겉모습 + 찌르기도 혈흔을 터뜨림)
         public static bool Awakened => On && uses >= AWAKE_USES;
-        public static bool CanFrenzy => On && stacks >= STACK_MAX;
+        static bool CanFrenzy => On && stacks >= STACK_MAX;
         public static float ReachMul => On ? 1f + REACH_STEP * Mathf.Min(uses, REACH_USES) : 1f;
         public static int BonusDmg => On ? Mathf.Max(0, uses - REACH_USES) : 0;
 
@@ -48,14 +48,13 @@ namespace Ptc
             stacks++;
             var p = M.player;
             LinFx.BloodDrip(p.transform.position + Vector3.up * 1.4f, 3);
-            if (stacks == STACK_MAX) { Sfx.Play("pickup", 0.7f, -6f); Fx.Ring(p.transform.position + Vector3.up * 0.08f, CRIMSON, 1.6f, true); }
             if (M.botOn) Debug.Log($"PTC_BLOOD stack={stacks}");
         }
 
-        /// E: 스택 3개를 써서 피로 물든
-        public static bool UseFrenzy(Player p)
+        /// 매 프레임(방을 다 비운 뒤에도): 스택 3개가 모였으면 저절로 피로 물든. 난타 · 최종 공격 중에는 끝난 뒤에.
+        public static void AutoFrenzy(Player p)
         {
-            if (!CanFrenzy || p.hp <= 0) return false;
+            if (!CanFrenzy || p.hp <= 0 || p.parryOnly || p.finisher) return;
             stacks = 0;
             uses++;
             M.stats["blood_frenzy"]++;
@@ -66,7 +65,6 @@ namespace Ptc
             var word = awake ? ComicWord.W.Grrr : ((uses - 1) % 3) switch { 0 => ComicWord.W.Gulp, 1 => ComicWord.W.Sigh, _ => ComicWord.W.Grrr };
             ComicWord.Say(word, p.transform.position + Vector3.up * (awake ? 2.5f : 2.2f), awake ? 1.45f : 1f);
             if (M.botOn) Debug.Log($"PTC_BLOOD frenzy uses={uses} reach={ReachMul:0.00} bonus={BonusDmg} awake={Awakened}");
-            return true;
         }
 
         /// 평타 한 번(부가 능력 콤보): 이번 동작 번호(0 휘두르기 · 1 휘두르기 · 2 돌려베기 · 3 찌르기)를 주고 다음으로 넘김

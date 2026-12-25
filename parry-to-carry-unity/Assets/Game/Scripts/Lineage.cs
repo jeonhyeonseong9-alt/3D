@@ -34,7 +34,7 @@ namespace Ptc
                 engr = new[] { E_FAN, E_QUAKE, E_PULL, E_WIDE } } },
             { BLOOD, new Info { name = "혈인", glyph = "혈", color = G.C("ff5a7a"), role = "한 번에 강한 대미지, 보스에 강함",
                 ready = true,
-                rule = "주는 대미지의 32%가 혈흔으로 쌓이고, 강화 평타나 회전베기가 맞으면 한 번에 터집니다. 세 번 터뜨리면 E로 피로 물든(쓸 때마다 새 능력).",
+                rule = "주는 대미지의 32%가 혈흔으로 쌓이고, 강화 평타나 회전베기가 맞으면 한 번에 터집니다. 세 번 터뜨릴 때마다 피로 물들어 새 능력이 열립니다.",
                 resName = "혈폭", resonance = "혈흔이 17% 더 쌓이고, 터질 때 둘레 5m 안 다른 적도 그 절반을 받습니다.",
                 engr = new[] { B_DEEP, B_LINE, B_REM, B_CLOT } } },
             { CLOCK, new Info { name = "태엽", glyph = "태", color = G.C("ffd84a"), role = "안전하고 신중한 플레이", ready = true,

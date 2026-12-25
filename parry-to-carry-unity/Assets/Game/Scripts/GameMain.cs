@@ -232,7 +232,7 @@ namespace Ptc
                 new RelicPick.Stepper { row = 1, label = "피로 물든", value = () => pickUses >= Blood.AWAKE_USES ? $"{pickUses} 각성" : $"{pickUses}번",
                     step = d => pickUses = Mathf.Clamp(pickUses + d, 0, PICK_USES_MAX) },
                 new RelicPick.Stepper { row = 1, label = "혈인 스택", value = () => $"{pickStacks}/{Blood.STACK_MAX}",
-                    step = d => pickStacks = Mathf.Clamp(pickStacks + d, 0, Blood.STACK_MAX) },
+                    step = d => pickStacks = Mathf.Clamp(pickStacks + d, 0, Blood.STACK_MAX - 1) },
             };
             pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
             {
@@ -699,6 +699,7 @@ namespace Ptc
                 UpdateTokens(dt);
                 UpdateSlots();
                 if (state == "play" && !Paused) { Echo.UpdatePull(player, dt); Blood.Update(dt); }   // 메아리 「끌림」 · 혈인 혈흔 시간
+                if (!Paused) Blood.AutoFrenzy(player);   // 혈인: 스택 3개면 저절로 피로 물든
                 if (!Paused) { Clock.Update(dt); Flow.Update(dt); }   // 태엽 정지 · 풀린 태엽 · 역행 기억, 유수검 유수 상태
                 var pp = player.transform.position;
                 // 준비방 문을 지나 북쪽으로 1.6m 넘어가면 창살이 닫힘

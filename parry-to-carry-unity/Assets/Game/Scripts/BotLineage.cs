@@ -12,7 +12,7 @@ namespace Ptc
             M.camYaw = G.LerpAngle(M.camYaw, G.YawTo(e.transform.position - p.transform.position), G.Damp(rate, Time.unscaledDeltaTime));
 
         static bool Facing(GameMain M, Player p, Enemy e) =>
-            Vector3.Dot(G.Fwd(M.camYaw), G.Flat(e.transform.position - p.transform.position).normalized) > 0.6f;
+            Vector3.Dot(G.Fwd(M.camYaw), G.Flat(e.transform.position - p.transform.position).normalized) > 0.8f;   // 유수공격 부채꼴(좌우 45°)보다 조금 좁게
 
         /// 적 옆으로 구를 방향(벽 쪽이면 반대로)
         Vector3 SideOf(GameMain M, Player p, Enemy e)
@@ -28,7 +28,7 @@ namespace Ptc
         {
             if (!Clock.On || near == null) return false;
             bool boss = near is Boss;
-            if (Clock.CanStop && (Clock.Ready || p.hp <= 4) && nd < (boss ? 4.5f : 3.5f) && near.alerted) { p.botHold = false; p.PressFrenzy(); }
+            if (Clock.CanStop && (Clock.Ready || p.hp <= 4) && nd < (boss ? 4.5f : 3.5f) && near.alerted) { p.botHold = false; p.PressStop(); }
             if (!Clock.Stopped || !Clock.Frozen(near) || nd > 8f) return false;
             p.botHold = false;
             LookAt(M, p, near, 10f);

@@ -7,6 +7,7 @@ namespace Ptc
     {
         const float SLASH_REACH = 3.9f, SLASH_GLIDE = 4.6f, STAB_REACH = 6.2f, STAB_HALF = 1.25f;
         const float STAB_DASH = 3f, STAB_DASH_V = 20f;   // 파문찌르기와 함께 앞으로 돌진: 거리 · 빠르기(처음부터 끝까지 같은 빠르기)
+        const float FLOW_AIM = 45f;   // 유수공격이 따라가는 부채꼴: 보는 쪽 좌우 45°(사용자 2026-12-25, 예전에는 유수 중 뒤쪽 적까지)
         const int K_SLASH = 5, K_STAB = 6;   // atkKind
 
         Vector3 dodgeFrom;              // 회피를 시작한 자리
@@ -61,7 +62,7 @@ namespace Ptc
             if (dodgeT > DODGE_TIME * 0.5f || FlowSwing) { stabBuf = 0.35f; return; }
             if (dodgeT > 0f) { dodgeT = 0f; dodgeRec = 0f; }
             stabBuf = 0f; parryBuffer = 0f; parryOn = false; cwinT = 0f;
-            AimEnemy(STAB_DASH + STAB_REACH);
+            AimEnemy(STAB_DASH + STAB_REACH, FLOW_AIM);
             Flow.OnAttack(this, true);
             atkSpin = atkBig = atkFast = false; atkLast = false;
             atkKind = K_STAB; atkDir = 1f;

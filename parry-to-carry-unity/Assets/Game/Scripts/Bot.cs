@@ -119,7 +119,6 @@ namespace Ptc
                     if (r < tRemain) { tRemain = r; threat = e; }
                 }
             }
-            if (Blood.CanFrenzy) p.PressFrenzy();   // 혈인: 스택이 다 모이면 바로 피로 물든
             if (BossSpecial(M, p)) return;
             if (ClockThink(M, p, near, nd, dt)) return;
             if (p.FlowSwing || Flow.Evading(p)) return;   // 유수공격을 휘두르거나 회피패링을 기다리는 짧은 동안에 패링을 누르면 제 공격이 끊김
