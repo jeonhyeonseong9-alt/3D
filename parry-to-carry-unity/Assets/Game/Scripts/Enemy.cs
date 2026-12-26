@@ -10,7 +10,7 @@ namespace Ptc
     {
         public static readonly Color RED = new Color(1f, 0.18f, 0.22f), YELLOW = new Color(1f, 0.82f, 0.15f), BLUE = new Color(0.3f, 0.62f, 1f);
         public static readonly Color ARMOR_COL = new Color(1f, 0.55f, 0.1f);
-        public const float FLARE_LEAD = 0.42f, REACT_T = 0.55f;
+        public const float FLARE_LEAD = 0.5f, REACT_T = 0.55f;
 
         public int hp = 30, maxHp = 30;
         public bool dead;

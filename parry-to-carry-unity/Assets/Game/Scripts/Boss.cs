@@ -467,7 +467,7 @@ namespace Ptc
         }
 
         /// 엇박 4연타: 빠른 베기 세 번(오른손 · 왼손 · 오른손) 뒤, 단검을 치켜든 채 떨며 한참 멈칫했다가 찌르기.
-        /// 섬광은 언제나 타격 0.42초 전이라 마지막 박자는 섬광을 보고 맞추면 됨.
+        /// 섬광은 언제나 타격 0.5초 전이라 마지막 박자는 섬광을 보고 맞추면 됨.
         List<Step> OffbeatCombo()
         {
             float f = phase2 ? 0.92f : 1f;
@@ -481,7 +481,7 @@ namespace Ptc
         void Combo(List<Step> steps)
         {
             seq = steps;
-            // 2페이즈: 연속 공격 중 한 타를 멈칫했다가 늦게(섬광은 언제나 타격 0.42초 전이라 정직함)
+            // 2페이즈: 연속 공격 중 한 타를 멈칫했다가 늦게(섬광은 언제나 타격 0.5초 전이라 정직함)
             if (phase2 && seq.Count > 1 && seq.Count < 4 && Random.value < 0.6f)
             {
                 int i = Random.Range(1, seq.Count);
@@ -544,7 +544,7 @@ namespace Ptc
                 if ((t % 0.07f) < dt) Fx.Converge(AimPoint, YELLOW, 3.4f);
             }
             var lp = body.localPosition;
-            lp.x = cur.feint && t > w - 0.75f && t < w - 0.42f ? Mathf.Sin(t * 70f) * 0.04f : 0f;   // 멈칫(손을 든 채 떨림)
+            lp.x = cur.feint && t > w - 0.75f && t < w - FLARE_LEAD ? Mathf.Sin(t * 70f) * 0.04f : 0f;   // 멈칫(손을 든 채 떨림)
             body.localPosition = lp;
             if (!flared && t >= w - FLARE_LEAD)
             {
@@ -1068,7 +1068,7 @@ namespace Ptc
 
         const int BARRAGE_N = 12;   // 마지막 일격까지 13번(예전 18번에서 약 30% 줄임, 사용자 2026-12-22)
         static readonly float[] BARRAGE_GAPS = { 0.7f, 0.85f, 1.0f, 1.3f }, VOLLEY_GAPS = { 0.65f, 0.8f, 0.95f };
-        const float BARRAGE_MIN_GAP = 0.65f, BARRAGE_FLARE = 0.5f, AIR_H = 2.8f, VOLLEY_FLIGHT = 0.42f, MOVE_T = 0.2f, FINAL_GAP = 1.5f, BARRAGE_PUSH_T = 0.45f;
+        const float BARRAGE_MIN_GAP = 0.65f, BARRAGE_FLARE = 0.58f, AIR_H = 2.8f, VOLLEY_FLIGHT = 0.42f, MOVE_T = 0.2f, FINAL_GAP = 1.5f, BARRAGE_PUSH_T = 0.45f;
         static readonly string[] MOTIONS = { "dash", "dive", "pass", "blink", "arc", "volley" };
         static readonly Vector2 TURN_SMALL = new Vector2(0.44f, 0.96f), TURN_BIG = new Vector2(2.1f, 2.88f);
         class Hit { public float hit, ang; public string motion; public bool big, fake, fakeSfx; }

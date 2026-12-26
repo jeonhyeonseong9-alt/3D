@@ -165,7 +165,7 @@ namespace Ptc
             hitLeft = NONE; state = "act"; hitOk = StrikeAt(mv, fly.position, 1.6f, 3.4f); CartoonFx.EnemyPop(fly.position, 1.6f, false); Sfx.Play("slash_big", 1.1f);
         }
 
-        /// 왕의 계단: 땅에서 칼날이 라메스 쪽부터 차례로 솟아 플레이어 발밑까지 옴 ×4. 거리와 상관없이 섬광 0.42초 뒤에 닿고, 패링하면 마지막 칼날이 라메스에게 되돌아감
+        /// 왕의 계단: 땅에서 칼날이 라메스 쪽부터 차례로 솟아 플레이어 발밑까지 옴 ×4. 거리와 상관없이 섬광 0.5초 뒤에 닿고, 패링하면 마지막 칼날이 라메스에게 되돌아감
         IEnumerator Stairs()
         {
             yield return BackOff(7f, 0.7f); far = true; leanRate = 8f; leanTo = Wind("plant"); yield return Rest(0.4f, 9f, null, "act"); leanRate = 26f; leanTo = Swing("plant"); SlamFx(transform.position + Fwd * 1.2f, 1.6f, false, 0.5f); CartoonFx.FoeCrack(transform.position + Fwd * 1.2f, 2.4f, 2.4f);

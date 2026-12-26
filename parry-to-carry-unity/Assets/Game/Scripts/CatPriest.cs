@@ -27,7 +27,7 @@ namespace Ptc
             Tw.Run(this, 0.18f, k => { if (g) g.localScale = Vector3.one * G.EaseOutBack(k); }); return g;
         }
 
-        /// orb 하나를 dur초 뒤에 쏨: 0.42초 전 섬광 + 날아갈 길을 가는 선으로. 선은 쏘기 0.15초 전에 고정
+        /// orb 하나를 dur초 뒤에 쏨: 0.5초 전 섬광 + 날아갈 길을 가는 선으로. 선은 쏘기 0.15초 전에 고정
         IEnumerator Shot(Transform orb, float dur, System.Func<Vector3> at)
         {
             state = "aim"; kind = "red"; bool cued = false; var dir = Fwd; Telegraph line = null; var p = M.player;

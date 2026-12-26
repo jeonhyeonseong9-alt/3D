@@ -6,7 +6,7 @@ namespace Ptc
 {
     /// 2스테이지 적들이 쓰는 「공격 대본」: 공격 하나를 IEnumerator로 차례대로 적음.
     /// Tick에서만 한 걸음씩 나아가므로 경직 · 태엽 정지 중에는 저절로 멈추고, 끊기면(StopAct) 바로 사라짐.
-    /// 규칙: 모든 타격은 0.42초 전에 섬광(FLARE_LEAD). hitLeft = 다음 타격까지 남은 시간(봇 · 경고 · 함정이 봄).
+    /// 규칙: 모든 타격은 0.5초 전에 섬광(FLARE_LEAD). hitLeft = 다음 타격까지 남은 시간(봇 · 경고 · 함정이 봄).
     public abstract partial class Enemy
     {
         protected const float NONE = float.PositiveInfinity;
@@ -47,7 +47,7 @@ namespace Ptc
 
         // ───────── 대본에서 부르는 토막
 
-        /// 타격 준비: dur초 뒤에 맞음. 빛이 차오르고 0.42초 전에 섬광. pose(0~1) = 자세, move = 이동 속도
+        /// 타격 준비: dur초 뒤에 맞음. 빛이 차오르고 0.5초 전에 섬광. pose(0~1) = 자세, move = 이동 속도
         protected IEnumerator Windup(float dur, string k, System.Func<Vector3> cueAt, System.Action<float> pose = null, System.Func<Vector3> move = null, float turn = 8f)
         {
             kind = k; state = "wind";

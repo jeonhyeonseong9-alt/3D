@@ -31,7 +31,7 @@ namespace Ptc
         // 결과: 0 = 지나감, 1 = 패링당함, 2 = 맞힘
         int rolled;
 
-        /// 겨눔(띠) → 구르기. 섬광은 언제나 닿기 0.42초 전(구르는 도중일 수도 있음)
+        /// 겨눔(띠) → 구르기. 섬광은 언제나 닿기 0.5초 전(구르는 도중일 수도 있음)
         IEnumerator Roll(float w, float past)
         {
             kind = "red"; state = "wind"; curl = true; rolled = 0; var p = M.player; var lane = Sign(Telegraph.Kind.Lane, RED); var dir = Fwd; float len = 6f; bool cued = false; Vector3 pp = p.transform.position; float near0 = 0f;   // near0 = 플레이어가 다가오는 속도(마주 걸어오면 일찍 부딪히므로 섬광 시점에 넣음)
@@ -45,7 +45,7 @@ namespace Ptc
             ClearSigns(); Sfx.Play("dash", 0.8f, -3f); int hurt0 = M.stats["hurt"], par0 = M.stats["parry"]; bool done = false;
             for (float gone = 0f; gone < len;)
             {
-                // 섬광 뒤에 플레이어가 마주 대시해 와도 0.42초를 채운 뒤에 닿게: 남은 시간에 맞춰 느려짐
+                // 섬광 뒤에 플레이어가 마주 대시해 와도 0.5초를 채운 뒤에 닿게: 남은 시간에 맞춰 느려짐
                 float wait = cued ? FLARE_LEAD - (Time.time - cueT) : 0f, ahead = Vector3.Dot(ToPlayer, dir); bool hold = !done && ahead > -0.2f && (!cued || wait > 0.02f);
                 var from = transform.position; Move(dir * (hold && cued ? Mathf.Min(V0, Mathf.Max(ahead - HIT, 0f) / wait) : V0)); gone += Mathf.Max(G.Flat(transform.position - from).magnitude, V0 * dtA * 0.35f); rollA += dtA * 1500f; if (Time.time % 0.05f < dtA) CartoonFx.Smoke(transform.position + Vector3.up * 0.1f, 0.5f, G.C("f0dcb0"), G.C("c39a5c"));
                 if (!done)
