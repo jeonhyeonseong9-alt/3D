@@ -19,6 +19,7 @@ namespace Ptc
         public virtual bool InBarrage => false;      // 패링만 할 수 있는 난타 중
         public virtual float AirK => 0f;
         public virtual bool AboutToAct => false;     // 곧 공격을 고름(봇이 미리 기를 모으는 때)
+        public virtual bool OutOfReach => false;     // 지금은 때릴 수 없는 자리에 있음(거신)
         public virtual bool Scene => false;          // 연출 구간(태엽 정지를 못 씀)
         public virtual void FinisherHit(float g) { }
         public virtual void FinalBlow() { }

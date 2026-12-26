@@ -13,8 +13,8 @@ namespace Ptc
         public class GodHand
         {
             public Transform t; public float th; readonly Transform[,] j = new Transform[4, 3]; readonly Transform[] thumb = new Transform[2]; public Vector3 pose = OPEN, to = OPEN; float tuck, tuckTo; public Material gem;
-            public static readonly Vector3 OPEN = new Vector3(6f, 9f, 7f), FIST = new Vector3(78f, 96f, 62f), GRIP = new Vector3(46f, 86f, 74f), ARCH = new Vector3(24f, 34f, 22f), LIMP = new Vector3(14f, 26f, 20f), CLAW = new Vector3(-14f, 48f, 40f);
-            public static readonly Vector3 HOLD = new Vector3(0f, -0.28f, 0.36f);   // 쥔 자루의 가운데
+            public static readonly Vector3 OPEN = new Vector3(6f, 9f, 7f), FIST = new Vector3(78f, 96f, 62f), GRIP = new Vector3(34f, 78f, 66f), ARCH = new Vector3(24f, 34f, 22f), LIMP = new Vector3(14f, 26f, 20f), CLAW = new Vector3(-14f, 48f, 40f);
+            public static readonly Vector3 HOLD = new Vector3(0f, -0.32f, 0.37f);   // 쥔 자루의 가운데
             public void Pose(Vector3 p) { to = p; tuckTo = p == FIST || p == GRIP ? 1f : p == ARCH ? 0.25f : 0f; }
             public void Step(float dt)
             {
@@ -42,17 +42,13 @@ namespace Ptc
                 // 손등의 황금 판과 해 보석
                 var gm = h.gem = Toon.Mat(T_SUN, true, 0.55f); glow?.Add(gm); Ball(t, 0.36f, 0.1f, 0.36f, T_GOLD, V(0, 0.155f, -0.06f)); Ring(t, 0.235f, 0.3f, T_LAPIS, V(0, 0.225f, -0.06f), Quaternion.identity); Toon.AddMat(t, Toon.Sphere(0.18f, 20), gm, V(0, 0.2f, -0.06f)).transform.localScale = V(1f, 0.55f, 1f);
                 for (int i = 0; i < 8; i++) { var q = Quaternion.Euler(0, i * 45f, 0); Add(t, Toon.Cyl(0f, 0.045f, 0.13f, 5), T_PALE, V(0, 0.225f, -0.06f) + q * V(0, 0, 0.35f), false).localRotation = q * Quaternion.Euler(90f, 0, 0); }
-                // 손목부터 팔뚝까지의 완갑: 층층이 겹친 판
-                Tube(t, "tt_cuff", T_GOLD, true, new[] { V(0, 0, -0.56f), V(0, 0, -0.6f), V(0, 0, -0.86f), V(0, 0, -1.3f), V(0, 0, -1.72f), V(0, 0, -1.78f) }, new[] { R(0.24f, 0.2f), R(0.35f, 0.3f), R(0.36f, 0.32f), R(0.45f, 0.41f), R(0.55f, 0.5f), R(0.4f, 0.36f) }, 32);
-                float[] zz = { -0.66f, -0.94f, -1.22f, -1.5f }; for (int i = 0; i < 4; i++) { float q = 0.345f + i * 0.062f; Ring(t, q - 0.02f, q + 0.075f, i % 2 == 0 ? T_LAPIS : T_TEAL, V(0, 0, zz[i]), Quaternion.Euler(90f, 0, 0), 1.1f, i % 2 == 0); }
-                Ring(t, 0.5f, 0.64f, T_GOLD2, V(0, 0, -1.72f), Quaternion.Euler(90f, 0, 0), 1.2f, true); Add(t, Get("tt_fin", () => Slab(0.05f, -0.2f, -0.9f, 0.2f, -0.9f, 0.3f, -1.5f, 0f, -2.15f, -0.3f, -1.5f)), T_GOLD, V(0, 0.42f, 0)).localRotation = Quaternion.Euler(90f, 0, 0); Ball(t, 0.13f, 0.07f, 0.17f, T_SUN, V(0, 0.48f, -1.32f));
                 h.Step(9f); return h;
             }
         }
 
         public class TitanParts
         {
-            public Transform root, torso, head, halo, crownSun; public readonly List<Transform> blades = new List<Transform>(), wings = new List<Transform>(); public readonly List<Material> glow = new List<Material>(), eyes = new List<Material>(); public Material heart, disc;
+            public Transform root, torso, head, halo, crownSun; public readonly List<Transform> blades = new List<Transform>(), wings = new List<Transform>(); public readonly List<Material> glow = new List<Material>(), eyes = new List<Material>(); public Material heart, disc; public readonly Transform[] pads = new Transform[2]; public readonly List<Transform> lids = new List<Transform>();
         }
 
         /// 옆으로 납작한 원기둥(두건의 줄무늬 한 줄)
@@ -80,8 +76,9 @@ namespace Ptc
             // 어깨 갑옷: 겹친 깃 모양 판 셋과 뿔
             foreach (float s in new[] { 1f, -1f })
             {
-                Ball(b, 0.27f, 0.2f, 0.27f, T_GOLD, V(0.55f * s, 1.05f, 0)); Ring(b, 0.21f, 0.285f, T_LAPIS, V(0.565f * s, 1.0f, 0), Quaternion.Euler(0, 0, -14f * s), 1f, true); Ball(b, 0.215f, 0.14f, 0.23f, T_GOLD2, V(0.64f * s, 0.93f, 0)); Ball(b, 0.09f, 0.09f, 0.05f, T_SUN, V(0.6f * s, 1.06f, 0.245f)); Ring(b, 0.085f, 0.125f, T_PALE, V(0.6f * s, 1.06f, 0.25f), Quaternion.Euler(80f, 14f * s, 0), 1f, true);
-                for (int i = 0; i < 3; i++) { var q = Quaternion.Euler(0, 0, -s * (26f + i * 24f)); Add(b, Get("tt_spk" + i, () => Loft(new[] { V(0, 0, 0), V(0, 0.12f, 0), V(0, 0.36f - k3(i), 0) }, new[] { R(0.07f, 0.05f), R(0.062f, 0.042f), R(0.004f, 0.004f) }, 12)), i % 2 == 0 ? T_PALE : T_LAPIS, V(0.56f * s, 1.08f, -0.05f) + q * V(0, 0.15f, 0)).localRotation = q; }
+                var pv = Toon.Node(b, "pad", V(0.55f * s, 1.0f, 0)).transform; o.pads[s > 0f ? 0 : 1] = pv; var pd = Toon.Node(pv, "in", V(-0.55f * s, -1.0f, 0)).transform;
+                Ball(pd, 0.27f, 0.2f, 0.27f, T_GOLD, V(0.55f * s, 1.05f, 0)); Ring(pd, 0.21f, 0.285f, T_LAPIS, V(0.565f * s, 1.0f, 0), Quaternion.Euler(0, 0, -14f * s), 1f, true); Ball(pd, 0.215f, 0.14f, 0.23f, T_GOLD2, V(0.64f * s, 0.93f, 0)); Ball(pd, 0.09f, 0.09f, 0.05f, T_SUN, V(0.6f * s, 1.06f, 0.245f)); Ring(pd, 0.085f, 0.125f, T_PALE, V(0.6f * s, 1.06f, 0.25f), Quaternion.Euler(80f, 14f * s, 0), 1f, true);
+                for (int i = 0; i < 3; i++) { var q = Quaternion.Euler(0, 0, -s * (26f + i * 24f)); Add(pd, Get("tt_spk" + i, () => Loft(new[] { V(0, 0, 0), V(0, 0.12f, 0), V(0, 0.36f - k3(i), 0) }, new[] { R(0.07f, 0.05f), R(0.062f, 0.042f), R(0.004f, 0.004f) }, 12)), i % 2 == 0 ? T_PALE : T_LAPIS, V(0.56f * s, 1.08f, -0.05f) + q * V(0, 0.15f, 0)).localRotation = q; }
             }
             Head(b, o);
             // 등 뒤의 큰 해: 옅게 빛나는 원반 · 두 겹의 고리 · 빛살 · 열두 칼날(2페이즈)
@@ -113,7 +110,7 @@ namespace Ptc
             {
                 float s1 = s; Tube(h, "tt_mouth" + s, T_NIGHT, false, new[] { V(0, -0.115f, 0.386f), V(0.05f * s, -0.15f, 0.366f), V(0.12f * s, -0.135f, 0.318f) }, new[] { R(0.008f, 0.008f), R(0.009f, 0.009f), R(0.004f, 0.004f) }, 8);
                 // 눈: 짙은 테두리 안의 빛. 호루스의 눈처럼 흘러내리는 선
-                var e = Toon.Node(h, "eye", V(0.155f * s, 0.055f, 0.285f)).transform; e.localRotation = Quaternion.Euler(-4f, 22f * s, 13f * s); Ball(e, 0.115f, 0.062f, 0.045f, T_NIGHT, Vector3.zero, false); var em = Toon.Mat(G.C("bff8ff"), false, 1.1f); o.eyes.Add(em); Toon.AddMat(e, Toon.Sphere(1f, 20), em, V(0, 0.002f, 0.022f), false).transform.localScale = V(0.088f, 0.036f, 0.034f);
+                var e = Toon.Node(h, "eye", V(0.155f * s, 0.055f, 0.285f)).transform; e.localRotation = Quaternion.Euler(-4f, 22f * s, 13f * s); Ball(e, 0.115f, 0.062f, 0.045f, T_NIGHT, Vector3.zero, false); var em = Toon.Mat(G.C("bff8ff"), false, 1.1f); o.eyes.Add(em); o.lids.Add(e); Toon.AddMat(e, Toon.Sphere(1f, 20), em, V(0, 0.002f, 0.022f), false).transform.localScale = V(0.088f, 0.036f, 0.034f);
                 Tube(h, "tt_kohl" + s, T_NIGHT, false, new[] { V(0.24f * s1, 0.07f, 0.245f), V(0.315f * s1, 0.085f, 0.15f), V(0.35f * s1, 0.1f, 0.05f) }, new[] { R(0.024f, 0.02f), R(0.02f, 0.018f), R(0.006f, 0.006f) }, 10); Tube(h, "tt_tear" + s, T_NIGHT, false, new[] { V(0.17f * s1, 0.0f, 0.305f), V(0.19f * s1, -0.08f, 0.275f), V(0.235f * s1, -0.15f, 0.215f) }, new[] { R(0.017f, 0.015f), R(0.015f, 0.013f), R(0.004f, 0.004f) }, 10);
                 Tube(h, "tt_brow" + s, T_GOLD2, true, new[] { V(0.05f * s1, 0.115f, 0.335f), V(0.16f * s1, 0.165f, 0.3f), V(0.29f * s1, 0.19f, 0.2f) }, new[] { R(0.02f, 0.02f), R(0.028f, 0.026f), R(0.008f, 0.008f) }, 12);
                 // 귀
@@ -126,41 +123,6 @@ namespace Ptc
             Tube(h, "tt_crown1", G.C("c8432f"), true, new[] { V(0, 0.26f, -0.05f), V(0, 0.28f, -0.05f), V(0, 0.42f, -0.06f), V(0, 0.6f, -0.08f), V(0, 0.61f, -0.08f) }, new[] { R(0.25f, 0.24f), R(0.29f, 0.28f), R(0.3f, 0.29f), R(0.345f, 0.33f), R(0.2f, 0.2f) }, 34); Ring(h, 0.31f, 0.36f, T_GOLD, V(0, 0.595f, -0.08f), Quaternion.identity, 0.96f, true);
             Tube(h, "tt_crown2", G.C("fbf3dc"), true, new[] { V(0, 0.55f, -0.08f), V(0, 0.6f, -0.08f), V(0, 0.8f, -0.09f), V(0, 1.02f, -0.11f), V(0, 1.16f, -0.12f), V(0, 1.27f, -0.12f), V(0, 1.33f, -0.12f) }, new[] { R(0.25f, 0.24f), R(0.275f, 0.265f), R(0.24f, 0.23f), R(0.14f, 0.135f), R(0.105f, 0.1f), R(0.125f, 0.12f), R(0.008f, 0.008f) }, 32);
             var sm = Toon.Mat(T_SUN, true, 0.8f); o.glow.Add(sm); o.crownSun = Toon.AddMat(h, Toon.Sphere(0.115f, 24), sm, V(0, 0.66f, 0.24f)).transform; Ring(h, 0.11f, 0.165f, T_GOLD, V(0, 0.66f, 0.235f), Quaternion.Euler(90f, 0, 0), 1f, true);
-        }
-
-        /// 맵을 가로지르는 태양의 대검(미터). 칼끝 = +z, 날 = ±y, 쥐는 자리 = 원점. 칼끝까지 L
-        public static Transform SunBlade(Transform p, float L, List<Material> glow, out Transform tip, out Transform root)
-        {
-            var t = Toon.Node(p, "sunBlade", Vector3.zero).transform; float g0 = 3.1f; int key = Mathf.RoundToInt(L * 10f);
-            Add(t, Toon.Cyl(0.3f, 0.3f, 7.4f, 18), T_LAPIS, V(0, 0, -0.9f)).localRotation = Quaternion.Euler(90f, 0, 0); for (int i = 0; i < 9; i++) Ring(t, 0.27f, 0.42f, i % 3 == 0 ? T_GOLD : T_GOLD2, V(0, 0, -4.2f + i * 0.78f), Quaternion.Euler(90f, 0, 0), 1f);
-            Ball(t, 0.75f, 0.75f, 0.75f, T_GOLD, V(0, 0, -4.9f)); Ball(t, 0.5f, 0.5f, 0.5f, T_SUN, V(0, 0, -5.35f));
-            // 코등이: 해와 좌우로 펼친 날개
-            var sun = Toon.Mat(T_SUN, true, 0.7f); glow?.Add(sun); Toon.AddMat(t, Toon.Sphere(1f, 26), sun, V(0, 0, g0)).transform.localScale = V(0.62f, 1.15f, 1.15f); foreach (float x in new[] { 1f, -1f }) Ring(t, 1.05f, 1.5f, T_GOLD, V(0.12f * x, 0, g0), Quaternion.Euler(0, 0, 90f), 1f, true);
-            foreach (float s in new[] { 1f, -1f }) for (int i = 0; i < 4; i++) { float s1 = s; int k = i; Add(t, Get("sb_w" + s + i, () => Loft(new[] { V(0, 1.1f * s1, g0 - 0.2f - k * 0.38f), V(0, (2.6f - k * 0.3f) * s1, g0 - k * 0.42f), V(0, (4.6f - k * 0.75f) * s1, g0 + 1.15f - k * 0.5f) }, new[] { R(0.24f, 0.26f), R(0.2f, 0.34f), R(0.02f, 0.02f) }, 12)), i % 2 == 0 ? T_GOLD : T_LAPIS, V(0.02f * i, 0, 0)); }
-            // 칼날: 아래는 좁고 앞으로 갈수록 넓어지다 뾰족해짐. 청금석 심과 빛나는 상형문자
-            float a = g0 + 0.8f; Add(t, Get("sb_blade" + key, () => Loft(new[] { V(0, 0, a), V(0, 0, a + 0.3f), V(0, 0, a + 3f), V(0, 0, L * 0.55f), V(0, 0, L - 5.5f), V(0, 0, L - 2.2f), V(0, 0, L) }, new[] { R(0.8f, 0.2f), R(1.1f, 0.3f), R(1.15f, 0.32f), R(1.5f, 0.34f), R(1.85f, 0.32f), R(1.35f, 0.24f), R(0.02f, 0.02f) }, 4)), G.C("ffb950"), Vector3.zero);
-            Add(t, Get("sb_core" + key, () => Loft(new[] { V(0, 0, a), V(0, 0, a + 0.4f), V(0, 0, L * 0.55f), V(0, 0, L - 6f), V(0, 0, L - 3f) }, new[] { R(0.3f, 0.36f), R(0.46f, 0.4f), R(0.62f, 0.43f), R(0.7f, 0.4f), R(0.03f, 0.05f) }, 4)), T_LAPIS, Vector3.zero, false);
-            var rune = Toon.Mat(G.C("ffe08a"), false, 0.9f); glow?.Add(rune); int n = Mathf.FloorToInt((L - a - 7f) / 1.9f);
-            foreach (float x in new[] { 1f, -1f }) for (int i = 0; i < n; i++)
-            {
-                var r = Toon.Node(t, "rune", V(0.4f * x, 0, a + 1.6f + i * 1.9f)).transform; r.localRotation = Quaternion.Euler(0, 0, -90f * x); void Bit(Mesh m, Vector3 at, Vector3 sc, float yy = 0f) { var q = Toon.AddMat(r, m, rune, at, false).transform; q.localScale = sc; q.localRotation = Quaternion.Euler(0, yy, 0); }
-                switch (i % 4)
-                {
-                    case 0: Bit(Toon.Torus(0.26f, 0.38f, 24, 6), Vector3.zero, Vector3.one); Bit(Toon.Sphere(0.12f, 10), Vector3.zero, Vector3.one); break;                                                      // 해
-                    case 1: Bit(Toon.Torus(0.14f, 0.24f, 20, 6), V(0, 0, 0.3f), V(1f, 1f, 1.3f)); Bit(Toon.Box(V(0.13f, 0.1f, 0.62f)), V(0, 0, -0.25f), Vector3.one); Bit(Toon.Box(V(0.6f, 0.1f, 0.13f)), Vector3.zero, Vector3.one); break;   // 앙크
-                    case 2: for (int k = -1; k <= 1; k++) Bit(Toon.Box(V(0.62f, 0.1f, 0.12f)), V(0, 0, k * 0.27f), Vector3.one, k * 14f); break;                                                      // 물결
-                    default: Bit(Toon.Cyl(0.05f, 0.05f, 0.1f, 4), Vector3.zero, V(6f, 1f, 3.2f)); Bit(Toon.Box(V(0.1f, 0.1f, 0.5f)), V(0.2f, 0, -0.28f), Vector3.one, 24f); break;                                 // 눈
-                }
-            }
-            tip = Toon.Node(t, "tip", V(0, 0, L)).transform; root = Toon.Node(t, "root", V(0, 0, a)).transform; return t;
-        }
-
-        /// 어깨와 손을 잇는 떠 있는 팔 고리 하나(길이 1.7, 앞 = +z)
-        public static Transform ArmRing(Transform p, int i)
-        {
-            var t = Toon.Node(p, "armRing", Vector3.zero).transform; bool big = i % 2 == 0;
-            Tube(t, big ? "ar_a" : "ar_b", big ? T_GOLD : T_LAPIS, true, new[] { V(0, 0, -0.85f), V(0, 0, -0.8f), V(0, 0, 0f), V(0, 0, 0.8f), V(0, 0, 0.85f) }, big ? new[] { R(1.0f, 1.0f), R(1.35f, 1.35f), R(1.12f, 1.12f), R(1.35f, 1.35f), R(1.0f, 1.0f) } : new[] { R(0.7f, 0.7f), R(0.95f, 0.95f), R(1.12f, 1.12f), R(0.95f, 0.95f), R(0.7f, 0.7f) }, 24);
-            if (big) { Ring(t, 1.05f, 1.42f, T_TEAL, Vector3.zero, Quaternion.Euler(90f, 0, 0), 1f); Ball(t, 0.42f, 0.3f, 0.42f, T_SUN, V(0, 1.18f, 0)); } else Ring(t, 1.02f, 1.3f, T_PALE, Vector3.zero, Quaternion.Euler(90f, 0, 0), 0.8f); return t;
         }
     }
 }

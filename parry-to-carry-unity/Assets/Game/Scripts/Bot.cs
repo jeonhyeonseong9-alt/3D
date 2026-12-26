@@ -129,7 +129,7 @@ namespace Ptc
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
             if (Projectiles(M, p) && threat == null) return;
             if (FlowThink(M, p, near, nd, threat, tRemain, dt)) return;
-            bool fighting = near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);
+            bool away = near is BigFoe bo && bo.OutOfReach; bool fighting = away || near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);
             if (walkTo == null && near != null && !fighting) walkTo = near.transform.position;
             if (walkTo != null && threat == null)
             {
@@ -151,6 +151,7 @@ namespace Ptc
             float far = near is BigFoe ? 3.2f : 2.6f, close = near is BigFoe ? 2.3f : 1.6f;   // 보스는 몸이 커서 조금 더 떨어져 섬
             if (nd > far) mv = to.normalized;
             else if (nd < close) mv = -to.normalized;
+            if (away) { var home = G.Flat(M.ArenaCenter - pp); mv = home.magnitude > 3f ? home.normalized : Vector3.zero; } else   // 지금은 못 때리는 거신: 광장 가운데서 기다림
             mv += Vector3.Cross(Vector3.up, to.normalized) * 0.35f;
             // 벽에 붙지 않게 살짝 밀어냄(벽에 붙으면 카메라가 막힘)
             mv += M.D.WallPush(pp, 1.6f) * 0.8f;
@@ -224,7 +225,7 @@ namespace Ptc
             atkT -= dt;
             // 보스: 공격 뒤 숨 고르기 · 투척 뒤 · 어질어질할 때가 반격 기회
             bool bossOpen = near is BigFoe bs && (bs.state == "recover" || bs.state == "aftercast");
-            if (nd < (near is BigFoe ? 3.6f : 2.6f) && atkT <= 0f && (p.empowered || near.stun > 0f || bossOpen || Random.value < 0.02f))
+            if (!away && nd < (near is BigFoe ? 3.6f : 2.6f) && atkT <= 0f && (p.empowered || near.stun > 0f || bossOpen || Random.value < 0.02f))
             {
                 p.PressAttack();
                 atkT = 0.33f;

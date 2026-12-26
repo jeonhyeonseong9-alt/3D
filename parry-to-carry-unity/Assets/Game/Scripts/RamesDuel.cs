@@ -14,30 +14,30 @@ namespace Ptc
         {
             var p = M.player; far = true; Dark(0.75f); M.hud.Banner("태양신의 결투", "", GOLD, 1.8f); if (M.botOn) Debug.Log("PTC_DUEL start");
             // 1. 두 손으로 대검을 꽂고 장벽
-            Park(); god.Grab(); god.bladesTo = 1f; god.wingTo = 1f; god.bowTo = -8f; god.Aim(new RamesGod.Hold(0f, 27f, -1f, 0f, -86f, 180f), 5f); yield return Hold(0.6f); god.Aim(new RamesGod.Hold(0f, 12f, -1f, 0f, -88f, 180f), 16f); god.bowTo = 16f; yield return Hold(0.16f); Sfx.Play("smash", 0.4f); M.AddShake(1f); Dust(8);
+            Park(); god.Grab(); god.bladesTo = 1f; god.wingTo = 1f; god.Wake(); Body(-10f, 0f, 0f, 0f); god.Aim(new RamesGod.Hold(0f, 21f, -5f, 0f, -84f, 180f), 5f); yield return Hold(0.6f); god.Aim(new RamesGod.Hold(0f, 9f, -1f, 0f, -88f, 180f), 16f); Body(18f, 0f, 0f, 3f); yield return Hold(0.16f); Sfx.Play("smash", 0.4f); M.AddShake(1f); Dust(8);
             duelC = M.OnNav(p.transform.position, p.transform.position); var wall = Barrier(duelC); for (float tt = 0f; tt < 1f; tt += dtA) { float u = Mathf.Clamp01(tt / 0.6f); wall.localScale = new Vector3(1f, u, 1f); if (tt % 0.09f < dtA) { Fx.Converge(god.Heart, GOLD, 8f); Sfx.Play("shing", 0.9f + tt, -12f); } Keep(); yield return null; }
             // 2. 대검 다섯 번
             var a = new[] { "right", "left", "right", "left", "down" }; var gap = new[] { 1.35f, 1f, 0.92f, 0.86f, 1.15f };
             for (int i = 0; i < 5; i++) yield return Ringed(Cut("duelA" + (i + 1), a[i], gap[i], i == 0 ? 0.34f : 0.28f));
-            god.Aim(new RamesGod.Hold(0f, 15f, -2f, 0f, 84f, 180f), 5f); god.bowTo = -6f; yield return Ringed(Hold(0.5f));
+            god.Aim(new RamesGod.Hold(-10f, 17f, -10f, 10f, 86f, 180f), 5f); Body(-6f, 0f, 0f, 0f); yield return Ringed(Hold(0.5f));
             // 3. 등 뒤의 칼날 일곱 자루(넷 · 한 박 쉬고 · 셋). 패링하면 되돌아가 꽂힘
             for (int i = 0; i < 7; i++) yield return Ringed(Spear("duelB" + (i + 1), i, i == 0 ? 1.05f : i == 4 ? 0.98f : 0.66f));
             yield return Ringed(Hold(0.35f));
             // 4. 파랑: 대검이 머리 위로 내려와 짓누름. 기를 모을 1초 + 버티는 3초
-            M.blueOn = true; M.blueIn = READY + HOLD; kind = "blue"; FlashCue(Eye, "blue"); M.hud.Banner("버텨라!", "파란 빛 = 우클릭(차징 패링)을 계속 누르고 있기", Color.Lerp(BLUE, Color.white, 0.2f), 1.8f); var mark = Sign(Telegraph.Kind.Circle, BLUE); int n = 0; bool lost = false; var c0 = god.cur; god.bowTo = 18f; Sfx.Play("charge", 0.4f);
+            M.blueOn = true; M.blueIn = READY + HOLD; kind = "blue"; FlashCue(Eye, "blue"); M.hud.Banner("버텨라!", "파란 빛 = 우클릭(차징 패링)을 계속 누르고 있기", Color.Lerp(BLUE, Color.white, 0.2f), 1.8f); var mark = Sign(Telegraph.Kind.Circle, BLUE); int n = 0; bool lost = false; var c0 = god.cur; Body(24f, 0f, -8f, 5f); Sfx.Play("charge", 0.4f);
             while (M.blueIn > 0f)
             {
-                M.blueIn -= dtA; float left = M.blueIn; SetGlow("blue", 0.8f); mark.Circle(p.transform.position, 2.2f, Mathf.Clamp01(1f - left / (READY + HOLD)), 0.9f); Keep(); var h = HitAt("down", out _); float px = p.transform.position.x - edge.x, dz = edge.z - p.transform.position.z; h.g.x = Mathf.Max(px - Mathf.Clamp(dz * 0.8f, 10f, 15f), -19f); h.psi = god.PsiTo(p.transform.position, h.g); float d = G.Flat(p.transform.position - god.World(h.g)).magnitude; h.g.y = 6.5f; h.eps = -Mathf.Atan2(h.g.y - 2.15f + 0.12f * Mathf.Sin(Time.time * 60f), d) * Mathf.Rad2Deg; god.Drive(RamesGod.Hold.Lerp(c0, h, G.Smooth(Mathf.Clamp01((READY + HOLD - left) / READY))));
+                M.blueIn -= dtA; float left = M.blueIn; SetGlow("blue", 0.8f); mark.Circle(p.transform.position, 2.2f, Mathf.Clamp01(1f - left / (READY + HOLD)), 0.9f); Keep(); var h = HitAt("down", out _); float px = p.transform.position.x - edge.x, dz = edge.z - p.transform.position.z; h.g.x = Mathf.Max(px - Mathf.Clamp(dz * 0.8f, 10f, 15f), -19f); h.psi = god.PsiTo(p.transform.position, h.g); float d = G.Flat(p.transform.position - god.World(h.g)).magnitude; h.g.y = 9f; h.eps = -Mathf.Atan2(h.g.y - 2.15f - EnemyModels.BladeEdge(d) + 0.12f * Mathf.Sin(Time.time * 60f), d) * Mathf.Rad2Deg; god.Drive(RamesGod.Hold.Lerp(c0, h, G.Smooth(Mathf.Clamp01((READY + HOLD - left) / READY))));
                 if (left < HOLD) { M.AddShake(dtA * 1.5f); if (Time.time % 0.12f < dtA) { Fx.Burst(p.Chest + Vector3.up * 0.9f, GOLD, 5, 10f, 0.09f, 0.4f); CartoonFx.Smoke(p.transform.position + Quaternion.Euler(0, Random.value * 360f, 0) * Vector3.forward * 1.6f + Vector3.up * 0.1f, 0.8f, DUST, DUST_D); } if (left < 1.5f && left + dtA >= 1.5f) CartoonFx.FoeCrack(p.transform.position, 4.5f, 3f); }
                 while (n < 30 && left < HOLD - n * 0.1f) { n++; var at = p.Chest + Vector3.up * 0.75f + Random.insideUnitSphere * 0.3f; if (p.ChargeHeld || p.ChargedActive) { p.BlockBlue(edge); M.OnRainBlock(at, n, 30); } else if (p.Hurt(edge, 1, true)) lost = true; }
                 yield return null;
             }
-            bool held = M.BlueHit(edge, true); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); god.Aim(new RamesGod.Hold(0f, 16f, -2f, 0f, 96f, 180f), 7f); god.bowTo = -12f; hurtMark = M.stats["hurt"]; yield return Ringed(Hold(0.6f));
+            bool held = M.BlueHit(edge, true); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); god.Aim(new RamesGod.Hold(-9.5f, 17f, -11f, 14f, 104f, 180f), 7f); Body(-12f, 0f, 0f, -2f); hurtMark = M.stats["hurt"]; yield return Ringed(Hold(0.6f));
             // 5. 마지막 한 번
-            god.swordTo = 1.25f; Sfx.Play("charge", 0.4f); yield return Ringed(Cut("duelEnd", "down", 1.9f, 0.32f)); bool win = hitOk; Dark(0f); Fall(wall); if (M.botOn) Debug.Log($"PTC_DUEL {(win ? "win" : "lose")}"); Debug.Assert(finalDone);
+            god.swordTo = 1.25f; Sfx.Play("charge", 0.4f); yield return Ringed(Cut("duelEnd", "down", 1.9f, 0.32f)); bool win = hitOk; Rift(); Dark(0f); Fall(wall); if (M.botOn) Debug.Log($"PTC_DUEL {(win ? "win" : "lose")}"); Debug.Assert(finalDone);
             if (win)
             {
-                M.Mono(0.4f); M.OnFinaleParry(p.Chest + Vector3.up * 0.4f); M.Hitstop(0.3f); CartoonFx.Focus(p.Chest, 8f, 0.6f); Fx.ParryText(p.Chest + Vector3.up * 0.4f, p.lastParryCharged, false, 1.5f, "PARRY!!!"); Shatter(p.Chest + Vector3.up * 1.6f); p.spinReady = true; p.SetEmpowered(true); Wound(god.Heart, 1.8f); god.jolt = 1f; Hit(Random.Range(125, 141)); Land(4f); Dizzy(5.5f, 4f); yield break;
+                M.Mono(0.4f); M.OnFinaleParry(p.Chest + Vector3.up * 0.4f); M.Hitstop(0.3f); CartoonFx.Focus(p.Chest, 8f, 0.6f); Fx.ParryText(p.Chest + Vector3.up * 0.4f, p.lastParryCharged, false, 1.5f, "PARRY!!!"); Shatter(p.Chest + Vector3.up * 1.6f); p.spinReady = true; p.SetEmpowered(true); Wound(god.Heart, 1.8f); god.jolt = 1f; Hit(Random.Range(125, 141)); yield return Hold(0.4f); Faint(11f); yield break;
             }
             // 이미 맞았으면(하트 1) 하나 더, 피했으면 두 칸
             p.invuln = 0f; p.Hurt(edge, M.stats["hurt"] > hurtMark ? 1 : 2, true); Tw.Run(this, 0.3f, k => p.Nudge(Vector3.back * 16f * (1f - k) * Time.deltaTime)); god.swordTo = 1f; yield return Breath(1f);

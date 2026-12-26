@@ -3,10 +3,10 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 2-3 정예 세트: 가드를 올린 자칼 격투가. 팔꿈치와 무릎이 굽는 긴 팔다리, 판금 건틀릿, 챔피언 벨트. 앞 = +z.
+    /// 2-3 정예 세트: 가슴을 펴고 내려다보는 키 큰 자칼 격투가. 팔꿈치와 무릎이 굽는 긴 팔다리, 판금 건틀릿, 챔피언 벨트. 앞 = +z.
     public static partial class EnemyModels
     {
-        static readonly Color SET_GOLD = G.C("eda63a"), SET_FUR = G.C("454068"), SET_LIT = G.C("5a5486"), SET_DARK = G.C("2c2844"), SET_RED = G.C("c23f38"), SET_RED2 = G.C("8c2a33"), SET_PALE = G.C("ffd996"), SET_BRONZE = G.C("b87328");
+        const float TALL = 0.2f; static readonly Color SET_GOLD = G.C("eda63a"), SET_FUR = G.C("454068"), SET_LIT = G.C("5a5486"), SET_DARK = G.C("2c2844"), SET_RED = G.C("c23f38"), SET_RED2 = G.C("8c2a33"), SET_PALE = G.C("ffd996"), SET_BRONZE = G.C("b87328");
 
         /// 마디가 둘인 팔다리. k = 굵기, 앞쪽 마디 끝(손목 · 발목)에 붙일 것은 wrist에
         static Limb Joint2(Transform g, float s, Vector3 sh, Vector3 rest, float l1, float l2, string key, Vector2[] up, Vector2[] lo, Color c, Vector3 pole)
@@ -49,7 +49,7 @@ namespace Ptc
             var o = new GodParts(); Color fur = SET_FUR, lit = SET_LIT, dk = SET_DARK;
             // 다리: 왼발이 앞, 오른발이 뒤
             Vector2[] th = { R(0.12f, 0.12f), R(0.142f, 0.145f), R(0.142f, 0.15f), R(0.1f, 0.105f), R(0.08f, 0.08f) }, sh = { R(0.082f, 0.082f), R(0.1f, 0.108f), R(0.105f, 0.118f), R(0.068f, 0.072f), R(0.058f, 0.058f) };
-            o.FR = Joint2(g, 1f, V(0.13f, 0.62f, 0), V(0.25f, 0.085f, -0.24f), 0.31f, 0.31f, "st_leg", th, sh, fur, V(0.35f, 0f, 1f)); o.FL = Joint2(g, -1f, V(0.13f, 0.62f, 0), V(0.19f, 0.085f, 0.27f), 0.31f, 0.31f, "st_leg", th, sh, fur, V(0.35f, 0f, 1f));
+            o.FR = Joint2(g, 1f, V(0.13f, 0.62f + TALL, 0), V(0.27f, 0.085f, -0.1f), 0.4f, 0.4f, "st_leg", th, sh, fur, V(0.35f, 0f, 1f)); o.FL = Joint2(g, -1f, V(0.13f, 0.62f + TALL, 0), V(0.25f, 0.085f, 0.15f), 0.4f, 0.4f, "st_leg", th, sh, fur, V(0.35f, 0f, 1f));
             foreach (var l in new[] { o.FR, o.FL })
             {
                 Tube(l.t, "st_foot", dk, true, new[] { V(0, -0.02f, -0.1f), V(0, -0.02f, -0.07f), V(0, -0.015f, 0.05f), V(0, -0.03f, 0.18f), V(0, -0.035f, 0.23f) }, new[] { R(0.04f, 0.04f), R(0.075f, 0.066f), R(0.088f, 0.07f), R(0.092f, 0.052f), R(0.05f, 0.03f) }, 18); for (int i = 0; i < 3; i++) Ball(l.t, 0.03f, 0.026f, 0.035f, SET_PALE, V((i - 1) * 0.055f, -0.045f, 0.225f - Mathf.Abs(i - 1) * 0.02f));
@@ -75,11 +75,11 @@ namespace Ptc
             Ring(g, 0.1f, 0.215f, SET_RED, V(0, 1.15f, 0.0f), Quaternion.Euler(8f, 0, 0), 1.15f, true); var cp = o.cape = Toon.Node(g, "scarf", V(-0.04f, 1.14f, -0.15f)).transform;
             foreach (float sd in new[] { 1f, -1f }) { float s1 = sd; Matte(Add(cp, Get("st_scarf" + sd, () => Cloth(9, 24, 0.02f, (x, q) => V(s1 * (0.05f + 0.2f * q) + x * Mathf.Lerp(0.06f, 0.125f, q), -0.34f * q + 0.07f * Mathf.Sin(q * 7f + s1), -0.04f - (s1 > 0 ? 1.15f : 0.9f) * Mathf.Pow(q, 0.9f)))), sd > 0f ? SET_RED : SET_RED2, Vector3.zero)); }
             Tube(g, "st_tail2", fur, true, new[] { V(0, 0.54f, -0.14f), V(0.04f, 0.46f, -0.32f), V(0.1f, 0.56f, -0.47f), V(0.12f, 0.74f, -0.46f) }, new[] { R(0.045f, 0.045f), R(0.05f, 0.05f), R(0.055f, 0.055f), R(0.012f, 0.012f) }, 14);
-            o.head = JackalHead(g, V(0, 1.31f, 0.09f), 0.74f, fur, SET_GOLD, o, true); 
-            // 팔: 어깨 → 팔꿈치 → 손. 왼손을 앞에, 오른손을 턱 옆에 든 가드
+            o.head = JackalHead(g, V(0, 1.31f, 0.08f), 0.7f, fur, SET_GOLD, o, true); 
+            // 팔: 어깨 → 팔꿈치 → 손. 왼 주먹은 허리에 얹고 오른팔은 늘어뜨림(가드를 올리지 않는 여유)
             Vector2[] ua = { R(0.088f, 0.088f), R(0.112f, 0.112f), R(0.115f, 0.118f), R(0.084f, 0.086f), R(0.07f, 0.07f) }, fa = { R(0.072f, 0.072f), R(0.094f, 0.094f), R(0.092f, 0.092f), R(0.066f, 0.066f), R(0.056f, 0.056f) };
-            o.R = Joint2(g, 1f, V(0.36f, 1.03f, 0), V(0.25f, 1.03f, 0.34f), 0.33f, 0.36f, "st_arm", ua, fa, fur, V(0.7f, -1f, -0.1f)); o.L = Joint2(g, -1f, V(0.36f, 1.03f, 0), V(0.2f, 1.06f, 0.56f), 0.33f, 0.36f, "st_arm", ua, fa, fur, V(0.7f, -1f, -0.1f));
-            o.R.restQ = o.R.q = GUARD(1f); o.L.restQ = o.L.q = GUARD(-1f);
+            o.R = Joint2(g, 1f, V(0.36f, 1.03f, 0), V(0.56f, 0.5f, 0.12f), 0.35f, 0.38f, "st_arm", ua, fa, fur, V(0.9f, 0f, -0.7f)); o.L = Joint2(g, -1f, V(0.36f, 1.03f, 0), V(0.37f, 0.66f, 0.1f), 0.35f, 0.38f, "st_arm", ua, fa, fur, V(1f, 0.1f, -0.35f));
+            o.R.restQ = o.R.q = Quaternion.Euler(72f, 8f, 0); o.L.restQ = o.L.q = Quaternion.Euler(38f, 62f, 0);
             foreach (var l in new[] { o.R, o.L })
             {
                 // 건틀릿 속의 붕대 감은 맨주먹
@@ -88,18 +88,32 @@ namespace Ptc
             }
             o.gR = WarFist(o.R.t, 1f, o.glow); o.gL = WarFist(o.L.t, -1f, o.glow); o.cR = WarCuff(o.R.wrist, 1f, o.glow); o.cL = WarCuff(o.L.wrist, -1f, o.glow);
             o.limbs.AddRange(new[] { o.R, o.L, o.FR, o.FL });
+            // 다리가 길어진 만큼 윗몸을 통째로 올림
+            var lg = new HashSet<Transform>(); foreach (var l in new[] { o.FR, o.FL }) foreach (var x in new[] { l.t, l.arm, l.fore, l.elbow, l.wrist }) lg.Add(x); foreach (Transform x in g) if (!lg.Contains(x)) x.localPosition += Vector3.up * TALL; foreach (var l in new[] { o.R, o.L }) { l.shoulder.y += TALL; l.off = Vector3.up * TALL; l.to = l.rest + l.off; }
             if (gold) { foreach (var r in g.GetComponentsInChildren<MeshRenderer>()) { r.sharedMaterial = gold; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; } o.glow.Clear(); o.eyes.Clear(); }
             foreach (var l in o.limbs) l.Step(9f); return o;
         }
         /// 가드를 든 손의 기울기(너클이 위 · 안쪽을 봄)
         public static Quaternion GUARD(float s) => Quaternion.Euler(-48f, -16f * s, 12f * s);
 
-        /// 떠다니는 황금 주먹(무한권의 헛주먹). 수십 개라 단순하게
-        public static Transform GoldFist(Transform g, Material m)
+        // ───────── 러쉬의 주먹: 진짜 팔과 똑같은 건틀릿 · 완갑 · 팔뚝을 색마다 한 덩어리로 합쳐 여러 개를 싸게 그림
+
+        public class Baked { public readonly List<(Mesh m, Material mat)> parts = new List<(Mesh, Material)>(); }
+        /// 물건 하나를 같은 색끼리 합침(원본은 지움)
+        static Baked Bake(Transform src)
         {
-            var t = Toon.Node(g, "goldFist", Vector3.zero).transform; void P(Mesh q, Vector3 at) => Toon.AddMat(t, q, m, at).GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            P(Get("st_gfist", () => Loft(new[] { V(0, 0, -0.42f), V(0, 0, -0.4f), V(0, 0, -0.14f), V(0, 0, 0f), V(0, 0, 0.14f), V(0, 0, 0.2f) }, new[] { R(0.12f, 0.12f), R(0.18f, 0.18f), R(0.12f, 0.12f), R(0.19f, 0.15f), R(0.19f, 0.14f), R(0.11f, 0.08f) }, 18)), Vector3.zero);
-            for (int i = 0; i < 4; i++) P(Get("st_gfing", () => Loft(new[] { V(0, 0.12f, 0.12f), V(0, 0.09f, 0.2f), V(0, 0f, 0.25f), V(0, -0.1f, 0.21f), V(0, -0.12f, 0.12f) }, new[] { R(0.03f, 0.03f), R(0.052f, 0.052f), R(0.05f, 0.05f), R(0.047f, 0.047f), R(0.02f, 0.02f) }, 8)), V(0.141f - i * 0.094f, 0, 0)); return t;
+            var o = new Baked(); var by = new Dictionary<string, (List<CombineInstance> l, Material m)>(); var inv = src.worldToLocalMatrix;
+            foreach (var f in src.GetComponentsInChildren<MeshFilter>()) { var m = f.GetComponent<MeshRenderer>().sharedMaterial; string k = m.GetColor("_BaseColor") + "|" + (m.HasProperty("_Outline") && m.GetFloat("_Outline") > 0f) + m.HasProperty("_EmissionColor"); if (!by.TryGetValue(k, out var e)) by[k] = e = (new List<CombineInstance>(), m); e.l.Add(new CombineInstance { mesh = f.sharedMesh, transform = inv * f.transform.localToWorldMatrix }); }
+            foreach (var e in by.Values) { var m = new Mesh { name = "rushFist" }; m.CombineMeshes(e.l.ToArray(), true, true); m.RecalculateBounds(); o.parts.Add((m, e.m)); } Object.DestroyImmediate(src.gameObject); return o;
         }
+        /// 주먹부터 팔꿈치 위까지. bare = 건틀릿을 벗은 붕대 주먹
+        public static Baked RushArm(bool bare, bool stub = false)
+        {
+            var r = new GameObject("rushArm").transform; var a = Toon.Node(r, "arm", Vector3.zero).transform; if (stub) Ball(a, 0.13f, 0.13f, 0.24f, SET_FUR, V(0, 0, -0.26f)); else Tube(a, "st_rusharm", SET_FUR, true, new[] { V(0, 0, -1.9f), V(0, 0, -1.85f), V(0, 0, -1.2f), V(0, 0, -0.65f), V(0, 0, -0.2f), V(0, 0, 0f) }, new[] { R(0.01f, 0.01f), R(0.06f, 0.06f), R(0.13f, 0.13f), R(0.15f, 0.15f), R(0.1f, 0.1f), R(0.07f, 0.07f) }, 14);
+            if (!bare) { WarFist(r, 1f, null); for (int i = 0; i < 2; i++) { float z = -0.2f - i * 0.16f, q = 0.135f + i * 0.03f; Tube(r, "st_rcuff" + i, i == 0 ? SET_GOLD : SET_BRONZE, true, new[] { V(0, 0, z + 0.05f), V(0, 0, z + 0.04f), V(0, 0, z - 0.07f), V(0, 0, z - 0.15f), V(0, 0, z - 0.16f) }, new[] { R(q * 0.8f, q * 0.8f), R(q, q), R(q * 1.08f, q * 1.08f), R(q * 1.2f, q * 1.2f), R(q * 0.9f, q * 0.9f) }, 20); } Ring(r, 0.12f, 0.165f, SET_RED, V(0, 0, -0.14f), Quaternion.Euler(90f, 0, 0), 1.1f, true); }
+            else { Ball(r, 0.17f, 0.15f, 0.17f, E_IVORY, V(0, 0, 0.02f)); for (int i = 0; i < 4; i++) Ball(r, 0.048f, 0.06f, 0.045f, SET_LIT, V(-0.115f + i * 0.077f, 0.01f, 0.17f)); for (int i = 0; i < 4; i++) Ring(r, 0.09f, 0.14f, i % 2 == 0 ? G.C("d8c49a") : E_IVORY, V(0, 0, -0.14f - i * 0.075f), Quaternion.Euler(90f + (i % 2) * 9f, 0, 0), 1.2f, true); }
+            return Bake(r);
+        }
+        public static Transform Spawn(Baked b, out MeshRenderer[] rs) { var t = new GameObject("rushFist").transform; rs = new MeshRenderer[b.parts.Count]; for (int i = 0; i < rs.Length; i++) rs[i] = Toon.AddMat(t, b.parts[i].m, b.parts[i].mat, Vector3.zero, false); return t; }
     }
 }

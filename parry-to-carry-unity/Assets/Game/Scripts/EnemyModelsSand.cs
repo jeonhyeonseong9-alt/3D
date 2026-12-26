@@ -8,10 +8,10 @@ namespace Ptc
     {
         public Transform t, arm; public Vector3 rest, to, shoulder; public Quaternion restQ = Quaternion.identity, q = Quaternion.identity; public float rate = 10f;
         // 마디가 둘인 팔다리(세트): 어깨 → elbow → 손. pole = 팔꿈치가 향하는 쪽
-        public Transform fore, elbow, wrist; public float l1, l2; public Vector3 pole, poleTo, pole0;
-        public void To(float x, float y, float z, Quaternion r, float k = 14f) { to = new Vector3(x, y, z); q = r; rate = k; }
+        public Transform fore, elbow, wrist; public float l1, l2; public Vector3 pole, poleTo, pole0, off;   // off = 키가 커진 만큼 모든 자리를 옮김
+        public void To(float x, float y, float z, Quaternion r, float k = 14f) { to = new Vector3(x, y, z) + off; q = r; rate = k; }
         public void To(float x, float y, float z, float k = 14f) => To(x, y, z, restQ, k);
-        public void Home(float k = 8f) { to = rest; q = restQ; rate = k; poleTo = pole0; }
+        public void Home(float k = 8f) { to = rest + off; q = restQ; rate = k; poleTo = pole0; }
         public void Step(float dt)
         {
             float k = 1f - Mathf.Exp(-rate * dt);
