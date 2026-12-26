@@ -7,10 +7,11 @@ namespace Ptc
     /// 만화 의성어(사용자 2026-12-22). 색은 위 → 아래로 이어지고(주황 → 보라, 빨강 → 주황) 경계는 가로로 놓인 점무늬.
     /// 넣은 곳: SLASH(회전베기 · 메아리 검기로 쓰러뜨림) · BONK(튕긴 화살에 궁수가 쓰러짐) · KABOOM(공명파 · 녹타 최후의 일격)
     ///   · CRASH(차징 패링으로 녹타가 무너짐) · CHOOOMP(물기로 쓰러뜨림) · GULP / SIGH / GRRR(피로 물든을 쓸 때마다 차례로).
+    ///   · KANG / KLANG / CRACK(세트의 천공붕권 5타를 받아칠 때, 사용자 2026-12-26 "일단 넣어봐").
     /// 움직임은 단어마다 다름: 글자마다 위치 · 회전 · 크기를 매 프레임 계산(Anim).
     public class ComicWord : MonoBehaviour
     {
-        public enum W { Slash, Bonk, Kaboom, Crash, Chomp, Gulp, Sigh, Grrr }
+        public enum W { Slash, Bonk, Kaboom, Crash, Chomp, Gulp, Sigh, Grrr, Kang, Klang, Crack }
 
         static TMP_FontAsset _font;
         const string LETTERS = "ABCDGHIKLMNOPRSU!.";
@@ -19,11 +20,11 @@ namespace Ptc
         static string Text(W w) => w switch
         {
             W.Slash => "SLASH!", W.Bonk => "BONK!", W.Kaboom => "KABOOM!", W.Crash => "CRASH!",
-            W.Chomp => "CHOOOMP!", W.Gulp => "GULP...", W.Sigh => "SIGH...", _ => "GRRR...",
+            W.Chomp => "CHOOOMP!", W.Gulp => "GULP...", W.Sigh => "SIGH...", W.Kang => "KANG!", W.Klang => "KLANG!", W.Crack => "CRACK!", _ => "GRRR...",
         };
         static bool OrangePurple(W w) => w == W.Slash || w == W.Bonk;
         /// 전체 길이(초)
-        static float Life(W w) => w switch { W.Slash => 0.9f, W.Bonk => 0.95f, W.Kaboom => 1.05f, W.Crash => 1.05f, W.Chomp => 1.0f, W.Gulp => 1.35f, W.Sigh => 1.6f, _ => 1.3f };
+        static float Life(W w) => w switch { W.Slash => 0.9f, W.Bonk => 0.95f, W.Kaboom => 1.05f, W.Crash => 1.05f, W.Chomp => 1.0f, W.Gulp => 1.35f, W.Sigh => 1.6f, W.Kang => 0.55f, W.Klang => 0.55f, W.Crack => 0.85f, _ => 1.3f };
 
         static TMP_FontAsset Font()
         {
@@ -42,6 +43,8 @@ namespace Ptc
             {
                 case W.Slash: return (0f, 0f, 1f, 1.05f, 0.3f);
                 case W.Bonk: return (0.1f * Mathf.Sin(u * Mathf.PI), 9f * m * (1f - u * 0.4f), i == 1 ? 1.2f : 1f, i == 1 ? 1.2f : 1f, 0f);
+                case W.Kang: case W.Klang: return (0f, 0f, 1f, 1.1f - 0.15f * u, w == W.Kang ? 0.2f : -0.14f);
+                case W.Crack: return (0.05f * m, -7f * m, 1f, 1.08f, 0f);
                 case W.Crash: return (0.09f * m, -10f * m, 1.02f, 1.05f + 0.1f * m, 0f);
                 case W.Chomp: { float o = i >= 2 && i <= 4 ? 1f : 0f; return (0f, 0f, 1f + 0.12f * o, 1f + 0.16f * o, 0f); }
                 case W.Gulp: return (-0.02f * i, 0f, 1f, 1f - 0.12f * u, 0f);
@@ -180,6 +183,20 @@ namespace Ptc
                     rot = -75f * m * o * (0.6f + u);
                     break;
                 }
+                case W.Kang: case W.Klang:   // 쇠가 맞부딪침: 쾅 박히고 종처럼 좌우로 울림
+                {
+                    float k = K(t, 0f, 0.06f), r = Mathf.Exp(-7f * Mathf.Max(t - 0.06f, 0f));
+                    scl = Vector2.one * Mathf.Lerp(1.8f, 1f, k); off = quadC(i) * (scl.x - 1f);
+                    if (k >= 1f) { off.x += 0.09f * r * Mathf.Sin(t * 75f + i * 0.5f); rot = 5f * r * Mathf.Sin(t * 60f + i); }
+                    break;
+                }
+                case W.Crack:   // 쾅 박혔다가 가운데가 쩍 갈라져 두 쪽으로 벌어짐
+                {
+                    float k = K(t, 0f, 0.06f), c = G.EaseOutCubic(K(t, 0.16f, 0.3f)), o = G.EaseInQuad(K(t, 0.55f, 0.85f)), s = i < count / 2 ? -1f : 1f;
+                    scl = Vector2.one * Mathf.Lerp(2f, 1f, k); off = quadC(i) * (scl.x - 1f);
+                    off += new Vector2(s * (0.16f * c + 0.3f * o), -0.05f * s * c - 0.9f * o); rot = -s * (6f * c + 22f * o);
+                    break;
+                }
                 case W.Chomp:   // 이빨 모양으로 위아래가 벌어졌다가 콱! 한 번 더 우적
                 {
                     float open = t < 0.16f ? Back(K(t, 0f, 0.13f)) : 1f - K(t, 0.16f, 0.2f);
@@ -300,7 +317,7 @@ namespace Ptc
                 verts[vi + 2] = c + Rot(Vector2.Scale(q.d, scl), rot); verts[vi + 3] = c + Rot(Vector2.Scale(q.e, scl), rot);
             }
             mesh.SetVertices(verts, 0, verts.Count, UnityEngine.Rendering.MeshUpdateFlags.DontRecalculateBounds);
-            float o = w == W.Sigh ? K(age, 0.75f, life) : w == W.Slash ? K(age, 0.62f, life) : w == W.Kaboom || w == W.Crash ? K(age, life - 0.22f, life) : w == W.Bonk ? K(age, life - 0.2f, life) : 0f;
+            float o = w == W.Sigh ? K(age, 0.75f, life) : w == W.Slash ? K(age, 0.62f, life) : w == W.Kaboom || w == W.Crash ? K(age, life - 0.22f, life) : w == W.Bonk || w == W.Crack ? K(age, life - 0.2f, life) : w == W.Kang || w == W.Klang ? K(age, life - 0.15f, life) : 0f;
             mat.SetFloat("_T", o);
             var cam = Camera.main;
             if (!cam) return;

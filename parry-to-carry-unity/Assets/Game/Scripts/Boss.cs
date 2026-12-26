@@ -116,7 +116,7 @@ namespace Ptc
         public override void Build(int floor)
         {
             int tier = Mathf.Max(floor / BOSS_EVERY, 1);
-            maxHp = 1000 + (tier - 1) * 400; hp = maxHp;   // 2-6부터 보스마다 +400
+            maxHp = 1400 + (tier - 1) * 560; hp = maxHp;   // 모든 보스 +40%(사용자 2026-12-26). 다시 나올 때마다 +560
             speed = 3.3f + (tier - 1) * 0.3f;
             Melee = false;
             alerted = true;   // 보스는 처음부터 플레이어를 노림(시야 판정 없음)

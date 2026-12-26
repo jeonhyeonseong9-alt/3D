@@ -45,12 +45,15 @@ namespace Ptc
             ClearSigns(); Sfx.Play("dash", 0.8f, -3f); int hurt0 = M.stats["hurt"], par0 = M.stats["parry"]; bool done = false;
             for (float gone = 0f; gone < len;)
             {
-                var from = transform.position; Move(dir * V0); gone += Mathf.Max(G.Flat(transform.position - from).magnitude, V0 * dtA * 0.35f); rollA += dtA * 1500f; if (Time.time % 0.05f < dtA) CartoonFx.Smoke(transform.position + Vector3.up * 0.1f, 0.5f, G.C("f0dcb0"), G.C("c39a5c"));
+                // 섬광 뒤에 플레이어가 마주 대시해 와도 0.42초를 채운 뒤에 닿게: 남은 시간에 맞춰 느려짐
+                float wait = cued ? FLARE_LEAD - (Time.time - cueT) : 0f, ahead = Vector3.Dot(ToPlayer, dir); bool hold = !done && ahead > -0.2f && (!cued || wait > 0.02f);
+                var from = transform.position; Move(dir * (hold && cued ? Mathf.Min(V0, Mathf.Max(ahead - HIT, 0f) / wait) : V0)); gone += Mathf.Max(G.Flat(transform.position - from).magnitude, V0 * dtA * 0.35f); rollA += dtA * 1500f; if (Time.time % 0.05f < dtA) CartoonFx.Smoke(transform.position + Vector3.up * 0.1f, 0.5f, G.C("f0dcb0"), G.C("c39a5c"));
                 if (!done)
                 {
                     var to = ToPlayer; float along = Vector3.Dot(to, dir), side = (to - dir * along).magnitude, pd = G.Flat(p.ParrySpot(transform.position) - transform.position).magnitude; bool near = along > -0.2f && side < 1.4f;
                     Track(); if (near) Cue(Mathf.Max(along - HIT, 0f) / (V0 + near0)); else { hitLeft = NONE; SetGlow("", 0f); }
-                    if (pd < PAR && p.TryParry(AimPoint)) { rolled = 1; done = true; }
+                    if (hold) { }
+                    else if (pd < PAR && p.TryParry(AimPoint)) { rolled = 1; done = true; }
                     else if (to.magnitude < HIT && p.Hurt(transform.position, 1)) { rolled = 2; done = true; }
                     if (done) { hitLeft = NONE; SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_STRIKE who=Scarab move={pat} kind=red d={to.magnitude:0.00} parryOn={p.parryOn} charged={p.charged} dodge={p.dodgeT:0.00} cue={Time.time - cueT:0.00} -> parried={M.stats["parry"] > par0} hurt={M.stats["hurt"] > hurt0}"); }
                     if (rolled == 1) yield break;

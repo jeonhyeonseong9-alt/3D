@@ -43,7 +43,7 @@ namespace Ptc
             swordTo = 2f; Sfx.Play("charge", 0.5f); yield return Cut("duelEnd", "down", 1.7f, 0.34f); bool win = hitOk; swordTo = 1f; Dark(0f); Fall(wall); if (M.botOn) Debug.Log($"PTC_DUEL {(win ? "win" : "lose")}"); Debug.Assert(finalDone);
             if (win)
             {
-                M.Mono(0.4f); M.OnFinaleParry(p.Chest - ToPlayer.normalized * 0.8f); M.Hitstop(0.3f); CartoonFx.Focus(p.Chest, 7f, 0.6f); Shatter(p.Chest + Vector3.up * 1.2f - ToPlayer.normalized * 1.4f); p.spinReady = true; p.SetEmpowered(true); Direct(Random.Range(125, 141)); Dizzy(5f, 14f); yield break;
+                M.Mono(0.4f); M.OnFinaleParry(p.Chest - ToPlayer.normalized * 0.8f); M.Hitstop(0.3f); CartoonFx.Focus(p.Chest, 7f, 0.6f); Fx.ParryText(p.Chest + Vector3.up * 0.4f, p.lastParryCharged, false, 1.5f, "PARRY!!!"); Shatter(p.Chest + Vector3.up * 1.2f - ToPlayer.normalized * 1.4f); p.spinReady = true; p.SetEmpowered(true); Direct(Random.Range(125, 141)); Dizzy(5f, 14f); yield break;
             }
             // 이미 맞았으면(하트 1) 하나 더, 피했으면 두 칸
             p.invuln = 0f; p.Hurt(transform.position, M.stats["hurt"] > hurtMark ? 1 : 2, true); var d = ToPlayer.normalized; Tw.Run(this, 0.3f, k => p.Nudge(d * 16f * (1f - k) * Time.deltaTime)); bladeTo = 1f; yield return Breath(1.6f);

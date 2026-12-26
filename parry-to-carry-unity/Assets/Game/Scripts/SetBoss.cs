@@ -24,7 +24,7 @@ namespace Ptc
 
         public override void Build(int floor)
         {
-            Setup(800, 1.4f, 2.95f, 0.62f, 2.2f); mo = EnemyModels.SetGod(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 3.8f; speed = 3.6f;
+            Setup(1120, 1.4f, 2.95f, 0.62f, 2.2f); mo = EnemyModels.SetGod(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 3.8f; speed = 3.6f;
         }
 
         protected override IEnumerator Run(string id) => id == "rally" ? Rally() : id == "taunt" ? Taunt() : id == "clones" ? Clones() : id == "flurry" ? Flurry() : id == "echo" ? EchoStep() : id == "counter" ? Counter() : Dash();
@@ -214,7 +214,7 @@ namespace Ptc
                 bait = true; caught = false; state = "bait"; mo.R.To(0.14f, 1.02f, 0.5f, Quaternion.Euler(-70f, -20f, 0), 14f); mo.L.To(-0.14f, 0.96f, 0.56f, Quaternion.Euler(-70f, 20f, 0), 14f); leanTo = new Vector3(6f, 0, 0); leanRate = 14f;
                 for (float tt = 0f; tt < 1.6f && !caught; tt += dtA) { FaceTo(M.player.transform.position, dtA, 12f); Move(PlayerDist > 3.4f ? Fwd * 2.2f : Vector3.zero); yield return null; }
                 bait = false; if (!caught) { yield return Fist("counterjab", "hook", -1, 0.85f); if (hitOk) { Dizzy(1.6f, 6f); yield break; } yield return Breath(0.8f); yield break; }
-                Catch(); yield return Fist("counter" + (n + 1), "straight", n % 2 == 0 ? 1 : -1, 0.78f, 0f, 0.26f); if (!hitOk) { yield return Breath(0.9f); yield break; }
+                Catch(); Fx.ParryText(AimPoint + Vector3.up * 0.5f, false, false, 0.9f, null, true); yield return Fist("counter" + (n + 1), "straight", n % 2 == 0 ? 1 : -1, 0.78f, 0f, 0.26f); if (!hitOk) { yield return Breath(0.9f); yield break; }
                 yield return Rest(0.12f);
             }
             Dizzy(2.8f, 13f);
@@ -228,9 +228,12 @@ namespace Ptc
             state = "scene"; FaceInstant(M.player.transform.position); bodyUp = 12f; mo.R.To(0.3f, 0.3f, 0.6f, 20f); mo.L.To(-0.5f, 1.1f, -0.3f, 20f); leanTo = new Vector3(30f, 0, 0); Sfx.Play("swoosh", 0.6f);
             for (float tt = 0f; tt < 0.5f; tt += dtA) { float u = tt / 0.5f; bodyUp = 12f * (1f - u * u); Move(Vector3.zero); yield return null; }
             bodyUp = 0f; Land(3.2f); yield return Rest(0.55f, 6f, null, "scene"); RestPose(); yield return Rest(0.25f, 6f, null, "scene");
+            M.hud.Banner("GOLDEN FIST — SET", "황금권왕 세트", GOLD, 1.3f);
             for (float tt = 0f; tt < 0.7f; tt += dtA) { mo.R.To(0.3f, 0.98f, 0.95f, Quaternion.Euler(-70f + 26f * Mathf.Sin(tt * 18f), 0, 0), 16f); leanTo = new Vector3(-6f, -14f, 0); FaceTo(M.player.transform.position, dtA, 8f); Move(Vector3.zero); yield return null; }
             RestPose();
         }
+        /// 천공붕권의 연타를 받아칠 때마다: KANG! · KLANG! · KANG! · KLANG! · CRACK!
+        static readonly List<ComicWord.W> SKY = new List<ComicWord.W> { ComicWord.W.Kang, ComicWord.W.Klang, ComicWord.W.Kang, ComicWord.W.Klang, ComicWord.W.Crack };
         void Land(float r)
         {
             var at = transform.position; Sfx.Play("smash", 0.6f); M.AddShake(0.75f); M.FovKick(0.6f); CartoonFx.FoeCrack(at, r * 0.9f, 1.4f); Fx.Ring(at + Vector3.up * 0.15f, G.C("ffe0a0"), r * 1.7f, true); Fx.Burst(at + Vector3.up * 0.3f, G.C("e8c890"), 26, 8f, 0.1f, 0.8f);
@@ -255,8 +258,9 @@ namespace Ptc
         /// 천공붕권(20%에서 한 번): 빠른 빨강 5타 → 솟구쳐 → 파란 주먹(기를 다 모은 채 계속 쥐고 있으면 받아 냄)
         protected override IEnumerator Final()
         {
-            M.SetBossMood(true); Sfx.Play("charge", 0.7f); M.hud.Banner("천공붕권", "", GOLD, 1.2f); var st = new[] { "straight", "hook", "straight", "hook", "upper" };
-            for (int i = 0; i < 5; i++) yield return Fist("sky" + (i + 1), st[i], i % 2 == 0 ? 1 : -1, i == 0 ? 1.15f : 0.6f, 0f, 0.2f);
+            M.SetBossMood(true); Sfx.Play("charge", 0.7f); M.hud.Banner("천공붕권", "", GOLD, 0.7f); var st = new[] { "straight", "hook", "straight", "hook", "upper" };
+            for (int i = 0; i < 5; i++) { yield return Fist("sky" + (i + 1), st[i], i % 2 == 0 ? 1 : -1, i == 0 ? 1.15f : 0.6f, 0f, 0.2f); if (hitOk) ComicWord.Say(SKY[i], Fx.TakeParry(M.player.Chest + Vector3.up) + Vector3.up * (i == 4 ? 0.2f : 1.1f), i == 4 ? 2f : 1.6f); }
+            yield return Rest(0.5f, 8f, null, "scene");   // CRACK!이 「버텨라!」와 겹치지 않게 한숨 돌림
             // 솟구침 + 파란 신호
             var p = M.player; const float T = 3.2f; M.blueOn = true; M.blueIn = T; kind = "blue"; far = true; FlashCue(AimPoint + Vector3.up * 1f, "blue"); Sfx.Play("swoosh", 0.7f); M.hud.Banner("버텨라!", "파란 빛 = 우클릭(차징 패링)을 계속 누르고 있기", Color.Lerp(BLUE, Color.white, 0.2f), 1.8f); var mark = Sign(Telegraph.Kind.Circle, BLUE);
             mo.R.To(0.25f, 1.75f, 0f, Quaternion.Euler(-70f, 0, 0), 9f); mo.L.To(-0.5f, 0.8f, 0.3f, 9f); leanTo = new Vector3(-16f, 0, 0); bool cue2 = false;
@@ -268,7 +272,7 @@ namespace Ptc
             }
             ClearSigns(); SetGlow("", 0f); bodyUp = 0f; leanRate = 30f; leanTo = Swing(mo, "drop", 1); bool ok = M.BlueHit(transform.position, true); if (M.botOn) Debug.Log($"PTC_BLUE {(ok ? "ok" : "fail")}");
             M.SetBossMood(false); Land(2.6f);
-            if (ok) { M.OnFinaleParry(p.Chest + ToPlayer.normalized * -0.8f); CartoonFx.Focus(p.Chest, 6f, 0.5f); M.Mono(0.32f); p.spinReady = true; p.SetEmpowered(true); Direct(60); Dizzy(3.6f, 13f); yield break; }
+            if (ok) { M.OnFinaleParry(p.Chest + ToPlayer.normalized * -0.8f); CartoonFx.Focus(p.Chest, 6f, 0.5f); M.Mono(0.32f); Fx.ParryText(p.Chest + Vector3.up * 0.4f, true, false, 1.35f, "PARRY!!!"); p.spinReady = true; p.SetEmpowered(true); Direct(60); Dizzy(3.6f, 13f); yield break; }
             p.Hurt(transform.position, 2, true); yield return Breath(1.2f);
         }
     }

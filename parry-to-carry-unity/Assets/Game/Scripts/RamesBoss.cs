@@ -25,7 +25,7 @@ namespace Ptc
 
         public override void Build(int floor)
         {
-            Setup(1400, 1.8f, 4.05f, 0.95f, 3f); mo = EnemyModels.Pharaoh(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 5f; speed = 3.2f;
+            Setup(1960, 1.8f, 4.05f, 0.95f, 3f); mo = EnemyModels.Pharaoh(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 5f; speed = 3.2f;
         }
 
         protected override IEnumerator Run(string id) => id == "gravity" ? Gravity() : id == "boomerang" ? Boomerang() : id == "stairs" ? Stairs() : id == "dance" ? Dance() : id == "eclipse" ? Eclipse() : id == "rain" ? SwordRain() : March();

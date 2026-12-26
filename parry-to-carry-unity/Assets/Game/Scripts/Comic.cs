@@ -13,11 +13,12 @@ namespace Ptc
 
         /// 패링 성공: 맞부딪친 자리 조금 위에 기울어진 "PARRY!"가 쾅 박혔다가 옆으로 늘어나며 사라짐.
         /// small = 보스 난타처럼 연달아 막을 때(작고 짧게). 새 글자가 뜨면 앞 글자는 바로 지움.
-        public static void ParryText(Vector3 pos, bool charged, bool small = false, float scale = 1f)
+        /// text = 다른 글(필살기를 받아 낸 「PARRY!!!」, 조금 더 오래). foe = 적이 받아쳤을 때(짙은 금색).
+        public static void ParryText(Vector3 pos, bool charged, bool small = false, float scale = 1f, string text = null, bool foe = false)
         {
             if (_parryText) Destroy(_parryText.gameObject);
             var cam = Camera.main;
-            var l = Label3.Make(charged ? "PARRY!!" : "PARRY!", Color.white, 96);
+            string word = text ?? (charged ? "PARRY!!" : "PARRY!"); var l = Label3.Make(word, Color.white, 96);
             _parryText = l;
             l.transform.SetParent(I.transform, false);
             Vector3 up = cam ? cam.transform.up : Vector3.up, right = cam ? cam.transform.right : Vector3.right;
@@ -28,15 +29,15 @@ namespace Ptc
             t.fontStyle = FontStyles.Italic;
             t.characterSpacing = -6f;
             t.enableVertexGradient = true;
-            bool red = Blood.Awakened;   // 피로 물든 각성 뒤: 글자 전체가 빨강
-            var bottom = red ? G.C("c4061f") : charged ? Player.SPIN_COL : PARRY_BOTTOM;
-            var top = red ? G.C("ff2f3a") : PARRY_TOP;
+            bool red = Blood.Awakened && !foe;   // 피로 물든 각성 뒤: 글자 전체가 빨강
+            var bottom = foe ? G.C("e08a10") : red ? G.C("c4061f") : charged ? Player.SPIN_COL : PARRY_BOTTOM;
+            var top = foe ? G.C("ffd65a") : red ? G.C("ff2f3a") : PARRY_TOP;
             t.colorGradient = new VertexGradient(top, top, bottom, bottom);
             t.outlineWidth = 0.28f;
             // 아래 오른쪽으로 밀린 진분홍 그림자 한 겹(만화 인쇄의 판 어긋남 느낌)
             var m = t.fontMaterial;
             m.EnableKeyword("UNDERLAY_ON");
-            m.SetColor(ShaderUtilities.ID_UnderlayColor, red ? G.C("5c0718") : charged ? G.C("2f6bff") : PARRY_SHADOW);
+            m.SetColor(ShaderUtilities.ID_UnderlayColor, foe ? G.C("6b3410") : red ? G.C("5c0718") : charged ? G.C("2f6bff") : PARRY_SHADOW);
             m.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 1f);
             m.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, -1f);
             m.SetFloat(ShaderUtilities.ID_UnderlayDilate, 0.7f);
@@ -46,8 +47,8 @@ namespace Ptc
             float tilt = Random.Range(6f, 11f) * -side;
             t.transform.localRotation = Quaternion.Euler(0, 0, tilt);
             float S = scale * (small ? 1.05f : 1.6f) * (charged ? red ? 1.35f : 1.15f : 1f);
-            if (red && charged && !small) RedParryBurst(l.transform.position, S, tilt);
-            float hold = small ? 0.22f : 0.42f;
+            if (red && charged && !small) RedParryBurst(l.transform.position, S, tilt, word);
+            float hold = small ? 0.22f : text != null ? 0.75f : 0.42f;
             var tr = l.transform;
             var p0 = tr.position;
             // 벽에 붙어 카메라가 가까워지면 글자가 화면을 덮지 않게 그만큼 줄임
@@ -72,6 +73,13 @@ namespace Ptc
             }, 0f, true);
         }
 
+        /// 의성어가 「PARRY!」를 대신할 때: 글자를 지우고 그 자리를 돌려줌(없으면 fallback)
+        public static Vector3 TakeParry(Vector3 fallback)
+        {
+            if (!_parryText) return fallback;
+            var at = _parryText.transform.position; Destroy(_parryText.gameObject); _parryText = null; return at;
+        }
+
         /// 떠 있는 「PARRY!」의 화면 자리(가운데 · 반 크기, 뷰포트 0~1). 없으면 false.
         public static bool ParryScreen(Camera cam, out Vector2 center, out Vector2 half)
         {
@@ -85,7 +93,7 @@ namespace Ptc
         }
 
         /// 각성 뒤 차징 패링: 글자 뒤로 핏빛 큰 별 · 집중선 · 참격선이 터지고, 붉은 글자 잔상이 크게 번져 나감
-        static void RedParryBurst(Vector3 pos, float S, float tilt)
+        static void RedParryBurst(Vector3 pos, float S, float tilt, string word)
         {
             CartoonFx.Star(pos, 2.5f, 0.5f, 14, Color.white, Color.red, Color.red, 0);
             CartoonFx.Focus(pos, 4.4f, 0.42f);
@@ -93,7 +101,7 @@ namespace Ptc
             LinFx.BloodDrip(pos, 12);
             for (int i = 0; i < 2; i++)
             {
-                var g = Label3.Make("PARRY!!", G.C(i == 0 ? "ff2f3a" : "8a0f2c"), 96);
+                var g = Label3.Make(word, G.C(i == 0 ? "ff2f3a" : "8a0f2c"), 96);
                 g.transform.SetParent(I.transform, false);
                 g.transform.position = pos;
                 g.tmp.fontStyle = FontStyles.Italic; g.tmp.characterSpacing = -6f;
