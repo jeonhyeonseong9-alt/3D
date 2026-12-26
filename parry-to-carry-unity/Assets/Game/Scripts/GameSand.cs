@@ -64,7 +64,7 @@ namespace Ptc
             foreach (var rm in D.rooms)
             {
                 if (rm.id == D.startRoom && D.rooms.Count > 1) continue;
-                int n = rm.rect.width * rm.rect.height >= 90 ? 2 : 1; if (rng.Randf() < (sub == 2 ? 0.25f : 0.1f)) n--;
+                int n = rm.rect.width * rm.rect.height >= 90 ? rm.shape == "gallery" ? 4 : 2 : 1; if (rng.Randf() < (sub == 2 ? 0.25f : 0.1f)) n--;
                 for (int i = 0; i < n; i++) for (int tries = 0; tries < 3; tries++) { kind = (kind + 1) % 3; if (kind == 0 ? PutDart(rm, rng) : kind == 1 ? PutSun(rm, rng) : PutSpikes(rm, rng)) break; }
             }
             int bl = 0; foreach (var l in D.links) if (bl < 2 && PutBoulder(l.a, l.b, rng)) bl++;

@@ -59,6 +59,13 @@ half3 Desert(float3 rd, float aa)
         float ry = abs(frac(atan2(sq.x, sq.y) * 2.8647890 + _Time.y * 0.012) - 0.5); c *= 1.0h + 0.16h * Ov(ry, 0.25, 0.02) * (half)smoothstep(1.3, 0.2, sd); sd *= 0.56;   // 해에서 뻗는 넓은 빛살 · 두 배 큰 해
     }
     c = lerp(c, half3(1.0, 0.86, 0.50) * lerp(half3(1, 1, 1), half3(1.0, 0.52, 0.42), (half)_PtcGod.y), (1.0h - Ov(sd, 0.21, aa)) * 0.35h); c = lerp(c, half3(1.0, 0.90, 0.58) * lerp(half3(1, 1, 1), half3(1.0, 0.62, 0.42), (half)_PtcGod.y), (1.0h - Ov(sd, 0.145, aa)) * 0.55h); c = lerp(c, lerp(half3(1.25, 1.16, 0.92), half3(1.25, 0.86, 0.40), (half)_PtcGod.y), 1.0h - Ov(sd, 0.088, aa));
+    if (_PtcGod.z > 0.5)   // 라메스: 해가 막 떠오르는 새벽. 지평선만 금빛이고 위는 별이 뜬 남색이라 황금 거신이 또렷이 드러남
+    {
+        half3 n = lerp(DS3(255, 176, 84), DS3(214, 92, 92), (half)smoothstep(0.02, 0.20, el)); n = lerp(n, DS3(86, 56, 132), (half)smoothstep(0.16, 0.42, el)); n = lerp(n, DS3(26, 34, 92), (half)smoothstep(0.40, 0.95, el));
+        float2 sg = float2(az * 26.0, el * 26.0), si = floor(sg), so = frac(sg) - 0.5 - (float2(Dh(si), Dh(si + 7.3)) - 0.5) * 0.7; float sr = 0.05 + 0.09 * Dh(si + 3.1); half st = (half)(step(0.55, Dh(si + 1.7)) * (1.0 - smoothstep(sr, sr + 26.0 * aa + 0.02, abs(so.x) + abs(so.y))));
+        n += half3(1.0, 0.92, 0.7) * st * (half)smoothstep(0.22, 0.5, el) * (0.75h + 0.25h * (half)sin(_Time.y * 1.7 + Dh(si) * 40.0)); float vr = abs(frac(atan2(az, el - 0.42) * 3.8197186 + _Time.y * 0.01) - 0.5); n *= 1.0h + 0.10h * Ov(vr, 0.25, 0.02);
+        c = lerp(c, n, 0.96h); 
+    }
     // 구름 몇 줄
     float cl = Dn(float2(az * 7.0 + _Time.y * 0.01, el * 46.0)); c = lerp(c, half3(1.0, 0.95, 0.80), (half)smoothstep(0.66, 0.70, cl) * (half)smoothstep(0.10, 0.2, el) * (half)smoothstep(0.62, 0.42, el) * 0.55h);
     // 멀고 가까운 피라미드 두 줄: 빛 받는 면과 그늘진 면

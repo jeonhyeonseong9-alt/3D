@@ -9,7 +9,7 @@ namespace Ptc
     {
         /// 0 = 보통 층, 1 = 세트(저녁놀의 투기장), 2 = 라메스(태양 신전)
         public static int Hall;
-        public const float HALL_PITCH = -0.25f;   // 거상이 화면 안에 들어오게 덜 내려다보는 카메라의 첫 각도
+        public static Vector3 HallCenter; public const float GOD_PITCH = -0.07f, HALL_PITCH = -0.25f;   // 거상이 화면 안에 들어오게 덜 내려다보는 카메라의 첫 각도
         static readonly Color JACKAL = G.C("4d4552");
         readonly List<(GameObject g, Vector3 at)> hallFires = new List<(GameObject, Vector3)>(); readonly List<Material> hallEyes = new List<Material>();
 
@@ -17,11 +17,11 @@ namespace Ptc
 
         void GodHall(Rng r)
         {
-            var c = HallC(); var rc = D.rooms[0].rect; float hx = rc.width * Dungeon.C * 0.5f, hz = rc.height * Dungeon.C * 0.5f; bool set = Hall == 1; float z0 = c.z + hz;
+            var c = HallCenter = HallC(); var rc = D.rooms[0].rect; float hx = rc.width * Dungeon.C * 0.5f, hz = rc.height * Dungeon.C * 0.5f; bool set = Hall == 1; float z0 = c.z + hz;
             UseAt(V(c.x, 0, z0 + 20f)); var m = far; m.ink = 0.06f; float k = 0.84f;
             // 북쪽: 문 뒤로 오르는 넓은 계단과 단
-            for (int i = 0; i < 4; i++) Bx(m, Sh(i % 2 == 0 ? S_STONE : S_IVORY, k * 0.9f), c.x, SAND_Y + 0.5f + i * 0.95f, z0 + 17f + i * 1.2f, 46f - i * 3f, 1f, 25f - i * 0.4f, 0.12f);
-            Bx(m, S_TEAL, c.x, SAND_Y + 4.0f, z0 + 21.2f, 36.4f, 0.35f, 24.4f, 0.08f); float top = SAND_Y + 4.1f;
+            if (set) for (int i = 0; i < 4; i++) Bx(m, Sh(i % 2 == 0 ? S_STONE : S_IVORY, k * 0.9f), c.x, SAND_Y + 0.5f + i * 0.95f, z0 + 17f + i * 1.2f, 46f - i * 3f, 1f, 25f - i * 0.4f, 0.12f);
+            if (set) Bx(m, S_TEAL, c.x, SAND_Y + 4.0f, z0 + 21.2f, 36.4f, 0.35f, 24.4f, 0.08f); float top = SAND_Y + 4.1f;
             if (set)
             {
                 Colossus(m, V(c.x, top, z0 + 21f), 180f, 1.62f, true, k);
@@ -29,19 +29,15 @@ namespace Ptc
             }
             else
             {
-                foreach (float x in new[] { -1f, 1f })
-                {
-                    Colossus(m, V(c.x + x * 10.4f, top, z0 + 17f), 180f, 1.5f, false, k * 0.8f); Pylon(m, V(c.x + x * 19.5f, SAND_Y, z0 + 31f), 23f, 27f, x, 1.12f);
-                    Obelisk(m, V(c.x + x * 22f, SAND_Y, z0 + 9f), 4.6f, r, 0.06f); m.ink = 0.06f;
-                }
-                // 두 탑 사이에 뜬 날개 달린 해
-                m.Push(V(c.x, 14.6f, z0 + 27f), Quaternion.Euler(0, 180f, 0)); BigSun(m, 1.15f); m.Pop(); Halo(V(c.x, 14.6f, z0 + 25f), 9.5f, S_GOLD, 0.2f, false, true);
+                // 거신이 솟는 모래: 부풀어 오른 언덕이 허리를 감쌈. 몸은 RamesGod이 만듦
+                m.ink = 0.05f; for (int i = 0; i < 15; i++) { float a = (i - 7) * 0.31f, q = 13f + r.Range(-1.5f, 1.5f); m.col = Sh(i % 2 == 0 ? G.C("dcae6c") : G.C("cf9d5a"), 1f); m.Ball(V(c.x + Mathf.Sin(a) * q * 1.25f, SAND_Y - 0.9f, z0 + 11f - Mathf.Cos(a) * q * 0.62f), V(r.Range(3.4f, 5f), r.Range(1.6f, 2.5f), r.Range(2.6f, 3.4f)), 16); }
+                foreach (float x in new[] { -1f, 1f }) { Pylon(m, V(c.x + x * 38f, SAND_Y, z0 + 27f), 24f, 25f, x, 1.05f, 180f + x * 16f); Obelisk(m, V(c.x + x * 25f, SAND_Y, z0 + 8f), 4.6f, r, 0.06f); m.ink = 0.06f; }
             }
             // 양옆: 낮은 단 위에 선 거상과 그 뒤의 열주, 기둥머리를 잇는 들보
             foreach (float x in new[] { -1f, 1f })
             {
                 float sx = c.x + x * (hx + 10.5f);
-                for (int i = 0; i < 4; i++)
+                for (int i = 0; i < (set ? 4 : 3); i++)
                 {
                     float z = c.z - hz + 7f + i * 11f; UseAt(V(sx, 0, z)); far.ink = 0.055f; Bx(far, Sh(S_STONE, 0.8f), sx, SAND_Y + 0.7f, z, 6.6f, 1.6f, 10.9f, 0.12f, r, 0.03f); Bx(far, S_TEAL, sx, SAND_Y + 1.6f, z, 6f, 0.3f, 10.9f, 0.06f);
                     Guard(far, V(sx, SAND_Y + 1.7f, z), x > 0 ? -90f : 90f, 1.28f, set, 0.94f);
@@ -56,8 +52,8 @@ namespace Ptc
                 foreach (float w in new[] { 9.5f, 18.5f }) { var q = V(c.x + x * w, SAND_Y, c.z - hz - 8.6f); Bx(far, Sh(S_STONE, 0.8f), q.x, SAND_Y + 0.7f, q.z, 6f, 1.6f, 5.4f, 0.12f, r, 0.03f); Guard(far, q + UP * 1.5f, 0f, 1.15f, set, 0.92f); }
             }
             // 난간 위의 불 그릇: 문을 나서면 앞에서부터 차례로 타오름
-            for (int i = 0; i < 4; i++) foreach (float x in new[] { -1f, 1f }) FireBowl(V(c.x + x * (hx + 1.5f), 0f, c.z - hz + 7.5f + i * 9.6f), r);
-            foreach (float x in new[] { -1f, 1f }) FireBowl(V(c.x + x * 6.4f, 0f, z0 + 1.6f), r);
+            for (int i = 0; i < (set ? 4 : 3); i++) foreach (float x in new[] { -1f, 1f }) FireBowl(V(c.x + x * (hx + 1.5f), 0f, c.z - hz + 7.5f + i * (set ? 9.6f : 6.4f)), r);
+            foreach (float x in new[] { -1f, 1f }) FireBowl(V(c.x + x * (set ? 6.4f : 15f), 0f, z0 + 1.6f), r);
             far.ink = 0.026f; stone.ink = 0.026f; props.ink = 0.026f;
         }
 

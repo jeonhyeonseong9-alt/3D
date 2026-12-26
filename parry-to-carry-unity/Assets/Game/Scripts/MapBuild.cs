@@ -342,7 +342,7 @@ namespace Ptc
                         if (!b.must && b.W > 2.4f && b.kind == BK.Wall && rng.Randf() < 0.6f) b.kind = BK.Broken;
                 }
                 // 안뜰(고리 방의 가운데 구멍)은 늘 트임
-                if (D.rooms[r].shape == "ring") { var c = D.Center(Dungeon.Center(D.rooms[r].rect)); foreach (var b in mine) if (Vector3.Dot(b.s.n, G.Flat(b.Mid - c)) > 0.5f && (b.Mid - c).magnitude < 9f) b.kind = BK.Open; }
+                if (D.rooms[r].shape == "ring" || D.rooms[r].shape == "loop" || D.rooms[r].shape == "sunhall") { var c = D.Center(Dungeon.Center(D.rooms[r].rect)); foreach (var b in mine) if (Vector3.Dot(b.s.n, G.Flat(b.Mid - c)) > 0.5f && (b.Mid - c).magnitude < 9f) b.kind = BK.Open; }
             }
             // 벽 높이: 칸 경계마다 조금씩 다르고, 무너진 칸은 트인 쪽으로 낮아짐
             Bay prev = null;
@@ -981,7 +981,7 @@ namespace Ptc
         void MapMood()
         {
             Shader.SetGlobalVector("_PtcLit", LIT); Shader.SetGlobalVector("_PtcLamp", LAMP); Shader.SetGlobalVector("_PtcInk", INK); var hk = Sand ? HAZEK_S : HAZEK; Shader.SetGlobalVector("_PtcHazeK", D.rooms.Exists(q => q.shape == "arena") ? new Vector4(hk.x * (Sand ? 0.86f : 0.74f), hk.y, hk.z, hk.w) : hk);   // 보스 방: 뒤쪽을 가라앉혀 녹타의 윤곽이 뜨게
-            Shader.SetGlobalVector("_PtcGod", new Vector4(Hall > 0 ? 1f : 0f, Hall == 1 ? 1f : 0f, 0f, 0f));
+            Shader.SetGlobalVector("_PtcGod", new Vector4(Hall > 0 ? 1f : 0f, Hall == 1 ? 1f : 0f, Hall == 2 ? 1f : 0f, 0f));
             Shader.SetGlobalVector("_PtcDomeK", DOMEK); Shader.SetGlobalFloat("_PtcWarm", Sand ? 1f : 0f);
             var hz = Hall > 0 ? HAZE_G : Sand ? HAZE_S : HAZE; Shader.SetGlobalVector("_PtcTone", TONE); Shader.SetGlobalVector("_PtcHaze", new Vector4(hz.x, hz.y, Sand ? -60f : MIST_Y, 0f)); Shader.SetGlobalFloat("_PtcSkyOpen", 0f); Shader.SetGlobalFloat("_PtcEcl", 0f);   // 모래 바다에는 섬 아래의 안개가 없음
             RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = hz.x + 2f; RenderSettings.fogEndDistance = hz.x + 1.75f / hz.y;   // 캐릭터도 지도와 비슷하게 멀수록 안개에 묻힘

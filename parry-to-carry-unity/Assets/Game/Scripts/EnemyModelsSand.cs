@@ -7,17 +7,26 @@ namespace Ptc
     public class Limb
     {
         public Transform t, arm; public Vector3 rest, to, shoulder; public Quaternion restQ = Quaternion.identity, q = Quaternion.identity; public float rate = 10f;
+        // 마디가 둘인 팔다리(세트): 어깨 → elbow → 손. pole = 팔꿈치가 향하는 쪽
+        public Transform fore, elbow, wrist; public float l1, l2; public Vector3 pole, poleTo, pole0;
         public void To(float x, float y, float z, Quaternion r, float k = 14f) { to = new Vector3(x, y, z); q = r; rate = k; }
         public void To(float x, float y, float z, float k = 14f) => To(x, y, z, restQ, k);
-        public void Home(float k = 8f) { to = rest; q = restQ; rate = k; }
+        public void Home(float k = 8f) { to = rest; q = restQ; rate = k; poleTo = pole0; }
         public void Step(float dt)
         {
             float k = 1f - Mathf.Exp(-rate * dt);
             t.localPosition = Vector3.Lerp(t.localPosition, to, k); t.localRotation = Quaternion.Slerp(t.localRotation, q, k);
-            if (!arm) return;
+            if (!arm) return; if (fore) { Bend(k); return; }
             var d = t.localPosition - shoulder; float l = d.magnitude; arm.localPosition = shoulder;
             if (l > 0.01f) arm.localRotation = Quaternion.LookRotation(d);
             arm.localScale = new Vector3(1f, 1f, Mathf.Max(l, 0.01f));
+        }
+        /// 두 마디가 굽는 자리를 구함. 닿지 않을 만큼 멀면 두 마디가 함께 늘어남
+        void Bend(float k)
+        {
+            pole = Vector3.Lerp(pole, poleTo, k); var a = shoulder; var c = t.localPosition; var d = c - a; float l = Mathf.Max(d.magnitude, 0.05f), g = Mathf.Max(1f, l / (l1 + l2) * 1.001f), p = l1 * g, r = l2 * g; var n = d / l; var o = pole - n * Vector3.Dot(pole, n); o = o.sqrMagnitude > 1e-4f ? o.normalized : Vector3.up;
+            float x = Mathf.Clamp((p * p + l * l - r * r) / (2f * l), -p, p); var e = a + n * x + o * Mathf.Sqrt(Mathf.Max(p * p - x * x, 0f)); var u = e - a; var f = c - e; if (u.sqrMagnitude < 1e-6f || f.sqrMagnitude < 1e-6f) return;
+            var qu = Quaternion.LookRotation(u, -o); var qf = Quaternion.LookRotation(f, o); arm.localPosition = a; arm.localRotation = qu; arm.localScale = new Vector3(1f, 1f, u.magnitude); fore.localPosition = e; fore.localRotation = qf; fore.localScale = new Vector3(1f, 1f, f.magnitude); elbow.localPosition = e; elbow.localRotation = qf; wrist.localPosition = c; wrist.localRotation = qf;
         }
     }
 

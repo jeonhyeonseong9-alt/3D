@@ -183,14 +183,14 @@ namespace Ptc
         {
             fields.Clear(); rooms.Clear(); links.Clear();
             rewardRoom = -1; chestRect = new RectInt(); chestCorr.Clear(); chestDir = Vector2Int.zero;
-            if (forceShape == "arena") GenArena(); else if (forceShape == "hall") GenHall();
+            if (forceShape == "arena") GenArena(); else if (forceShape == "hall") GenHall(17, 21, 3); else if (forceShape == "god") GenHall(21, 14, 4);
             else
             {
-                bool ok = false;
+                bool ok = false, temple = System.Array.IndexOf(TEMPLES, forceShape) >= 0; if (temple && ForcePlan != "") forceShape = ForcePlan;
                 for (int attempt = 0; attempt < 30; attempt++)
                 {
                     rooms.Clear(); links.Clear(); chestRect = new RectInt(); chestCorr.Clear();
-                    if (GenBsp(rng, nRooms)) { ok = true; break; }
+                    if (temple && attempt < 6 ? GenTemple(forceShape, rng) : GenBsp(rng, nRooms)) { ok = true; break; }
                 }
                 if (!ok)
                 {
@@ -232,16 +232,16 @@ namespace Ptc
             PickSpawnAndGate();
         }
 
-        /// 2스테이지 보스 방: 남북으로 긴 신전 광장(34 × 42m), 모서리만 비스듬히 깎음
-        void GenHall()
+        /// 2스테이지 보스 방: 세트 = 남북으로 긴 신전 광장(34 × 42m), 라메스 = 거신 앞의 옆으로 넓은 단(42 × 28m). 모서리만 비스듬히 깎음
+        void GenHall(int W, int H, int K)
         {
-            int W = 17, H = 21, K = 3; Alloc(W, H); shape = "arena";
+            Alloc(W, H); shape = "arena";
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
             {
                 if (Mathf.Min(x, W - 1 - x) + Mathf.Min(y, H - 1 - y) < K) continue;
                 cells[(y + 1) * gw + (x + 1)] = 1; roomOf[(y + 1) * gw + (x + 1)] = 0;
             }
-            rooms.Add(new Room { id = 0, rect = new RectInt(1, 1, W, H), shape = "arena" }); startRoom = 0; exitRoom = 0; PickSpawnAndGate();
+            rooms.Add(new Room { id = 0, rect = new RectInt(1, 1, W, H), shape = "arena" }); startRoom = 0; exitRoom = 0; PickSpawnAndGate(); if (W > H) gateCell.x -= 5;   // 거신이 솟는 가운데를 비워 둠
         }
 
         void PickSpawnAndGate()

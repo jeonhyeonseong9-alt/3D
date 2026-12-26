@@ -11,7 +11,7 @@ namespace Ptc
         struct Want { public float t, cue; public bool red; public Enemy e; public Trap x; }
         readonly List<Want> wants = new List<Want>();
         static Bot I;
-        float lastCue = -9f, ringAt, spikeSee, splitSee;
+        float lastCue = -9f, ringAt, spikeSee;
         bool blueHold;
 
         static float Gauss(float m, float s) => m + s * Mathf.Sqrt(-2f * Mathf.Log(Mathf.Max(Random.value, 1e-5f))) * Mathf.Cos(6.2832f * Random.value);
@@ -63,12 +63,6 @@ namespace Ptc
                 if (t < ringAt && p.dodgeT <= 0f) { p.botHold = false; p.PressDodge(G.Flat(r.transform.position - p.transform.position).normalized); ringAt = 0f; }
                 return threat == null;
             }
-            if (M.boss is RamesBoss rb && !rb.dead && rb.splitDir is Vector3 sd)   // 땅 가르기의 노란 띠: 걸어서 비키고, 못 비켰으면 옆으로 구름
-            {
-                splitSee += Time.deltaTime; var o = G.Flat(p.transform.position - rb.transform.position); float along = Vector3.Dot(o, sd); var side = o - sd * along;
-                if (along > -0.5f && side.magnitude < SwordWave.LANE_W * 0.5f + 0.7f && (!human || splitSee > 0.35f)) { var away = side.magnitude > 0.05f ? side.normalized : Vector3.Cross(Vector3.up, sd); p.botHold = false; p.botMove = new Vector2(away.x, away.z); if (rb.HitIn < 0.12f && p.dodgeT <= 0f) p.PressDodge(away); return true; }
-            }
-            else splitSee = 0f;
             foreach (var x in M.traps)
             {
                 if (!x || !x.armed) continue;

@@ -20,7 +20,7 @@ namespace Ptc
 
         const float HIT = 3.1f, PAR = 4.9f;
         readonly List<SandClone> clones = new List<SandClone>(); readonly List<Transform> fists = new List<Transform>();
-        Transform orb; CartoonFx.Item orbTrail; float ringA; bool bare; Material fistMat;
+        Transform orb; CartoonFx.Item orbTrail; bool bare; Material fistMat;
 
         public override void Build(int floor)
         {
@@ -34,20 +34,28 @@ namespace Ptc
             foreach (var c in clones) if (c) Destroy(c.gameObject); clones.Clear(); foreach (var f in fists) if (f) Destroy(f.gameObject); fists.Clear();
             if (orb) Destroy(orb.gameObject); orb = null; if (orbTrail != null) { CartoonFx.Drop(orbTrail); orbTrail = null; }
         }
-        protected override void Pose(float dt) { ringA += dt * (bare ? 150f : 40f); mo.ring.localRotation = Quaternion.Euler(0, 0, ringA); mo.cape.localRotation = Quaternion.Lerp(mo.cape.localRotation, Quaternion.Euler(Mathf.Clamp(transform.InverseTransformDirection(cc.velocity).z * 4f, -5f, 42f) + Mathf.Sin(Time.time * 2.6f) * 3f, 0, 0), G.Damp(7f, dt)); }
+        /// 격투 자세: 몸을 옆으로 틀어 왼쪽 어깨를 앞에
+        protected override void RestPose() { base.RestPose(); leanTo = new Vector3(7f, 20f, 0f); }
+        protected override void Pose(float dt)
+        {
+            // 서 있을 때는 발끝으로 통통 뛰며 두 주먹을 까딱임. 머리는 몸이 틀어져도 늘 앞을 봄
+            hop = Mathf.Lerp(hop, state == "chase" ? 1f : 0f, G.Damp(8f, dt)); float w = Time.time * (bare ? 9.5f : 7.5f); if (hop > 0.02f) { var lp = body.localPosition; lp.y += Mathf.Abs(Mathf.Sin(w)) * 0.07f * size * hop; body.localPosition = lp; if (state == "chase") { var r = mo.R.rest; mo.R.To(r.x, r.y + 0.03f * Mathf.Sin(w * 2f), r.z + 0.03f * Mathf.Sin(w), 14f); r = mo.L.rest; mo.L.To(r.x, r.y + 0.03f * Mathf.Sin(w * 2f + 1f), r.z + 0.07f * Mathf.Cos(w), 14f); } }
+            mo.head.localRotation = Quaternion.Slerp(mo.head.localRotation, Quaternion.Inverse(body.localRotation) * Quaternion.Euler(6f, 0, 0), stun > 0f ? 0f : G.Damp(16f, dt)); mo.cape.localRotation = Quaternion.Lerp(mo.cape.localRotation, Quaternion.Euler(Mathf.Clamp(transform.InverseTransformDirection(cc.velocity).z * 4f, -5f, 42f) + Mathf.Sin(Time.time * 2.6f) * 3f, 0, 0), G.Damp(7f, dt));
+        }
+        float hop;
 
         // ───────── 주먹 자세(분신도 함께 씀). st = straight 곧은 주먹 · hook 훅 · back 회전 백블로 · upper 어퍼컷 · drop 뛰어 내려찍기
 
         public static Vector3 Wind(EnemyModels.GodParts m, string st, int s)
         {
-            var a = s > 0 ? m.R : m.L; var b = s > 0 ? m.L : m.R;
+            var a = s > 0 ? m.R : m.L; var b = s > 0 ? m.L : m.R; a.poleTo = a.pole0; b.poleTo = b.pole0; b.To(-0.2f * s, 1.08f, 0.46f, EnemyModels.GUARD(-s), 9f);   // 치지 않는 손은 늘 턱 앞에
             switch (st)
             {
-                case "hook": a.To(0.95f * s, 0.95f, -0.15f, Quaternion.Euler(0, 60f * s, 0), 9f); b.To(-0.2f * s, 1f, 0.45f, 9f); return new Vector3(0, 48f * s, 0);
-                case "back": a.To(-0.35f * s, 0.95f, 0.35f, Quaternion.Euler(0, -90f * s, 0), 9f); b.To(-0.5f * s, 0.8f, 0f, 9f); return new Vector3(0, -70f * s, 0);
-                case "upper": a.To(0.42f * s, 0.32f, -0.2f, Quaternion.Euler(60f, 0, 0), 9f); b.To(-0.3f * s, 1.02f, 0.4f, 9f); return new Vector3(20f, 22f * s, 0);
-                case "drop": a.To(0.25f * s, 1.75f, 0f, Quaternion.Euler(-70f, 0, 0), 9f); b.To(-0.4f * s, 0.9f, 0.4f, 9f); return new Vector3(-14f, 10f * s, 0);
-                default: a.To(0.5f * s, 0.92f, -0.42f, 9f); b.To(-0.22f * s, 1f, 0.55f, 9f); return new Vector3(-4f, 34f * s, 0);
+                case "hook": a.poleTo = new Vector3(s, 0.35f, -0.5f); a.To(0.78f * s, 1.08f, -0.06f, Quaternion.Euler(0, 24f * s, 0), 9f); return new Vector3(4f, 58f * s, -4f * s);
+                case "back": a.poleTo = new Vector3(s, 0.2f, 0.4f); a.To(-0.26f * s, 1.06f, 0.4f, Quaternion.Euler(0, -86f * s, 0), 9f); b.To(-0.42f * s, 0.92f, 0.1f, EnemyModels.GUARD(-s), 9f); return new Vector3(8f, -72f * s, 0);
+                case "upper": a.poleTo = new Vector3(0.5f * s, -0.4f, -1f); a.To(0.36f * s, 0.56f, 0.02f, Quaternion.Euler(-24f, 0, 0), 9f); return new Vector3(26f, 34f * s, 8f * s);
+                case "drop": a.poleTo = new Vector3(s, 0.6f, -0.4f); a.To(0.22f * s, 1.72f, -0.12f, Quaternion.Euler(-100f, 0, 0), 9f); b.To(-0.34f * s, 1.04f, 0.55f, Quaternion.identity, 9f); return new Vector3(-18f, 16f * s, 0);
+                default: a.poleTo = new Vector3(0.8f * s, -0.3f, -0.9f); a.To(0.4f * s, 1.02f, -0.24f, Quaternion.Euler(-4f, 0, 0), 9f); return new Vector3(2f, 46f * s, 0);
             }
         }
         public static Vector3 Swing(EnemyModels.GodParts m, string st, int s)
@@ -55,11 +63,11 @@ namespace Ptc
             var a = s > 0 ? m.R : m.L; var b = s > 0 ? m.L : m.R;
             switch (st)
             {
-                case "hook": a.To(-0.3f * s, 0.95f, 0.85f, Quaternion.Euler(0, -60f * s, 0), 42f); return new Vector3(4f, -52f * s, 0);
-                case "back": a.To(0.75f * s, 0.95f, 0.75f, Quaternion.Euler(0, 40f * s, 0), 42f); return new Vector3(4f, 30f * s, 0);
-                case "upper": a.To(0.12f * s, 1.75f, 0.6f, Quaternion.Euler(-80f, 0, 0), 42f); return new Vector3(-14f, -16f * s, 0);
-                case "drop": a.To(0.08f * s, 0.18f, 0.85f, Quaternion.Euler(60f, 0, 0), 45f); return new Vector3(28f, -8f * s, 0);
-                default: a.To(0.06f * s, 0.96f, 1.3f, 45f); b.To(-0.42f * s, 0.85f, 0.05f, 30f); return new Vector3(10f, -30f * s, 0);
+                case "hook": a.To(-0.2f * s, 1.12f, 0.95f, Quaternion.Euler(0, -72f * s, 0), 42f); return new Vector3(8f, -46f * s, 6f * s);
+                case "back": a.To(0.72f * s, 1.08f, 0.78f, Quaternion.Euler(0, 50f * s, 0), 42f); return new Vector3(4f, 28f * s, 0);
+                case "upper": a.poleTo = new Vector3(0.3f * s, -0.6f, 1f); a.To(0.06f * s, 1.68f, 0.56f, Quaternion.Euler(-84f, 0, 0), 42f); return new Vector3(-14f, -26f * s, -6f * s);
+                case "drop": a.To(0.04f * s, 0.24f, 0.86f, Quaternion.Euler(72f, 0, 0), 45f); b.To(-0.5f * s, 1.05f, -0.2f, Quaternion.Euler(-20f, 0, 0), 30f); return new Vector3(34f, -12f * s, 0);
+                default: a.poleTo = new Vector3(0.6f * s, -0.4f, 0f); a.To(-0.04f * s, 1.12f, 1.16f, Quaternion.identity, 45f); b.To(-0.2f * s, 1.14f, 0.2f, EnemyModels.GUARD(-s), 30f); return new Vector3(14f, -38f * s, 0);
             }
         }
         /// 뛰어 내려찍기의 높이(끝에서 0)
@@ -244,7 +252,7 @@ namespace Ptc
         protected override IEnumerator PhaseTwo()
         {
             for (float tt = 0f; tt < 0.6f; tt += dtA) { float k = tt / 0.6f; mo.R.To(0.5f, 0.55f, 0.3f, 9f); mo.L.To(-0.5f, 0.55f, 0.3f, 9f); leanTo = new Vector3(18f * k, 0, 0); body.localScale = Vector3.one * size * (1f + 0.02f * Mathf.Sin(tt * 70f)); FaceTo(M.player.transform.position, dtA, 6f); if (tt % 0.08f < dtA) Fx.Converge(AimPoint, GOLD, 2.6f); Move(Vector3.zero); yield return null; }
-            body.localScale = Vector3.one * size; Shed(mo.gR, 1f); Shed(mo.gL, -1f); bare = true; speed = 4.6f; mo.R.To(1f, 1.15f, 0.1f, 22f); mo.L.To(-1f, 1.15f, 0.1f, 22f); leanTo = new Vector3(-18f, 0, 0); leanRate = 18f;
+            body.localScale = Vector3.one * size; mo.cR.SetParent(mo.gR, true); mo.cL.SetParent(mo.gL, true); Shed(mo.gR, 1f); Shed(mo.gL, -1f); bare = true; speed = 4.6f; mo.R.To(1f, 1.15f, 0.1f, 22f); mo.L.To(-1f, 1.15f, 0.1f, 22f); leanTo = new Vector3(-18f, 0, 0); leanRate = 18f;
             Sfx.Play("roar", 1.35f); M.AddShake(0.7f); M.FovKick(0.6f); Fx.Ring(transform.position + Vector3.up * 0.2f, GOLD, 7f, true); CartoonFx.Roar(transform.position + Vector3.up * 1.7f, GOLD, GOLD_D); foreach (var m in mo.eyes) m.SetColor("_BaseColor", G.C("ff9a3c")); M.hud.Banner("세트가 건틀릿을 벗었다!", "더 빨라집니다", GOLD, 1.4f);
             yield return Rest(1.1f, 4f, null, "scene"); RestPose();
         }

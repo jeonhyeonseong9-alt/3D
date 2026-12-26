@@ -21,7 +21,7 @@ namespace Ptc
         public float OuterR => huddle ? HUDDLE_OUTER : OUTER_R;
         public float LoiterR => huddle ? HUDDLE_LOITER : LOITER_R;
         const float CAM_ARM = 6.8f, BOSS_ARM = 8.4f, CAM_RETURN = 5f, MELEE_REST = 0.6f;
-        float CamArm => (IsDuelFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
+        float CamArm => (Level.Hall == 2 ? 9.6f : IsDuelFloor ? BOSS_ARM : CAM_ARM) + 0.5f * G.Smooth(moodK);   // 보스 층: 녹타가 커서 카메라를 조금 뒤로
         const float AIR_PITCH = -0.22f, BARRAGE_CAM_RATE = 5f;   // 공중의 녹타를 볼 때 기울기(덜 내려다봄) · 난타 중 카메라가 녹타 쪽으로 도는 빠르기
         float camAir;
         Vector3 camAirOff;
@@ -121,7 +121,7 @@ namespace Ptc
             data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             EnsureVolume();
-            camRig.position = player.transform.position + Vector3.up * 1.1f;
+            camRig.position = player.transform.position + Vector3.up * CamUp;
         }
 
         const float SATURATION = 8f, STOP_SATURATION = -58f;   // 태엽 정지 중에는 색이 빠짐
@@ -182,7 +182,7 @@ namespace Ptc
         public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
 
         public void StartRun(int startFloor = -1)
-        {
+        { templeAt = Random.Range(0, 4);
             if (startFloor > 0) pickFloor = startFloor;
             startFloor = pickFloor;
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
@@ -378,14 +378,14 @@ namespace Ptc
             var d = new Dungeon();
             boss = null;
             bossReward = false;
-            d.Generate(rng, !IsDuelFloor ? "" : StageOf(floor) == 2 ? "hall" : "arena", RoomsFor(floor));
+            d.Generate(rng, !IsDuelFloor ? StageOf(floor) == 2 ? Dungeon.TEMPLES[(templeAt + SubOf(floor) - (SubOf(floor) > 3 ? 2 : 1)) % 4] : "" : StageOf(floor) == 2 ? (IsEliteFloor ? "hall" : "god") : "arena", RoomsFor(floor));
             Level.Sand = StageOf(floor) >= 2;   // 2스테이지부터 모래빛 피라미드
             Level.Hall = StageOf(floor) == 2 && IsDuelFloor ? (IsEliteFloor ? 1 : 2) : 0;   // 세트 · 라메스의 신전 광장
             level = Level.Build(d, rng);
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
             player.inputEnabled = true;
-            camYaw = 0f; camPitch = Level.Hall > 0 ? Level.HALL_PITCH : -0.34f; domePan = DOME_PAN; hallPan = false;   // 기둥과 돔까지 보이는 높이
+            camYaw = 0f; camPitch = Level.Hall == 2 ? Level.GOD_PITCH : Level.Hall > 0 ? Level.HALL_PITCH : -0.34f; domePan = DOME_PAN; hallPan = false;   // 기둥과 돔까지 보이는 높이
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = false;
             if (IsDuelFloor) SpawnBoss(); else if (Level.Sand) SpawnSand(rng); else SpawnEnemies(rng);
@@ -785,6 +785,11 @@ namespace Ptc
             }
         }
 
+        float CamUp => Level.Hall == 2 && prepDone ? 2.3f : 1.1f;   // 거신의 방: 카메라가 조금 높고 멀리서, 덜 내려다봄
+        /// 잠깐 위를 올려다봄(거신의 등장 · 강림). 마우스를 움직이면 바로 풀림
+        public void LookUp(float s, Vector3? at = null) { domePan = s; hallPan = true; lookAt = at; }
+        Vector3? lookAt; int templeAt;   // 2스테이지 네 층의 구조가 판마다 다른 순서로 나오게 하는 시작 번호
+
         void LateUpdate()
         {
             float rd = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
@@ -795,8 +800,9 @@ namespace Ptc
             camAir = Mathf.Lerp(camAir, air, G.Damp(7f, rd));
             // 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
             if (boss != null && boss.InBarrage && state == "play") camYaw = G.LerpAngle(camYaw, boss.camYawTarget, G.Damp(BARRAGE_CAM_RATE, rd));
-            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * 1.1f + camAirOff * camAir, G.Damp(10f, dt));
-            float pitch = camPitch;
+            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * CamUp + camAirOff * camAir, G.Damp(10f, dt));
+            float pitch = camPitch; if (Level.Hall == 2 && prepDone && level) pitch += 0.15f * Mathf.InverseLerp(22f, 5f, Level.HallCenter.z + 14f - player.transform.position.z);   // 거신에게 다가갈수록 올려다봄
+            if (lookAt is Vector3 la) { if (domePan > 0f) camYaw = G.LerpAngle(camYaw, G.YawTo(la - player.transform.position), G.Damp(3.5f, dt)); else lookAt = null; }
             if (domePan > 0f)   // 층에 들어서면 돔을 올려다보다가 천천히 내려옴. 움직이면 더 빨리
             {
                 pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (!hallPan && level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
@@ -808,7 +814,7 @@ namespace Ptc
             {
                 // 낮게 · 위로 볼 때만: 벽과 바닥에 닿지 않게 팔을 줄임
                 float w = Mathf.InverseLerp(-0.24f, -0.08f, pitch); if (w > 0f && Physics.SphereCast(camRig.position, 0.3f, -camRig.forward, out var h2, CamArm, WALL_MASK, QueryTriggerInteraction.Ignore)) free = Mathf.Lerp(CamArm, Mathf.Max(h2.distance, 0.4f), w);
-                if (pitch > 0.03f) free = Mathf.Min(free, 0.72f / Mathf.Sin(pitch));
+                if (pitch > 0.03f) free = Mathf.Min(free, (CamUp - 0.38f) / Mathf.Sin(pitch));
             }
             arm = free < arm ? free : Mathf.Lerp(arm, free, G.Damp(CAM_RETURN, rd));
             shake = Mathf.Max(shake - rd * 2.4f, 0f);

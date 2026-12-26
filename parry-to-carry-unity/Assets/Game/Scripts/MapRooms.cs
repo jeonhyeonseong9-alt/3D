@@ -133,7 +133,7 @@ namespace Ptc
             foreach (var b in bays)
                 if (b.kind == BK.Wall && !b.gate && b.W > 2.4f && (b.st.id == "prep" || (b.st.id == "arena" && Hall == 0) || (b.st.id == "throne" && r.Randf() < 0.6f)))
                     Pennants(PropsOf(b), b.At(0f) + b.s.n * 0.42f + UP * 3.15f, b.At(1f) + b.s.n * 0.42f + UP * 3.15f, 0.4f, r);
-            for (int i = 0; i < D.rooms.Count; i++) { Use(i); if (Hall > 0) { HallFloor(); continue; } Fillers(i, r); FloorArt(i, r); }
+            for (int i = 0; i < D.rooms.Count; i++) { Use(i); if (Hall > 0) { HallFloor(); continue; } Fillers(i, r); FloorArt(i, r); Landmark(i, r); }
         }
         MapMesh PropsOf(Bay b) { Use(b); return props; }
 
@@ -202,7 +202,7 @@ namespace Ptc
         void FloorArt(int room, Rng r)
         {
             var st = Style(room); var m = props; var rc = D.rooms[room].rect; var c = D.Center(new Vector2Int(rc.x, rc.y)) * 0.5f + D.Center(new Vector2Int(rc.xMax - 1, rc.yMax - 1)) * 0.5f; string sh = D.rooms[room].shape;
-            bool mid = D.IsFloor(c) && D.WallDist(c, 5f) > 3.6f; var cells = D.RoomCells(room); r.Shuffle(cells);
+            bool mid = D.IsFloor(c) && D.RoomAtPos(c) == room && D.WallDist(c, 5f) > 3.6f; var cells = D.RoomCells(room); r.Shuffle(cells);
             if (mid && (Sand && (st.id == "tomb" || st.id == "temple" || st.id == "cat" || st.id == "gold") || st.id == "crypt" || st.id == "arena" || st.id == "library" || st.id == "throne" || st.id == "moon")) Medallion(m, c, st.id == "arena" ? 5.2f : 2.7f, st, r);
             else if (mid && Sand) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "lotus" ? G.C("2f8f86") : G.C("b4532e"), r);
             else if (mid && (st.id == "prison" || st.id == "crystal" || st.id == "mushroom")) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "prison" ? G.C("5f5fdc") : st.id == "crystal" ? G.C("7a5ae2") : G.C("6c56de"), r);

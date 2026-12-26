@@ -120,13 +120,14 @@ namespace Ptc
             var pp = M.player.transform.position; FaceTo(pp, dt, 7f); actionCd -= dt; flipT -= dt; if (flipT <= 0f) { flipT = Random.Range(1.2f, 2.4f); strafe = -strafe; }
             var dir = to.normalized; var side = new Vector3(-dir.z, 0, dir.x) * strafe;
             var v = d > keep + 1f ? M.NavDir(transform.position, pp) * speed : d < keep - 1f ? (side - dir) * speed * 0.6f : side * speed * 0.5f;
-            v += M.D.WallPush(transform.position, radius + 1f) * 1.6f; Walk(v, dt); Move(v);
+            v = Roam(v + M.D.WallPush(transform.position, radius + 1f) * 1.6f); Walk(v, dt); Move(v);
             if (actionCd > 0f || M.player.hp <= 0) return;
             float total = 0f; foreach (var q in Pats) total += Weight(q); float r = Random.value * total; pat = Pats[0].id;
             foreach (var q in Pats) { if (Weight(q) <= 0f) continue; pat = q.id; r -= Weight(q); if (r <= 0f) break; }
             if (M.forcePat != "") foreach (var q in Pats) if (q.id == M.forcePat) pat = q.id;
             last = pat; patternLog.Add(pat); state = "act"; if (M.botOn) Debug.Log($"PTC_BOSS pattern={pat}"); Play(Run(pat));
         }
+        protected virtual Vector3 Roam(Vector3 v) => v;   // 공격하지 않을 때 돌아다니는 길을 바꿀 때
         float Weight(Pat q) => q.late && !phase2 || q.id == last ? 0f : patternLog.Contains(q.id) ? q.w : q.w * 2.5f;   // 아직 안 보여 준 패턴이 먼저
 
         protected virtual void Walk(Vector3 v, float dt)
