@@ -15,7 +15,7 @@ namespace Ptc
         protected Vector3 lean, leanTo;
         protected string pat = "", last = "";
         protected bool scene, finalDone, entered, bait, caught, far, hitOk, toss;
-        int turning;
+        int turning; float hallWait = 1.25f;
 
         protected abstract Pat[] Pats { get; }
         protected abstract IEnumerator Run(string id);
@@ -104,7 +104,7 @@ namespace Ptc
 
         protected override void Tick(float dt)
         {
-            if (!M.prepDone) { Move(Vector3.zero); return; }
+            if (!M.prepDone || (!entered && !Acting && (hallWait -= dt) > 0f)) { Move(Vector3.zero); return; }   // 불이 붙고 거상이 드러날 때까지 잠깐 기다림
             var p = M.player; var to = ToPlayer; float d = to.magnitude;
             if (!entered && !Acting) { vis.gameObject.SetActive(true); Play(Enter()); }
             if (Acting)

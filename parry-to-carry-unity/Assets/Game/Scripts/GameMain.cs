@@ -33,7 +33,7 @@ namespace Ptc
         public readonly List<Enemy> enemies = new List<Enemy>();
         public Hud hud;
         public string state = "play";
-        float domePan; const float DOME_PAN = 2.7f;
+        float domePan; bool hallPan; const float DOME_PAN = 2.7f;
         public float camYaw, camPitch = -0.34f;   // camYaw: Unity yaw(라디안), camPitch: Godot 값(음수 = 내려다봄)
         public bool botOn;
         public string forceKind = "";   // 테스트용: "red"/"yellow"로 고정
@@ -378,13 +378,14 @@ namespace Ptc
             var d = new Dungeon();
             boss = null;
             bossReward = false;
-            d.Generate(rng, IsDuelFloor ? "arena" : "", RoomsFor(floor));
+            d.Generate(rng, !IsDuelFloor ? "" : StageOf(floor) == 2 ? "hall" : "arena", RoomsFor(floor));
             Level.Sand = StageOf(floor) >= 2;   // 2스테이지부터 모래빛 피라미드
+            Level.Hall = StageOf(floor) == 2 && IsDuelFloor ? (IsEliteFloor ? 1 : 2) : 0;   // 세트 · 라메스의 신전 광장
             level = Level.Build(d, rng);
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
             player.inputEnabled = true;
-            camYaw = 0f; camPitch = -0.34f; domePan = DOME_PAN;   // 기둥과 돔까지 보이는 높이
+            camYaw = 0f; camPitch = Level.Hall > 0 ? Level.HALL_PITCH : -0.34f; domePan = DOME_PAN; hallPan = false;   // 기둥과 돔까지 보이는 높이
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = false;
             if (IsDuelFloor) SpawnBoss(); else if (Level.Sand) SpawnSand(rng); else SpawnEnemies(rng);
@@ -656,6 +657,7 @@ namespace Ptc
             prepDone = true;
             D.CloseDoor();
             level.ClosePrep();
+            if (Level.Hall > 0) { level.IgniteHall(); domePan = 2.3f; hallPan = true; }   // 문을 나서면 거상을 올려다보고, 불이 차례로 붙음
             Sfx.Play("door", 1.3f, -2f);
         }
 
@@ -797,7 +799,7 @@ namespace Ptc
             float pitch = camPitch;
             if (domePan > 0f)   // 층에 들어서면 돔을 올려다보다가 천천히 내려옴. 움직이면 더 빨리
             {
-                pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
+                pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (!hallPan && level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
             }
             camRig.rotation = Quaternion.Euler(-Mathf.Lerp(pitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 평소에는 길이를 지키고 가리는 벽을 걷음(Level.MapTick)

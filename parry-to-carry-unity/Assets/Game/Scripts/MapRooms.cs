@@ -131,9 +131,9 @@ namespace Ptc
             }
             // 깃발 줄: 벽 위를 따라(준비방 · 알현실 · 투기장)
             foreach (var b in bays)
-                if (b.kind == BK.Wall && !b.gate && b.W > 2.4f && (b.st.id == "prep" || b.st.id == "arena" || (b.st.id == "throne" && r.Randf() < 0.6f)))
+                if (b.kind == BK.Wall && !b.gate && b.W > 2.4f && (b.st.id == "prep" || (b.st.id == "arena" && Hall == 0) || (b.st.id == "throne" && r.Randf() < 0.6f)))
                     Pennants(PropsOf(b), b.At(0f) + b.s.n * 0.42f + UP * 3.15f, b.At(1f) + b.s.n * 0.42f + UP * 3.15f, 0.4f, r);
-            for (int i = 0; i < D.rooms.Count; i++) { Use(i); Fillers(i, r); FloorArt(i, r); }
+            for (int i = 0; i < D.rooms.Count; i++) { Use(i); if (Hall > 0) { HallFloor(); continue; } Fillers(i, r); FloorArt(i, r); }
         }
         MapMesh PropsOf(Bay b) { Use(b); return props; }
 

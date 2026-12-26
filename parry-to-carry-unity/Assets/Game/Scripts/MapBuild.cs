@@ -20,8 +20,9 @@ namespace Ptc
             var d = Color.Lerp(new Color(1.62f, 0.89f, 0.22f), new Color(0.34f, 1.15f, 1.02f), k); var o = Color.Lerp(l, new Color(lum * Mathf.Lerp(1f, d.r, s), lum * Mathf.Lerp(1f, d.g, s), lum * Mathf.Lerp(1f, d.b, s)), w).gamma; o.a = c.a; return o;
         }
         static readonly Color AMB_V = G.C("949ff8") * 0.66f, FOG_V = G.C("403a90"), AMB_S = G.C("e6c49a") * 0.58f, FOG_S = G.C("a67f50");
-        public static Color AMB => Sand ? AMB_S : AMB_V;
-        public static Color FOG => Sand ? FOG_S : FOG_V;
+        static readonly Color AMB_H1 = G.C("e0ab98") * 0.55f, AMB_H2 = G.C("e2bd92") * 0.56f, FOG_H1 = G.C("6e3a34"), FOG_H2 = G.C("8f6234");
+        public static Color AMB => Hall == 1 ? AMB_H1 : Hall == 2 ? AMB_H2 : Sand ? AMB_S : AMB_V;
+        public static Color FOG => Hall == 1 ? FOG_H1 : Hall == 2 ? FOG_H2 : Sand ? FOG_S : FOG_V;
         const float BASE_Y = -1.35f, MIST_Y = -8.4f, DEEP_Y = -9f, CHAMFER = 1f, WALL_T = 0.9f, EDGE_T = 0.6f;
         // BASE_Y 기둥 · 석상의 밑돌이 놓이는 높이, MIST_Y 안개 바닥 층, DEEP_Y 안개에 잠긴 돌의 밑동 끝
         const int R_CORR = -1, R_PREP = -2, R_CHEST = -3, R_DOOR = -4;
@@ -317,8 +318,9 @@ namespace Ptc
                     bays.Add(b);
                 }
             }
+            if (Hall > 0) foreach (var b in bays) if (b.s.region == 0 && !b.must) b.kind = BK.Open;   // 신전 광장: 네 면 모두 낮은 난간, 그 너머에 거상
             // 방마다 바깥(돔 · 기둥 · 낭떠러지)이 보이는 트인 곳: 둘레의 약 38%, 이어진 2~3칸씩
-            for (int r = 0; r < D.rooms.Count; r++)
+            for (int r = Hall > 0 ? D.rooms.Count : 0; r < D.rooms.Count; r++)
             {
                 var mine = bays.FindAll(b => b.s.region == r); float total = 0f; foreach (var b in mine) total += b.W;
                 float want = total * (D.rooms[r].shape == "arena" ? 0.45f : 0.38f), got = 0f;
@@ -975,11 +977,13 @@ namespace Ptc
         public static Vector4 HAZEK = new Vector4(1.12f, 0.24f, 0f, 18f);       // 안개 밝기: 지평선, 위쪽, 바뀌는 높이(m)
         public static Vector4 DOMEK = new Vector4(1.7f, 0.38f, 0f, 0f);        // 안개 너머로 비치는 돔의 창빛, 벽기둥 그림자
         public static Vector2 HAZE_S = new Vector2(16f, 0.0205f); public static Vector4 HAZEK_S = new Vector4(1.06f, 0.5f, 2f, 34f);   // 2스테이지: 먼 석상과 문 너머 사막이 보이게 더 옅은 모래 안개
+        public static Vector2 HAZE_G = new Vector2(30f, 0.0125f);   // 신전 광장: 북쪽 끝의 거상까지 또렷하게
         void MapMood()
         {
             Shader.SetGlobalVector("_PtcLit", LIT); Shader.SetGlobalVector("_PtcLamp", LAMP); Shader.SetGlobalVector("_PtcInk", INK); var hk = Sand ? HAZEK_S : HAZEK; Shader.SetGlobalVector("_PtcHazeK", D.rooms.Exists(q => q.shape == "arena") ? new Vector4(hk.x * (Sand ? 0.86f : 0.74f), hk.y, hk.z, hk.w) : hk);   // 보스 방: 뒤쪽을 가라앉혀 녹타의 윤곽이 뜨게
+            Shader.SetGlobalVector("_PtcGod", new Vector4(Hall > 0 ? 1f : 0f, Hall == 1 ? 1f : 0f, 0f, 0f));
             Shader.SetGlobalVector("_PtcDomeK", DOMEK); Shader.SetGlobalFloat("_PtcWarm", Sand ? 1f : 0f);
-            var hz = Sand ? HAZE_S : HAZE; Shader.SetGlobalVector("_PtcTone", TONE); Shader.SetGlobalVector("_PtcHaze", new Vector4(hz.x, hz.y, Sand ? -60f : MIST_Y, 0f)); Shader.SetGlobalFloat("_PtcSkyOpen", 0f); Shader.SetGlobalFloat("_PtcEcl", 0f);   // 모래 바다에는 섬 아래의 안개가 없음
+            var hz = Hall > 0 ? HAZE_G : Sand ? HAZE_S : HAZE; Shader.SetGlobalVector("_PtcTone", TONE); Shader.SetGlobalVector("_PtcHaze", new Vector4(hz.x, hz.y, Sand ? -60f : MIST_Y, 0f)); Shader.SetGlobalFloat("_PtcSkyOpen", 0f); Shader.SetGlobalFloat("_PtcEcl", 0f);   // 모래 바다에는 섬 아래의 안개가 없음
             RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogStartDistance = hz.x + 2f; RenderSettings.fogEndDistance = hz.x + 1.75f / hz.y;   // 캐릭터도 지도와 비슷하게 멀수록 안개에 묻힘
             foreach (var l in FindObjectsByType<Light>(FindObjectsInactive.Exclude))
                 if (l.type == LightType.Directional) { sun = l; l.color = G.C(Sand ? "fff0cf" : "e8ebff"); l.intensity = SUN_I; l.shadowStrength = 0.8f; }

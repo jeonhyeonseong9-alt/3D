@@ -48,6 +48,7 @@ namespace Ptc
             // 돔을 받치는 기둥 고리: 돔 벽의 갈비와 줄을 맞춰 24개. 벌어진 기둥머리가 서로 맞닿아 거대한 아치가 됨
             float ra = domeR - 8f, half = ra * Mathf.Sin(Mathf.PI / 24f), up = domeR / 80f;
             if (!Sand) for (int i = 0; i < 24; i++) { var p = At(ra, (i + 0.5f) * 15f); UseAt(p); RingColumn(far, p, 2.05f * up, half * 1.03f, 31.2f * up, (i + 0.5f) * 15f + 180f, r); taken.Add(p); }
+            if (Hall > 0) { GodHall(r); Motes(r); HallLight(); BuildHalos(); return; }
             // 돔까지 닿는 큰 기둥: 안쪽 고리마다 줄지어. 섬과는 떨어짐
             var hang = new List<Vector3>();
             for (int ring = 1; ring < 5; ring++)
@@ -81,6 +82,13 @@ namespace Ptc
             foreach (var rm in D.rooms) { Use(rm.id); var c = D.Center(new Vector2Int(rm.rect.x, rm.rect.y)) * 0.5f + D.Center(new Vector2Int(rm.rect.xMax - 1, rm.rect.yMax - 1)) * 0.5f; float cr = rm.shape == "arena" ? 2.5f : 1.75f; Chandelier(far, c + UP * 6.9f, cr, r, true); Halo(c + UP * 6.4f, cr * 1.7f, HALO, 0.15f, false, true); if (pools.Count < 16) { pools.Add(new Vector4(c.x, c.z, Mathf.Min(Mathf.Min(rm.rect.width, rm.rect.height) * 0.62f, rm.shape == "arena" ? 9f : 4.7f), 1f)); poolDirs.Add(Vector4.zero); } }
             Vector4[] pl = new Vector4[16], pd = new Vector4[16]; for (int i = 0; i < pools.Count; i++) { pl[i] = pools[i]; pd[i] = poolDirs[i]; } Shader.SetGlobalVectorArray("_PtcPool", pl); Shader.SetGlobalVectorArray("_PtcPoolD", pd); Shader.SetGlobalFloat("_PtcPoolN", pools.Count);
             UseAt(domeC); GrandChandelier(far, domeC + UP * 19f, 6.2f, r); Halo(domeC + UP * 20.5f, 11f, HALO, 0.12f, false, true); BuildHalos();
+        }
+        /// 신전 광장의 빛: 싸우는 한가운데에 넓게 모이고, 천창과 북쪽 해에서 빛줄기가 내려옴
+        void HallLight()
+        {
+            var c = HallC(); pools.Add(new Vector4(c.x, c.z, 13f, 1f)); poolDirs.Add(Vector4.zero);
+            Vector4[] pl = new Vector4[16], pd = new Vector4[16]; for (int i = 0; i < pools.Count && i < 16; i++) { pl[i] = pools[i]; pd[i] = poolDirs[i]; } Shader.SetGlobalVectorArray("_PtcPool", pl); Shader.SetGlobalVectorArray("_PtcPoolD", pd); Shader.SetGlobalFloat("_PtcPoolN", Mathf.Min(pools.Count, 16));
+            foreach (float x in new[] { -1f, 0f, 1f }) Beam(c + V(x * 7f, 3f, 6f), c + V(x * 15f, 34f, 48f), 2.6f, 1.6f, 0f, 1.1f);
         }
         readonly List<Vector3> statueAt = new List<Vector3>();
 

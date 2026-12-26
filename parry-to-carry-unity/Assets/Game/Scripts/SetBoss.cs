@@ -24,7 +24,7 @@ namespace Ptc
 
         public override void Build(int floor)
         {
-            Setup(1120, 1.4f, 2.95f, 0.62f, 2.2f); mo = EnemyModels.SetGod(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 3.8f; speed = 3.6f;
+            Setup(1120, 1.72f, 3.75f, 0.66f, 2.6f); mo = EnemyModels.SetGod(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 3.8f; speed = 3.6f;
         }
 
         protected override IEnumerator Run(string id) => id == "rally" ? Rally() : id == "taunt" ? Taunt() : id == "clones" ? Clones() : id == "flurry" ? Flurry() : id == "echo" ? EchoStep() : id == "counter" ? Counter() : Dash();
@@ -34,7 +34,7 @@ namespace Ptc
             foreach (var c in clones) if (c) Destroy(c.gameObject); clones.Clear(); foreach (var f in fists) if (f) Destroy(f.gameObject); fists.Clear();
             if (orb) Destroy(orb.gameObject); orb = null; if (orbTrail != null) { CartoonFx.Drop(orbTrail); orbTrail = null; }
         }
-        protected override void Pose(float dt) { ringA += dt * (bare ? 150f : 40f); mo.ring.localRotation = Quaternion.Euler(0, 0, ringA); }
+        protected override void Pose(float dt) { ringA += dt * (bare ? 150f : 40f); mo.ring.localRotation = Quaternion.Euler(0, 0, ringA); mo.cape.localRotation = Quaternion.Lerp(mo.cape.localRotation, Quaternion.Euler(Mathf.Clamp(transform.InverseTransformDirection(cc.velocity).z * 4f, -5f, 42f) + Mathf.Sin(Time.time * 2.6f) * 3f, 0, 0), G.Damp(7f, dt)); }
 
         // ───────── 주먹 자세(분신도 함께 씀). st = straight 곧은 주먹 · hook 훅 · back 회전 백블로 · upper 어퍼컷 · drop 뛰어 내려찍기
 

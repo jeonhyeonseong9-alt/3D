@@ -25,7 +25,7 @@ namespace Ptc
 
         public override void Build(int floor)
         {
-            Setup(1960, 1.8f, 4.05f, 0.95f, 3f); mo = EnemyModels.Pharaoh(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 5f; speed = 3.2f;
+            Setup(1960, 2.05f, 4.75f, 0.98f, 3.3f); mo = EnemyModels.Pharaoh(body); glowMats.AddRange(mo.glow); CollectMats(body); vis.gameObject.SetActive(false); keep = 5f; speed = 3.2f;
         }
 
         protected override IEnumerator Run(string id) => id == "gravity" ? Gravity() : id == "boomerang" ? Boomerang() : id == "stairs" ? Stairs() : id == "dance" ? Dance() : id == "eclipse" ? Eclipse() : id == "rain" ? SwordRain() : March();
@@ -39,11 +39,13 @@ namespace Ptc
         /// 주변을 어둡게(0 = 원래대로)
         void Dark(float k) { if (!M) return; M.SetBossMood(k > 0f); if (M.level) M.level.eclTo = k; }
 
+        float wingK = 0.3f;
         protected override void Pose(float dt)
         {
             ringA += dt * (phase2 ? 26f : 12f); mo.ring.localRotation = Quaternion.Euler(0, 0, ringA); swordK = Mathf.MoveTowards(swordK, swordTo, dt * (swordTo > swordK ? 2.6f : 7f)); mo.sword.localScale = Vector3.one * swordK;
             for (int i = 0; i < mo.parts.Count; i++) { var q = mo.parts[i].localPosition; q.y = Mathf.Sin(Time.time * 3f + i * 1.3f) * 0.012f; mo.parts[i].localPosition = q; }   // 칼 조각이 살짝 떠다님
             bladeK = Mathf.MoveTowards(bladeK, bladeTo, dt * 1.1f); for (int i = 0; i < 12; i++) mo.blades[i].localScale = Vector3.one * (i < given ? 0f : 1.05f * G.EaseOutBack(Mathf.Clamp01(bladeK * 13f - i)));
+            wingK = Mathf.Lerp(wingK, phase2 ? 1f : 0.3f, G.Damp(2.2f, dt)); for (int i = 0; i < mo.wings.Count; i++) { float s = i < 6 ? 1f : -1f; int j = i % 6; mo.wings[i].localRotation = Quaternion.Euler(0, 0, -s * Mathf.Lerp(152f - j * 9f, 58f + j * 15f, wingK) - s * Mathf.Sin(Time.time * 1.7f + j * 0.35f) * 2.2f); mo.wings[i].localScale = Vector3.one * Mathf.Lerp(0.74f, 1f, wingK); }   // 해의 날개: 평소에는 접히고 2페이즈에 펼쳐짐
             mo.cape.localRotation = Quaternion.Lerp(mo.cape.localRotation, Quaternion.Euler(Mathf.Clamp(transform.InverseTransformDirection(cc.velocity).z * 2.2f, -4f, 26f) + Mathf.Sin(Time.time * 2.2f) * 1.6f, 0, 0), G.Damp(6f, dt));
             for (int i = 0; i < loans.Count; i++) { if (!loans[i]) continue; float a = Time.time * 1.6f + i * Mathf.PI * 2f / Mathf.Max(loans.Count, 1); var p = M.player.transform.position + new Vector3(Mathf.Cos(a) * 1.25f, 1.15f + Mathf.Sin(Time.time * 3f + i) * 0.08f, Mathf.Sin(a) * 1.25f); loans[i].position = Vector3.Lerp(loans[i].position, p, G.Damp(9f, dt)); }
         }

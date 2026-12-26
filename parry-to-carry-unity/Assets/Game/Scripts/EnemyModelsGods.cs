@@ -9,7 +9,7 @@ namespace Ptc
         public class GodParts : SandParts
         {
             public Limb FR, FL; public readonly List<Limb> limbs = new List<Limb>(); public Transform ring, gR, gL, sword, cape;
-            public readonly List<Transform> blades = new List<Transform>();
+            public readonly List<Transform> blades = new List<Transform>(), wings = new List<Transform>();
         }
 
         static readonly Color SET_FUR = G.C("454068"), SET_DARK = G.C("34304f");
@@ -45,8 +45,13 @@ namespace Ptc
             o.R = MakeLimb(g, 1f, V(0.35f, 0.95f, 0), V(0.42f, 0.8f, 0.4f), 0.085f, fur); o.L = MakeLimb(g, -1f, V(0.35f, 0.95f, 0), V(0.36f, 0.88f, 0.5f), 0.085f, fur);
             foreach (var l in new[] { o.R, o.L }) { Ball(l.t, 0.115f, 0.11f, 0.12f, fur, Vector3.zero); Ring(l.t, 0.09f, 0.135f, E_GOLD, V(0, 0, -0.1f), Quaternion.Euler(90f, 0, 0), 1f, true); }
             o.gR = Gauntlet(o.R.t, o.glow, 1f); o.gL = Gauntlet(o.L.t, o.glow, 1f);
-            var rg = o.ring = Toon.Node(g, "ring", V(0, 1.06f, -0.34f)).transform; Ring(rg, 0.5f, 0.6f, E_GOLD, Vector3.zero, Quaternion.Euler(90f, 0, 0), 1f, true);
-            for (int i = 0; i < 8; i++) { var q = Quaternion.Euler(0, 0, i * 45f); var s = Add(rg, Toon.Cyl(0f, i % 2 == 0 ? 0.075f : 0.05f, i % 2 == 0 ? 0.26f : 0.16f, 6), i % 2 == 0 ? E_GOLD : E_TEAL, q * V(0, 0.68f, 0)); s.localRotation = q; }
+            // 왼쪽 어깨의 작은 덧댐 · 두 귀 사이의 해 · 허리에서 길게 휘날리는 두 갈래 천
+            Ball(g, 0.165f, 0.13f, 0.17f, E_TEAL, V(-0.385f, 1.0f, 0)); Ring(g, 0.13f, 0.175f, E_GOLD, V(-0.395f, 0.955f, 0), Quaternion.Euler(0, 0, 18f), 1f, true);
+            Ball(o.head, 0.1f, 0.1f, 0.045f, G.C("ff8a3c"), V(0, 0.4f, 0.02f)); Ring(o.head, 0.095f, 0.14f, E_GOLD, V(0, 0.4f, 0.02f), Quaternion.Euler(90f, 0, 0), 1f, true);
+            var cp = o.cape = Toon.Node(g, "sash", V(0, 0.56f, -0.2f)).transform;
+            foreach (float sd in new[] { 1f, -1f }) { float s1 = sd; Matte(Add(cp, Get("st_sash" + sd, () => Cloth(9, 22, 0.02f, (x, q) => V(s1 * (0.13f + 0.2f * q) + x * Mathf.Lerp(0.085f, 0.15f, q), -0.5f * q, -0.06f - 1.0f * Mathf.Pow(q, 0.9f) + 0.05f * Mathf.Sin(q * 9f + s1)))), sd > 0f ? G.C("c8483c") : G.C("2a9c94"), Vector3.zero)); }
+            var rg = o.ring = Toon.Node(g, "ring", V(0, 1.12f, -0.36f)).transform; Ring(rg, 0.62f, 0.75f, E_GOLD, Vector3.zero, Quaternion.Euler(90f, 0, 0), 1f, true); Ring(rg, 0.5f, 0.55f, E_TEAL, Vector3.zero, Quaternion.Euler(90f, 0, 0), 1f);
+            for (int i = 0; i < 12; i++) { bool big = i % 3 == 0; var q = Quaternion.Euler(0, 0, i * 30f); var s = Add(rg, Toon.Cyl(0f, big ? 0.1f : 0.05f, big ? 0.4f : 0.18f, 6), big ? E_GOLD : E_TEAL, q * V(0, big ? 0.92f : 0.82f, 0)); s.localRotation = q; }
             o.limbs.AddRange(new[] { o.R, o.L, o.FR, o.FL });
             if (gold) { foreach (var r in g.GetComponentsInChildren<MeshRenderer>()) { r.sharedMaterial = gold; r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; } o.glow.Clear(); o.eyes.Clear(); }
             foreach (var l in o.limbs) l.Step(9f); return o;

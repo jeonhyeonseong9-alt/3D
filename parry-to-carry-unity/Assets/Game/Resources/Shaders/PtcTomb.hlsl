@@ -6,6 +6,7 @@
 
 #include "PtcDome.hlsl"
 float _PtcEcl;       // 일식 · 결투(0~1): 하늘과 벽이 보랏빛으로 어두워짐
+float4 _PtcGod;      // 보스의 신전 광장: x 켜짐(북쪽 벽이 크게 트이고 해가 한가운데), y 저녁놀(세트)
 float _PtcSkyOpen;   // 0 천장이 덮임, 1 천장이 무너져 하늘이 보임(보스 2페이즈)
 
 #define TWH 26.0     // 곧은 벽의 높이(반쪽 너비 80 기준)
@@ -50,8 +51,14 @@ half3 Desert(float3 rd, float aa)
     float az = atan2(rd.x, rd.z), el = rd.y / max(length(rd.xz), 1e-3);
     half3 c = lerp(DS3(255, 226, 150), DS3(255, 186, 88), (half)smoothstep(0.02, 0.30, el)); c = lerp(c, DS3(226, 128, 74), (half)smoothstep(0.26, 1.2, el));
     // 해: 출발할 때 바라보는 북쪽에서 조금 오른쪽. 딱 끊긴 세 겹의 원
-    float sd = length(float2((az - 0.26) * cos(atan(el)), el - 0.20));
-    c = lerp(c, half3(1.0, 0.86, 0.50), (1.0h - Ov(sd, 0.21, aa)) * 0.35h); c = lerp(c, half3(1.0, 0.90, 0.58), (1.0h - Ov(sd, 0.145, aa)) * 0.55h); c = lerp(c, half3(1.25, 1.16, 0.92), 1.0h - Ov(sd, 0.088, aa));
+    float2 sq = float2((az - 0.26 * (1.0 - _PtcGod.x)) * cos(atan(el)), el - 0.20 - 0.09 * _PtcGod.x); float sd = length(sq);
+    if (_PtcGod.x > 0.5)
+    {
+        c = lerp(c, lerp(DS3(255, 128, 56), DS3(132, 34, 58), (half)smoothstep(0.02, 0.62, el)), 0.94h * (half)_PtcGod.y);
+        c *= lerp(half3(1.0, 0.90, 0.66), half3(1, 1, 1), (half)_PtcGod.y);
+        float ry = abs(frac(atan2(sq.x, sq.y) * 2.8647890 + _Time.y * 0.012) - 0.5); c *= 1.0h + 0.16h * Ov(ry, 0.25, 0.02) * (half)smoothstep(1.3, 0.2, sd); sd *= 0.56;   // 해에서 뻗는 넓은 빛살 · 두 배 큰 해
+    }
+    c = lerp(c, half3(1.0, 0.86, 0.50) * lerp(half3(1, 1, 1), half3(1.0, 0.52, 0.42), (half)_PtcGod.y), (1.0h - Ov(sd, 0.21, aa)) * 0.35h); c = lerp(c, half3(1.0, 0.90, 0.58) * lerp(half3(1, 1, 1), half3(1.0, 0.62, 0.42), (half)_PtcGod.y), (1.0h - Ov(sd, 0.145, aa)) * 0.55h); c = lerp(c, lerp(half3(1.25, 1.16, 0.92), half3(1.25, 0.86, 0.40), (half)_PtcGod.y), 1.0h - Ov(sd, 0.088, aa));
     // 구름 몇 줄
     float cl = Dn(float2(az * 7.0 + _Time.y * 0.01, el * 46.0)); c = lerp(c, half3(1.0, 0.95, 0.80), (half)smoothstep(0.66, 0.70, cl) * (half)smoothstep(0.10, 0.2, el) * (half)smoothstep(0.62, 0.42, el) * 0.55h);
     // 멀고 가까운 피라미드 두 줄: 빛 받는 면과 그늘진 면
@@ -122,8 +129,18 @@ half3 TombColor(float3 ro, float3 rd)
         float top = 0.905 - _PtcSkyOpen * (0.86 + 0.16 * (Dn(float2(u * 0.10 + side * 7.0, 2.0)) - 0.5) + 0.05 * (Dn(float2(u * 0.5, 9.0)) - 0.5)); half hole = Ov(fy, top, aa / 122.0);
         half3 sky = _PtcSkyOpen > 0.01 ? Desert(rd, pix) : half3(1.25, 1.10, 0.76); c = lerp(c, T_INK, Ln((fy - top) * 122.0, 0.35, aa) * 0.8h); c = lerp(c, sky, hole); open = hole; g += T_GOLD * 0.35h * (half)exp(-max(top - fy, 0.0) * 9.0) * (1.0h - hole);
     }
+    if (_PtcGod.x > 0.5)
+    {
+        c *= lerp(0.58h, 1.0h, open);
+        if (side < 0.5)   // 북쪽: 벽과 비스듬한 천장까지 크게 트인 창
+        {
+            float aa = pix * t * 1.8, d = max(abs(u) - (47.0 - p.y * 0.36), p.y - 66.0); half3 fr = d < 1.4 ? T_IVORY : d < 2.8 ? T_GOLD : d < 4.6 ? T_TEAL : T_CLAY; c = lerp(fr * 0.7h, c, Ov(d, 6.0, aa));
+            c = lerp(c, T_INK, max(max(Ln(d - 6.0, 0.14, aa), Ln(d - 4.6, 0.10, aa)), max(Ln(d - 2.8, 0.10, aa), Ln(d - 1.4, 0.10, aa))) * 0.8h); half o1 = 1.0h - Ov(d, 0.0, aa); c = lerp(c, Desert(rd, pix), o1); open = max(open * (half)step(6.0, d), o1); sil *= 1.0h - o1; g *= 1.0h - o1; c = lerp(c, T_INK, Ln(d, 0.16, aa) * 0.85h);
+        }
+    }
     c *= lerp(1.0h, 0.42h, _PtcMood); c = lerp(c, dot(c, half3(0.3h, 0.59h, 0.11h)) * half3(0.44h, 0.36h, 0.78h), (half)_PtcEcl * 0.86h); g *= 1.0h - 0.7h * (half)_PtcEcl;
     float y = p.y * k + _PtcDome.w; half fg = HazeAt(t * k, y); fg *= 1.0h - 0.86h * open;   // 문 너머의 환한 풍경은 안개를 더 뚫고 보임
+    fg *= 1.0h - 0.75h * (half)_PtcGod.x * open;   // 신전 광장의 하늘은 안개에 바래지 않음
     return lerp(c, HazeCol(y) * (1.0h - (half)_PtcDomeK.y * sil), fg) + g * fg * lerp(1.0h, 0.5h, _PtcMood);
 }
 

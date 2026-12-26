@@ -33,6 +33,12 @@ namespace Ptc
             // 등 뒤의 해 고리와 열두 칼날(2페이즈에 나타남)
             var rg = o.ring = Toon.Node(g, "ring", V(0, 1.2f, -0.44f)).transform; Ring(rg, 0.58f, 0.7f, E_GOLD, Vector3.zero, Quaternion.Euler(90f, 0, 0), 1f, true); for (int i = 0; i < 12; i++) { var q = Quaternion.Euler(0, 0, i * 30f + 15f); Add(rg, Toon.Cyl(0f, 0.05f, 0.15f, 6), E_GOLD, q * V(0, 0.75f, 0)).localRotation = q; }
             for (int i = 0; i < 12; i++) { var q = Quaternion.Euler(0, 0, i * 30f); var b = Toon.Node(rg, "blade", q * V(0, 0.95f, 0)).transform; b.localRotation = q; ShortBlade(b); b.localScale = Vector3.zero; o.blades.Add(b); }
+            // 해에서 뻗는 두 날개(여섯 깃 × 2). 각도는 RamesBoss.Pose가 정함
+            foreach (float s in new[] { 1f, -1f }) for (int i = 0; i < 6; i++)
+            {
+                float L = 1.5f - i * 0.13f; int k = i; var f = Toon.Node(g, "wing", V(0.2f * s, 1.12f, -0.52f - i * 0.012f)).transform; o.wings.Add(f);
+                Add(f, Get("rm_fea" + i, () => Slab(0.014f, -0.05f, 0.3f, 0.05f, 0.3f, 0.13f, L * 0.72f, 0.09f, L * 0.94f, 0f, L, -0.09f, L * 0.94f, -0.13f, L * 0.72f)), E_GOLD, Vector3.zero); Add(f, Get("rm_feb" + i, () => Slab(0.018f, -0.045f, L * 0.6f, 0.045f, L * 0.6f, 0.075f, L * 0.78f, 0f, L * 0.92f, -0.075f, L * 0.78f)), i % 2 == 0 ? E_TEAL : E_CLAY, Vector3.zero, false);
+            }
             // 팔 · 건틀릿 · 대검
             o.R = MakeLimb(g, 1f, V(0.46f, 1.02f, 0), V(0.62f, 0.72f, 0.3f), 0.1f, fur); o.L = MakeLimb(g, -1f, V(0.46f, 1.02f, 0), V(0.6f, 0.66f, 0.2f), 0.1f, fur);
             foreach (var l in new[] { o.R, o.L }) { Ball(l.t, 0.135f, 0.13f, 0.14f, E_GOLD, Vector3.zero); Ring(l.t, 0.11f, 0.17f, E_TEAL, V(0, 0, -0.12f), Quaternion.Euler(90f, 0, 0), 1f, true); }
