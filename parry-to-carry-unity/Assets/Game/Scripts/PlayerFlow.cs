@@ -22,8 +22,19 @@ namespace Ptc
         /// 유수공격을 휘둘렀고 아직 닿기 전
         public bool FlowSwing => atkT >= 0f && atkHitT > 0f && atkKind >= K_SLASH;
 
-        /// 유수검: 평타 · 흘려베기를 휘두르기 시작한 뒤 0.15초 동안 회피와 같은 판정
-        public bool SwingEvade => Flow.On && atkT >= 0f && atkT - atkT0 < Flow.SWING_EVADE * atkRate && atkKind != K_STAB;
+        /// 유수검: 평타 · 흘려베기를 휘두르기 시작한 뒤 잠깐 회피와 같은 판정
+        public bool SwingEvade => Flow.On && atkT >= 0f && atkKind != K_STAB
+            && (atkKind == K_SLASH ? atkT - atkT0 < Flow.SLASH_EVADE * atkRate : swingLive && atkT - atkT0 < Flow.SWING_EVADE * atkRate);
+        bool swingLive, swingCaught;   // 이번 평타에 판정이 있음 · 지난 평타가 공격을 받아 냄
+        float swingAt = -9f;           // 지난 평타를 시작한 때(게임 시간)
+
+        /// 평타 시작: 지난 평타가 공격을 받아 냈거나 SWING_REST만큼 쉬었을 때만 회피 판정이 붙음
+        void FlowSwingStart()
+        {
+            swingLive = swingCaught || Time.time - swingAt >= Flow.SWING_REST;
+            swingCaught = false; swingAt = Time.time;
+        }
+        public void SwingCaught() { if (dodgeT <= 0f) swingCaught = true; }
 
         /// 공격이 닿았는지 볼 때 쓰는 자리. 회피패링 중이면 회피를 시작한 자리가 더 가까울 때 그 자리로 봄
         /// (제자리에 있었으면 맞았을 공격을 회피로 받아 낸 것).

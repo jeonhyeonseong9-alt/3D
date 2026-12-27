@@ -492,6 +492,7 @@ namespace Ptc
         void BeginSwing(float t0, float rate)
         {
             atkRate = rate;
+            if (atkKind < K_SLASH) FlowSwingStart();
             poseT = -1f;
             EndTrail();
             atkT0 = t0;
