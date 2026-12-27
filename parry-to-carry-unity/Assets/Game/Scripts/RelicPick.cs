@@ -53,7 +53,8 @@ namespace Ptc
         }
 
         /// 화면이 옆으로 길거나 좁아도 다 들어오게 줄이는 배율
-        float Fit { get { var r = ((RectTransform)transform).rect; return Mathf.Min(1f, r.height / 1060f, r.width / 1560f); } }
+        float Fit { get { var r = ((RectTransform)transform).rect; return Mathf.Min(1f, r.height / 1060f, r.width / wide); } }
+        float wide = 1560f;   // 카드가 다 들어가는 데 필요한 폭
 
         const float CARD_W = 340f, CARD_H = 580f;
 
@@ -84,6 +85,7 @@ namespace Ptc
             int n = offer.Count, rows = 0;
             foreach (var s in steppers ?? new List<Stepper>()) rows = Mathf.Max(rows, s.row + 1);
             float gap = n >= 4 ? 26f : 44f, y = rows > 0 ? 226f : 268f, x0 = 960f - (CARD_W * n + gap * (n - 1)) * 0.5f;
+            wide = Mathf.Max(1560f, CARD_W * n + gap * (n - 1) + 60f);
             for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (CARD_W + gap), y));
             // 고르기 줄: 카드 아래 가운데에 나란히
             const float SW = 330f, SG = 36f;
@@ -215,6 +217,7 @@ namespace Ptc
                 else if (kb.digit2Key.wasPressedThisFrame) Pick(1);
                 else if (kb.digit3Key.wasPressedThisFrame) Pick(2);
                 else if (kb.digit4Key.wasPressedThisFrame) Pick(3);
+                else if (kb.digit5Key.wasPressedThisFrame) Pick(4);
             }
             if (m.botOn && openT > 1.2f) Pick(botPrefer >= 0 && botPrefer < infos.Count && !infos[botPrefer].locked ? botPrefer : infos.FindIndex(c => !c.locked));   // 봇: 잠깐 보여 준 뒤 정해 둔 카드 또는 고를 수 있는 첫 카드
         }

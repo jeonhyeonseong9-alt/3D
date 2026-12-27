@@ -180,7 +180,7 @@ namespace Ptc
         public static Sprite Emblem(string id)
         {
             var li = Lineage.Of(id);
-            var c = li != null ? li.color : G.C("ff7a9a");
+            var c = li != null ? li.color : id == Lineage.BASIC ? G.C("cfc6ff") : G.C("ff7a9a");
             var pale = Color.Lerp(c, Color.white, 0.75f);
             return Bake("emb_" + id, 160, 160, 2f, 0f, () =>
             {
@@ -198,6 +198,16 @@ namespace Ptc
                 if (id == Lineage.FLOW)
                     return new[] { F(Curve(x, y + 4f, s, -1.05f, 0.68f, -0.9f, -0.65f, 0f, -1.15f, 0.72f, -0.55f, 0.2f, -0.6f, -0.05f, -0.15f, 0.35f, 0.12f, 0.6f, 0.28f, 0.8f, 0.2f, 1.05f, 0.05f, 1.05f, 0.3f, 1.05f, 0.5f, 1.05f, 0.68f), c, w),
                         F(Curve(x, y + 4f, s, -0.72f, 0.4f, -0.62f, -0.2f, -0.35f, -0.52f, 0f, -0.66f, -0.22f, -0.42f, -0.45f, -0.1f, -0.52f, 0.4f, -0.58f, 0.46f, -0.66f, 0.46f, -0.72f, 0.4f), pale) };
+                if (id == Lineage.BASIC)   // 기본 검: 비스듬히 세운 칼 한 자루
+                {
+                    List<Vector2> Q(params float[] p)
+                    {
+                        var g = new List<Vector2>();
+                        for (int k = 0; k < p.Length; k += 2) g.Add(new Vector2(x + (p[k] - p[k + 1]) * 0.7071f, y + (p[k] + p[k + 1]) * 0.7071f));
+                        return g;
+                    }
+                    return new[] { F(Q(-7, 34, 7, 34, 7, 62, -7, 62), G.C("8a6bd8"), w), F(Q(-12, 30, 0, -70, 12, 30), Color.white, w), F(Q(0, -52, 7, 28, 0, 28), c), F(Q(-27, 24, 27, 24, 27, 36, -27, 36), G.C("ffd45c"), w) };
+                }
                 return new[] { F(HeartPath(x, y, s), c, w), F(Band(x - s * 0.42f, y - s * 0.22f, s * 0.24f, 4f, 170, 265), pale) };   // 회복
             });
         }

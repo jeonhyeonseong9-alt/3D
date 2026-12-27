@@ -211,7 +211,7 @@ namespace Ptc
         public bool HasEngr(string id) => engr.Contains(id);
         public bool Resonance => lineage != null && engr.Count >= Lineage.RES_NEED;
 
-        /// 출발: 계열 4개 중 하나(준비된 계열만 고를 수 있음)
+        /// 출발: 계열 4개 중 하나, 또는 계열 없이 기본 검(사용자 2026-12-28)
         void OpenLineagePick()
         {
             var cs = new List<RelicPick.CardInfo>();
@@ -221,6 +221,9 @@ namespace Ptc
                 cs.Add(new RelicPick.CardInfo { kind = li.role, name = li.name, emblem = id, color = li.color, locked = !li.ready,
                     desc = li.rule, lockText = "준비 중" });
             }
+            var plain = G.C("cfc6ff");
+            cs.Add(new RelicPick.CardInfo { kind = "계열 없이 기본 능력만", name = "기본 검", emblem = Lineage.BASIC, color = plain,
+                desc = "평타 · 강화 평타 · 회전베기와 패링 · 회피만으로 싸웁니다. 계열 능력과 각인이 없고, 상자에서는 늘 회복 물약이 나옵니다." });
             // 출발 층: 스테이지 1~2, 층 1~6(6 = 보스)
             var steps = new List<RelicPick.Stepper>
             {
@@ -238,6 +241,14 @@ namespace Ptc
             pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
             {
                 if (pickFloor != floor) { floor = pickFloor; EnterFloor(); }   // 출발 층을 바꿨으면 그 층에서 시작
+                if (i >= Lineage.ORDER.Length)   // 기본 검: 계열 없음(각인 · 혈인 시험 설정은 무시)
+                {
+                    lineage = null;
+                    player.ApplyLineageLook(null);
+                    hud.Banner("기본 검", "계열 없이 기본 능력만", plain, 1.2f);
+                    if (botOn) Debug.Log("PTC_ENGR lineage=basic");
+                    return;
+                }
                 lineage = Lineage.ORDER[i];
                 var li = Lineage.LIST[lineage];
                 for (int n = 0; n < Mathf.Min(pickEngr, li.engr.Length); n++) if (!engr.Contains(li.engr[n])) engr.Add(li.engr[n]);   // 목록 앞에서부터
@@ -247,7 +258,7 @@ namespace Ptc
                 hud.Banner(li.name, li.role, li.color, 1.2f);
                 if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
             }, steps);
-            pick.botPrefer = botLineage != null ? System.Array.IndexOf(Lineage.ORDER, botLineage) : -1;   // 봇 테스트: 고를 계열을 정할 수 있음
+            pick.botPrefer = botLineage == Lineage.BASIC ? Lineage.ORDER.Length : botLineage != null ? System.Array.IndexOf(Lineage.ORDER, botLineage) : -1;   // 봇 테스트: 고를 계열을 정할 수 있음
         }
 
         static bool EngrFloorOk(int f) => StageOf(f) <= 2 && SubOf(f) < FLOORS_PER_STAGE;   // 1-1~2-5(보스 층 제외)

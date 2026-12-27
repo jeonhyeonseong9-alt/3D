@@ -15,6 +15,8 @@ namespace Ptc
 
         public const string ECHO = "echo", BLOOD = "blood", CLOCK = "clock", FLOW = "flow";
         public static readonly string[] ORDER = { ECHO, BLOOD, CLOCK, FLOW };
+        /// 출발 카드의 다섯째 「기본 검」: 계열 없이 시작(GameMain.lineage = null). 카드 문양 · 봇 설정(botLineage)에만 쓰는 이름.
+        public const string BASIC = "basic";
 
         // 메아리 각인
         public const string E_FAN = "echo_fan", E_QUAKE = "echo_quake", E_PULL = "echo_pull", E_WIDE = "echo_wide";
