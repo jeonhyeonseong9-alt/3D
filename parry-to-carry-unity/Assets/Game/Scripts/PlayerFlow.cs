@@ -26,13 +26,13 @@ namespace Ptc
         public bool SwingEvade => Flow.On && atkT >= 0f && atkKind != K_STAB
             && (atkKind == K_SLASH ? atkT - atkT0 < Flow.SLASH_EVADE * atkRate : swingLive && atkT - atkT0 < Flow.SWING_EVADE * atkRate);
         bool swingLive, swingCaught;   // 이번 평타에 판정이 있음 · 지난 평타가 공격을 받아 냄
-        float swingAt = -9f;           // 지난 평타를 시작한 때(게임 시간)
+        float swingAt = -9f;           // 지난 평타를 시작한 때(플레이어 시간)
 
         /// 평타 시작: 지난 평타가 공격을 받아 냈거나 SWING_REST만큼 쉬었을 때만 회피 판정이 붙음
         void FlowSwingStart()
         {
-            swingLive = swingCaught || Time.time - swingAt >= Flow.SWING_REST;
-            swingCaught = false; swingAt = Time.time;
+            swingLive = swingCaught || time - swingAt >= Flow.SWING_REST;
+            swingCaught = false; swingAt = time;
         }
         public void SwingCaught() { if (dodgeT <= 0f) swingCaught = true; }
 
@@ -41,7 +41,7 @@ namespace Ptc
         public Vector3 ParrySpot(Vector3 src)
         {
             var now = transform.position;
-            if (!Flow.Evading(this) || dodgeT <= 0f) return now;
+            if (dodgeT <= 0f || !(Flow.Evading(this) || Flow.On && Flow.on)) return now;   // 유수 중에는 피하기 성공을 볼 때 씀(무적이라 맞지는 않음)
             return (dodgeFrom - src).sqrMagnitude < (now - src).sqrMagnitude ? dodgeFrom : now;
         }
 

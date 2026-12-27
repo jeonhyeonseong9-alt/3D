@@ -281,7 +281,7 @@ namespace Ptc
 
         void Update()
         {
-            float dt = Time.deltaTime;
+            float dt = Time.deltaTime / Flow.WorldK;   // 유수 슬로우 중에도 플레이어는 원래 빠르기
             if (dt <= 0f) return;
             time += dt;
             if (hp <= 0) { UpdatePose(dt); return; }
@@ -785,6 +785,7 @@ namespace Ptc
 
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
+            if (dodgeT > 0f && !ignoreDodge) Flow.Dodged(this);
             if (((dodgeT > 0f || SwingEvade) && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
             int guard = Clock.Guard(this);   // 태엽 방어: 다 모은 차징이 풀리며 1칸 덜 아픔

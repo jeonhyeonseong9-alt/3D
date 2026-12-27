@@ -10,6 +10,7 @@ namespace Ptc
     ///   흘려베기가 맞을 때마다 파문 +1. 파문 3개면 우클릭이 파문찌르기(모자라면 아무 일도 없음, 패링 · 회피패링 불가).
     ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
     /// 평타 · 흘려베기를 휘두르기 시작한 뒤 잠깐(평타 0.1초 · 흘려베기 0.15초)도 회피와 같은 판정(사용자 2026-12-27): 유수 밖이면 회피패링, 유수 중이면 무적.
+    /// 유수 중의 회피로 공격을 피하면 3초(실제 시간) 동안 나만 빼고 모두 느려짐(사용자 2026-12-27). 다시 피하면 3초로 다시 셈.
     /// 유수가 끝나는 순간 남은 충전 · 파문은 바로 0(사용자 2026-12-25). 유수에 들어가려고 회피패링으로 받은 충전 · 파문만 4초 남음.
     /// 각인: 긴 물길(회피 거리 +20%) · 불어나는 물(유수에서 흘려베기를 맞힐 때마다 다음 흘려베기 +2, 최대 +10)
     ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(언제나 이동 속도 +40%, 사용자 2026-12-27).
@@ -22,6 +23,7 @@ namespace Ptc
         public const float SWING_EVADE = 0.1f, SLASH_EVADE = 0.15f; // 평타 · 흘려베기를 휘두르기 시작한 뒤 회피 판정이 남는 시간
         public const float SWING_REST = 0.6f;                       // 아무것도 못 받아 낸 평타 뒤 이만큼 안에 다시 친 평타에는 판정이 없음(연타로 막기 방지)
         public const float KEEP = 4f;                               // 유수 밖에서 받은 충전 · 파문이 남는 시간
+        public const float SLOW_TIME = 3f, SLOW_K = 0.5f;           // 유수 중 회피 성공: 세상이 느려지는 시간(실제 시간) · 빠르기
         public const int RIPPLE_MAX = 3, SWELL = 2, SWELL_MAX = 10;
         public const float LONG_K = 1.2f, RAPID_K = 1.4f, WET_R = 0.9f;
         public static readonly Vector2Int DMG_SLASH = new Vector2Int(11, 15), DMG_STAB = new Vector2Int(35, 47), DMG_WET = new Vector2Int(7, 9);
@@ -32,6 +34,9 @@ namespace Ptc
         public static float limit, limitMax;  // 유수: 다음 행동까지 남은 시간
         public static int chain;              // 이번 유수에서 이어 간 흘려베기 수(기록용)
         static float slashT, rippleT;         // 유수 밖에서 받은 충전 · 파문이 사라지기까지
+        static float slowT; static bool dodged;   // 남은 슬로우 · 이번 회피로 이미 공격을 피함
+        /// 지금 세상의 빠르기(1 = 보통). 플레이어는 이만큼 나눠서 원래 빠르기로 움직임
+        public static float WorldK { get; private set; } = 1f;
         static bool swingIn;                  // 지금 휘두르는 유수공격이 유수 중에 시작됨
         static bool evade;                    // 유수 밖에서 시작한 회피(회피패링이 됨)
         static readonly HashSet<Enemy> wet = new HashSet<Enemy>();   // 이번 회피에서 잔물결이 이미 닿은 적
@@ -45,7 +50,7 @@ namespace Ptc
         public static float SpeedMul => On && M.HasEngr(Lineage.F_RAPID) ? RAPID_K : 1f;
 
         public static void ResetRun() { EnterFloor(); }
-        public static void EnterFloor() { Clear(); evade = false; wet.Clear(); FlowFx.FeetOff(); }
+        public static void EnterFloor() { Clear(); evade = false; SlowOff(); wet.Clear(); FlowFx.FeetOff(); }
 
         static void Clear() { on = false; slash = false; ripple = swell = chain = 0; limit = 0f; slashT = rippleT = 0f; }
 
@@ -54,6 +59,7 @@ namespace Ptc
         public static void OnDodge(Player p)
         {
             if (!On) return;
+            dodged = false;
             evade = !on;   // 유수 중의 회피는 그냥 무적 구르기
             if (!on) return;
             slash = true;
@@ -66,6 +72,7 @@ namespace Ptc
         /// 회피하는 동안 공격이 닿음: 유수 밖에서 시작한 회피면 회피패링(노란 강공격은 공명 「수룡」이 있어야)
         public static bool TryEvade(Player p, Vector3 from, bool heavy)
         {
+            Dodged(p);
             if (!Evading(p) || (heavy && !M.Resonance)) return false;
             p.SwingCaught();
             if (!p.FlowSwing) { slash = true; slashT = KEEP; }   // 흘려베기를 휘두르다 받아 냈으면 그 베기가 이미 충전을 쓰는 중이라 더 주지 않음
@@ -76,6 +83,29 @@ namespace Ptc
             if (M.botOn) Debug.Log($"PTC_FLOW evade heavy={heavy} ripple={ripple}");
             return true;
         }
+
+        /// 유수 중 회피하는 동안 공격이 닿음 = 피하기 성공: 다음 공격을 대비하게 세상이 느려짐(한 번 구를 때 한 번)
+        public static void Dodged(Player p)
+        {
+            if (!On || !on || dodged || p.dodgeT <= 0f || Blocked) return;
+            dodged = true; slowT = SLOW_TIME;
+            M.stats["flow_slow"]++;
+            FlowFx.Evade(p, false);
+            Sfx.Play("glint", 0.8f, -5f);
+            if (M.botOn) Debug.Log("PTC_FLOW slow");
+        }
+
+        /// 매 프레임(실제 시간, 멈춤 화면 제외): 0.1초 만에 느려지고 끝날 때 0.35초에 걸쳐 돌아옴
+        public static float SlowStep(float rd)
+        {
+            if (slowT > 0f && (!On || Blocked || M.state != "play" || M.player.hp <= 0)) slowT = 0f;
+            slowT = Mathf.Max(slowT - rd, 0f);
+            bool slow = slowT > 0.35f;
+            WorldK = Mathf.MoveTowards(WorldK, slow ? SLOW_K : 1f, rd * (1f - SLOW_K) / (slow ? 0.1f : 0.35f));
+            return WorldK;
+        }
+
+        public static void SlowOff() { slowT = 0f; WorldK = 1f; dodged = false; }
 
         // ───────── 유수공격
 

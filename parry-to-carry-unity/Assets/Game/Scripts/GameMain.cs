@@ -68,7 +68,7 @@ namespace Ptc
             QualitySettings.vSyncCount = 1;
             Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
             foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal", "clock_stop", "clock_held", "clock_fast", "clock_wound", "clock_guard", "clock_back",
-                "clock_dagger", "clock_cut", "clock_knife_dmg", "clock_dial", "clock_dial_dmg", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_chain" }) stats[k] = 0;
+                "clock_dagger", "clock_cut", "clock_knife_dmg", "clock_dial", "clock_dial_dmg", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_slow", "flow_chain" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -793,7 +793,7 @@ namespace Ptc
         void LateUpdate()
         {
             float rd = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
-            float dt = Time.deltaTime;
+            float dt = Time.deltaTime / Flow.WorldK;   // 유수 슬로우 중에도 카메라는 플레이어를 원래 빠르기로 따라감
             // 녹타가 공중에 뜨면 카메라가 올려다보며(조금 위 · 앞으로) 녹타와 플레이어를 함께 담음
             float air = boss != null && state == "play" ? boss.AirK : 0f;
             if (air > 0f) { var hb = boss.transform.position - player.transform.position; camAirOff = new Vector3(hb.x * 0.25f, boss.transform.position.y * 0.85f, hb.z * 0.25f); }
@@ -1089,17 +1089,19 @@ namespace Ptc
         {
             if (Paused) { Time.timeScale = 0f; return; }
             float sf = SlowFactor();
-            float ts = sf;
+            float fk = Flow.SlowStep(Time.unscaledDeltaTime);   // 유수검: 유수 중 회피 성공
+            float ts = sf * fk;
             if (Time.realtimeSinceStartup < hsEnd) ts = Mathf.Min(ts, 0.02f);
             Time.timeScale = ts;
             float deep = Mathf.Clamp01((1f - sf) / (1f - SLOW_MIN));
+            deep = Mathf.Max(deep, (1f - fk) / (1f - Flow.SLOW_K) * 0.6f);
             Sfx.speed = Mathf.Lerp(1f, 0.7f, deep);
             hud.SetSlow(deep);
         }
 
         void ResetTime()
         {
-            hsEnd = 0f; slowStart = -1f;
+            hsEnd = 0f; slowStart = -1f; Flow.SlowOff();
             Time.timeScale = 1f; Sfx.speed = 1f;
         }
 
