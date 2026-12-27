@@ -53,6 +53,10 @@ namespace Ptc
         // ───────── 맞는 자리: 기절해 엎어졌을 때의 얼굴, 그리고 땅에 박힌 주먹. 그 밖에는 닿지 않음
 
         bool head, bounced; public override bool OutOfReach => parked;
+        public override Vector3 MarkPos => !god ? AimPoint : god.Down ? god.HeadC + Vector3.up * 4f : Vector3.Lerp(god.Heart, god.Face, 0.45f);
+        public override float MarkSize => god && god.Down ? 5f : 11f;
+        public override bool EasyMark => true;   // 때릴 틈이 짧아 평타만 맞혀도 울림이 터짐(사용자 2026-12-28)
+        public override void Echoed(float k) { if (god) god.jolt = Mathf.Max(god.jolt, k); }
         void Park() { parked = true; if (stuck) radius -= THICK; stuck = false; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
         void At(Vector3 c) { parked = false; transform.position = new Vector3(c.x, 0f, c.z); cc.enabled = true; }
         public override void TakeDamage(int dmg, Vector3 dir, bool big) { if (parked && !direct) return; base.TakeDamage(dmg, dir, big); knock = Vector3.zero; if (head && big && god) god.jolt = Mathf.Max(god.jolt, 0.45f); }

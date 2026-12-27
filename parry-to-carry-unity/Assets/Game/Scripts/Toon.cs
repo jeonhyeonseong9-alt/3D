@@ -28,6 +28,9 @@ namespace Ptc
         public static Shader SignalShader => _signal ? _signal : (_signal = Load("Ptc/Signal"));
         public static Shader WordShader => _word ? _word : (_word = Load("Ptc/ComicWord"));
 
+        static Shader _echoWall;
+        public static Shader EchoWallShader => _echoWall ? _echoWall : (_echoWall = Load("Ptc/EchoWall"));
+
         static Shader Load(string n)
         {
             var s = Shader.Find(n);

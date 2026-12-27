@@ -132,7 +132,7 @@ namespace Ptc
                 linIcon.sprite = UiArt.Emblem(m.lineage);
                 string hex = ColorUtility.ToHtmlStringRGB(Color.Lerp(li.color, Color.white, 0.15f));
                 linName.text = $"<color=#{hex}>{li.name}</color>  각인 {m.engr.Count}/{li.engr.Length}";
-                if (m.lineage == Lineage.ECHO && m.Resonance) { label = li.resName; have = m.resCount; max = Echo.RES_EVERY; }
+                if (m.lineage == Lineage.ECHO && m.Resonance) { label = li.resName; have = m.resCount; max = Echo.RES_EVERY; if (m.boss != null && !m.boss.dead && m.boss.echoMark > 0) note = $"새긴 울림 {m.boss.echoMark}/{Echo.MARK_MAX}"; }
                 else if (m.Resonance) note = $"공명 {li.resName}";
                 if (m.lineage == Lineage.BLOOD)
                 {

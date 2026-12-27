@@ -21,6 +21,12 @@ namespace Ptc
         public virtual bool AboutToAct => false;     // 곧 공격을 고름(봇이 미리 기를 모으는 때)
         public virtual bool OutOfReach => false;     // 지금은 때릴 수 없는 자리에 있음(거신)
         public virtual bool Scene => false;          // 연출 구간(태엽 정지를 못 씀)
+        // 메아리 공명파가 새긴 울림(EchoResonance.cs)
+        public int echoMark;
+        public virtual Vector3 MarkPos => AimPoint;      // 고리가 뜨는 자리
+        public virtual float MarkSize => 1.9f;
+        public virtual bool EasyMark => false;           // 평타로도 터짐
+        public virtual void Echoed(float k) { }          // 울림이 새겨지거나 터질 때 몸이 움찔
         public virtual void FinisherHit(float g) { }
         public virtual void FinalBlow() { }
         public virtual void GetUp() { }

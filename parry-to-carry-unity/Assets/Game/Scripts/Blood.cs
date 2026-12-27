@@ -31,7 +31,7 @@ namespace Ptc
         {
             if (e == null || e.dead) return;
             if (Clock.Hold(e, dmg, dir, big)) return;   // 태엽 정지 중: 모았다가 풀릴 때 한 번에
-            if (!On) { e.TakeDamage(dmg, dir, big); return; }
+            if (!On) { Echo.OnStrike(e, dir, heavy); if (!e.dead) e.TakeDamage(dmg, dir, big); return; }   // 메아리: 대형 적에게 새긴 울림이 먼저 터짐
             dmg = Mathf.Max(1, Mathf.RoundToInt(dmg * DMG_K));
             if (spin && e.blood > 0 && e.ArmorNow != "hyper") Burst(e, dir);
             if (e.dead) return;
