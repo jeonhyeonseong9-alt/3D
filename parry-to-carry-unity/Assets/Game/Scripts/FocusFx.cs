@@ -43,9 +43,9 @@ namespace Ptc
             if (seen != Flow.SlowSeq)
             {
                 seen = Flow.SlowSeq;
-                if (on) { suck = 0f; Sfx.Play("vac_in", 1f, was ? 0f : 5f); }
+                if (on) { suck = 0f; Sfx.Play("vac_in", 1f, was ? -4f : 1f); }
             }
-            if (was && !on && m.state == "play") Sfx.Play("vac_out", 1f, 1f);
+            if (was && !on && m.state == "play") Sfx.Play("vac_out", 1f, -3f);
             was = on;
             if (!on && K <= 0f && suck > 1f) return;
             K = Mathf.MoveTowards(K, on ? 1f : 0f, rd / (on ? IN : OUT));
@@ -61,7 +61,7 @@ namespace Ptc
 
             low.enabled = e > 0.01f;
             low.cutoffFrequency = 22000f * Mathf.Pow(MUFFLE / 22000f, e);
-            hum.volume = 0.95f * e * Sfx.master;
+            hum.volume = 0.6f * e * Sfx.master;
             if (e > 0f && !hum.isPlaying) hum.Play(); else if (e <= 0f && hum.isPlaying) hum.Stop();
         }
 
