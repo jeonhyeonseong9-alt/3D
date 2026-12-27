@@ -5,8 +5,9 @@ namespace Ptc
     /// 유수검 쪽 플레이어: 회피패링 판정 자리, 흘려베기(적 앞으로 미끄러지며 벰), 파문찌르기(길고 좁은 찌르기), 물 검.
     public partial class Player
     {
-        const float SLASH_REACH = 3.9f, SLASH_GLIDE = 4.6f, STAB_REACH = 6.2f, STAB_HALF = 1.25f;
+        const float SLASH_REACH = 4.1f, SLASH_GLIDE = 4.6f, STAB_REACH = 6.2f, STAB_HALF = 1.25f;
         const float STAB_DASH = 3f, STAB_DASH_V = 20f;   // 파문찌르기와 함께 앞으로 돌진: 거리 · 빠르기(처음부터 끝까지 같은 빠르기)
+        const float SLASH_AIM = 52f, SLASH_BACK = 2.5f;   // 흘려베기만 조금 더 넓게 · 앞에 적이 없으면 바로 뒤(몸에서 이 거리 안)의 적도 벰(사용자 2026-12-27)
         const float FLOW_AIM = 45f;   // 유수공격이 따라가는 부채꼴: 보는 쪽 좌우 45°(사용자 2026-12-25, 예전에는 유수 중 뒤쪽 적까지)
         const int K_SLASH = 5, K_STAB = 6;   // atkKind
 
@@ -55,6 +56,23 @@ namespace Ptc
             CartoonFx.wet = true;   // 패링 섬광도 물빛으로
             try { M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy); }
             finally { CartoonFx.wet = false; }
+        }
+
+        /// 흘려베기가 노릴 적: 보는 쪽 부채꼴 안에서 먼저 찾고, 없으면 바로 뒤에 붙은 가장 가까운 적
+        Enemy AimSlash()
+        {
+            var best = AimEnemy(SLASH_GLIDE + SLASH_REACH, SLASH_AIM);
+            if (best) return best;
+            var camFwd = G.Fwd(M.camYaw); float near = SLASH_BACK;
+            foreach (var e in M.enemies)
+            {
+                if (e == null || e.dead) continue;
+                var to = G.Flat(e.transform.position - transform.position);
+                float d = to.magnitude - e.radius;
+                if (d < near && Vector3.Dot(camFwd, to) < 0f) { near = d; best = e; }
+            }
+            if (best) Face(best.transform.position);
+            return best;
         }
 
         /// 흘려베기: best 앞까지 미끄러지며 벰

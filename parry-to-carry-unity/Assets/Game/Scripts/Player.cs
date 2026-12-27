@@ -448,7 +448,7 @@ namespace Ptc
             else if (dodgeRec > 0f) fast = true;
             if (atkT >= 0f && atkT < Chain) { atkBuffer = 0.35f; return; }
             atkDir = atkT >= 0f && !turned ? -atkDir : 1f;   // 한 바퀴 돈 뒤에는 칼이 다시 오른쪽
-            var best = Flow.slash ? AimEnemy(SLASH_GLIDE + SLASH_REACH, FLOW_AIM) : AimEnemy(3.4f);
+            var best = Flow.slash ? AimSlash() : AimEnemy(3.4f);
             if (Flow.slash) { StartFlowSlash(best); return; }   // 유수검 흘려베기가 강화 평타보다 먼저
             atkSpin = spinReady;
             atkBig = empowered && !atkSpin;

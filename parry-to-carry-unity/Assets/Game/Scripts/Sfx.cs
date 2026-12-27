@@ -39,14 +39,14 @@ namespace Ptc
             lib["vac_in"] = Make("vac_in", 1.3f, t =>
             {
                 const float CUT = 0.2f; float v = 0f;
-                if (t < CUT) { float k = t / CUT; v = (Lowpass(Noise(), 0.55f - 0.42f * k) * 1.5f + Mathf.Sin(TAU * (520f - 1100f * t) * t) * 0.22f) * k * k * k; }
+                if (t < CUT) { float k = t / CUT; v = (Lowpass(Noise(), 0.55f - 0.42f * k) * 1.5f + Mathf.Sin(TAU * (520f - 1100f * t) * t) * 0.22f) * Mathf.Pow(k, 1.7f) * 1.5f; v = (float)Math.Tanh(v * 2.6f) * 0.95f; }
                 else
                 {
                     float q = t - CUT;
                     v = Mathf.Sin(TAU * (38f * q + 34f * (1f - Mathf.Exp(-q * 9f)) / 9f)) * Mathf.Exp(-q * 3.4f) * 0.95f * Mathf.Min(q / 0.004f, 1f);
                     v += Mathf.Sin(TAU * (105f * q + 75f * (1f - Mathf.Exp(-q * 12f)) / 12f)) * Mathf.Exp(-q * 4.5f) * 0.6f;   // 작은 스피커에서도 들리는 쿵
                     v += Lowpass(Noise(), 0.06f) * Mathf.Exp(-q * 3f) * 1.3f;   // 남은 공기
-                    v = (float)Math.Tanh(v * 1.7f) * 0.9f;
+                    v = (float)Math.Tanh(v * 2.6f) * 0.95f;
                 }
                 return v;
             });
