@@ -11,7 +11,7 @@ namespace Ptc
     ///       · 넓은 파문(충격파 · 검기 범위 +25%).
     /// 패링 · 차징 패링에 성공할 때마다도 같은 충격파(약하게 밀침, 공격 준비 중인 적은 안 밀림). 평타에 맞은 적은 궤적이 한 번 더 터져 4~6을 더 받음(히트스톱 없음).
     /// 공명 「공명파」: 패링 3번마다 3번째 패링에서 충격파 대신 반경 10m 충격파(17~21), 적이 준비하던 공격(섬광)을 끊음(보스 공격은 안 끊음).
-    ///       3번째가 차징 패링이면 사방 8갈래 검기(각 13~15)를 더함. 모습(소리의 벽)과 대형 적에게 새기는 울림은 EchoResonance.cs.
+    ///       3번째가 차징 패링이면 사방 8갈래 검기(각 13~15)를 더함. 모습(충격파 돔)과 대형 적에게 새기는 울림은 EchoResonance.cs.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Echo
     {
@@ -125,7 +125,7 @@ namespace Ptc
             }
             // 바닥을 따라 퍼지는 파문(가장자리가 범위)
             var g = c + Vector3.up * 0.12f;
-            if (cut) return n;   // 공명파는 소리의 벽이 대신함(ResonanceFx)
+            if (cut) return n;   // 공명파는 충격파 돔이 대신함(ResonanceFx)
             LinFx.EchoRipple(g, r);
             Fx.Burst(c + Vector3.up * 0.5f, COL, 16, r * 1.4f, 0.06f, 0.35f, 0f);
             M.AddShake(0.25f);
