@@ -36,7 +36,7 @@ namespace Ptc
         public float chargeT = -1f;
         public bool charged;
         public float cwinT;
-        public bool spinReady, lastParryCharged;
+        public bool spinReady, lastParryCharged, lastParryEvade;   // 마지막 패링: 차징 패링 · 유수검 회피패링
         float chargeFx;
         public float dodgeT, invuln, staggerT, dodgeRec;
         Vector3 dodgeDir;
@@ -763,7 +763,7 @@ namespace Ptc
             parryHit = true;
             if (heavy) M.stats["heavy_parry"]++;
             parryCd = 0f;
-            lastParryCharged = ch;
+            lastParryCharged = ch; lastParryEvade = false;
             if (ch)
             {
                 cwinT = 0f;

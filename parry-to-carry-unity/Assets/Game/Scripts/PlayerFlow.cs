@@ -49,7 +49,7 @@ namespace Ptc
         /// 회피패링 성공: 패링과 같은 손맛. heavy = 공명 「수룡」으로 노란 강공격을 받아 냄
         public void EvadeParry(Vector3 from, bool heavy)
         {
-            lastParryCharged = heavy;
+            lastParryCharged = heavy; lastParryEvade = true;
             parryBuffer = 0f;   // 구르는 동안 눌러 둔 패링이 뒤늦게 나와 흘려베기를 끊지 않게
             if (heavy) M.stats["heavy_parry"]++;
             Face(from);

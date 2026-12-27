@@ -20,7 +20,7 @@ namespace Ptc
         protected override Pat[] Pats => P;
         public override float RedR => far ? 99f : 6.4f;
         public override float YellowR => 99f;
-        public override Vector3 AimPoint => transform.position + Vector3.up * 1.7f;
+        public override Vector3 AimPoint => transform.position + Vector3.up * 1.7f + (stuck ? G.Flat(M.player.transform.position - transform.position).normalized * 2f : Vector3.zero);   // 박힌 대검은 두꺼워서 겉면에
 
         const float LEAD = 0.34f, LANE = 46f, HALF = 1.7f;
         readonly List<Transform> props = new List<Transform>(); public RamesGod god; bool parked; float actId; Vector3 edge;
@@ -52,10 +52,8 @@ namespace Ptc
 
         // ───────── 맞는 자리: 기절해 엎어졌을 때의 얼굴, 그리고 땅에 박힌 주먹. 그 밖에는 닿지 않음
 
-        /// 기절해 엎어져 있음(쓰러지는 동안 포함)
-        public bool Groggy => god && god.Down && !god.Falling && stun > 0f && !dead;
         bool head, bounced; public override bool OutOfReach => parked;
-        void Park() { parked = true; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
+        void Park() { parked = true; stuck = false; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
         void At(Vector3 c) { parked = false; transform.position = new Vector3(c.x, 0f, c.z); cc.enabled = true; }
         public override void TakeDamage(int dmg, Vector3 dir, bool big) { if (parked && !direct) return; base.TakeDamage(dmg, dir, big); knock = Vector3.zero; if (head && big && god) god.jolt = Mathf.Max(god.jolt, 0.45f); }
         bool direct; void Hit(int dmg) { direct = true; Direct(dmg); direct = false; }
@@ -134,6 +132,31 @@ namespace Ptc
                 else god.Aim(new RamesGod.Hold(-s * 13f, 8f, -9.5f, s * 106f, 14f, at.rho), 10f);   // 반대쪽 어깨까지 휘감음
             }
         }
+        /// 큰 베기를 차징 패링(유수검은 회피패링)으로 받아 내면 튕긴 대검이 플레이어 옆 땅에 박혀 t초 동안 때릴 수 있음(사용자 2026-12-27).
+        /// 평소에는 닿을 데가 없어서 회전베기로 태엽 정지를 모으거나 유수에 들어갈 틈이 없었음. 패턴의 마지막 베기는 바로 기절하므로 해당 없음.
+        bool stuck; public bool SwordStuck => stuck;
+        IEnumerator Stick(float t = 2f)
+        {
+            var p = M.player; if (!hitOk || !(p.lastParryCharged || p.lastParryEvade)) yield break;
+            yield return Wait(0.12f);
+            float px = p.transform.position.x - edge.x, side = px > 3f ? 1f : -1f, tx = Mathf.Clamp(px + side * 4.3f, -20f, 20f); var at = new Vector3(edge.x + tx, 0f, p.transform.position.z); var g = new Vector3(Mathf.Clamp(tx - side * 2.4f, -13f, 5f), 6.4f, 1.5f);   // 칼날이 플레이어 옆을 지나 뒤로 갈수록 바깥으로 벌어짐(카메라를 뚫지 않게)
+            float psi = god.PsiTo(at, g), d = Mathf.Max(G.Flat(at - god.World(g)).magnitude, 9f), eps = -Mathf.Atan2(g.y - EnemyModels.BladeEdge(d) - 1.2f, d) * Mathf.Rad2Deg - 3.5f;
+            var h = new RamesGod.Hold(g.x, g.y, g.z, psi, eps, 180f); var from = god.cur; Body(20f, 0f, -8f, 5f); Sfx.Play("swoosh", 0.4f, -2f);
+            const float DROP = 0.24f; for (float tt = 0f; tt < DROP; tt += dtA) { float u = tt / DROP; god.Drive(RamesGod.Hold.Arc(from, h, G.Smooth(u), u * u, 14f)); yield return null; }
+            god.Drive(h); stuck = true; var f0 = G.Flat(god.World(g)); var dir = (G.Flat(at) - f0).normalized; Spot(f0, dir); var c0 = transform.position;
+            Sfx.Play("smash", 0.42f); Sfx.Play("break", 0.5f, -7f); M.AddShake(0.7f); M.FovKick(0.4f); for (int i = -2; i < 4; i++) { var c = c0 + dir * i * 2.6f; if (!M.D.IsFloor(c)) continue; CartoonFx.Smoke(c + Vector3.up * 0.3f, 1.9f, DUST, DUST_D); if (i % 2 == 0) CartoonFx.FoeCrack(c, 4.2f, t); Fx.Burst(c + Vector3.up * 0.3f, GOLD, 6, 9f, 0.14f, 0.7f); }
+            if (M.botOn) Debug.Log($"PTC_BOSS stuck pat={pat} t={t:0.0}");
+            state = "recover"; hitLeft = NONE;
+            for (float tt = 0f; tt < t; tt += dtA)
+            {
+                Spot(f0, dir); float pullK = Mathf.InverseLerp(t - 0.55f, t, tt); var c = h; c.eps += pullK * 1.6f * Mathf.Abs(Mathf.Sin(tt * 26f)); c.g.y += pullK * 0.4f; god.Drive(c); if (pullK > 0f) { Body(-6f * pullK, 0f, 6f, -2f); if (tt % 0.12f < dtA) CartoonFx.Smoke(transform.position + Vector3.up * 0.2f, 1f, DUST, DUST_D); }   // 뽑으려고 흔듦
+                yield return null;
+            }
+            Park(); Sfx.Play("shing", 0.5f, -4f); god.Aim(new RamesGod.Hold(h.g.x - 1f, 12f, -5f, h.psi, 40f, 180f), 9f);
+        }
+        /// 맞는 자리: 박힌 칼날을 따라 플레이어와 가장 가까운 곳
+        void Spot(Vector3 f0, Vector3 dir) { float l = Mathf.Clamp(Vector3.Dot(G.Flat(M.player.transform.position) - f0, dir), 5f, EnemyModels.BLADE_L * 0.85f); if (parked) At(f0 + dir * l); else Teleport(new Vector3(f0.x + dir.x * l, 0f, f0.z + dir.z * l)); }
+
         /// 거대한 칼날을 받아 낸 순간
         void Clang(float k)
         {
@@ -180,7 +203,7 @@ namespace Ptc
         /// 지평선 베기: 광장 전체를 서에서 동으로 → 동에서 서로 → 하늘에서 한 줄로
         IEnumerator Horizon()
         {
-            float k = phase2 ? 0.92f : 1f; yield return Cut("horizon1", "right", 1.5f * k); yield return Cut("horizon2", "left", 1.15f * k); yield return Cut("horizon3", "down", 1.45f * k); if (hitOk) { yield return Wait(0.35f); Faint(6.4f); yield break; }
+            float k = phase2 ? 0.92f : 1f; yield return Cut("horizon1", "right", 1.5f * k); yield return Stick(); yield return Cut("horizon2", "left", 1.15f * k); yield return Stick(); yield return Cut("horizon3", "down", 1.45f * k); if (hitOk) { yield return Wait(0.35f); Faint(6.4f); yield break; }
             yield return Wait(0.7f); yield return Breath(0.7f);
         }
 
@@ -304,7 +327,7 @@ namespace Ptc
         IEnumerator Eclipse()
         {
             Dark(1f); Sfx.Play("bell", 0.4f, -2f); M.hud.Banner("일식", "", GOLD, 1f); var sun = BlackSun(); god.Aim(new RamesGod.Hold(-10f, 15f, -10f, 14f, 82f, 180f), 5f); for (float tt = 0f; tt < 1.1f; tt += dtA) { sun.localScale = Vector3.one * 6.4f * G.EaseOutBack(tt / 1.1f); yield return null; }
-            yield return Cut("eclipse1", "right", 1.35f); yield return Slam("eclipse2", 1.55f, 4.4f, false); if (hitOk) yield break; yield return Rest(0.7f, 0f, null, "recover"); yield return Cut("eclipse3", "left", 1.15f); yield return Cut("eclipse4", "right", 0.95f); yield return Cut("eclipse5", "down", 1.45f); bool ok = hitOk; Dark(0f);
+            yield return Cut("eclipse1", "right", 1.35f); yield return Stick(); yield return Slam("eclipse2", 1.55f, 4.4f, false); if (hitOk) yield break; yield return Rest(0.7f, 0f, null, "recover"); yield return Cut("eclipse3", "left", 1.15f); yield return Stick(); yield return Cut("eclipse4", "right", 0.95f); yield return Stick(); yield return Cut("eclipse5", "down", 1.45f); bool ok = hitOk; Dark(0f);
             if (ok) { yield return Wait(0.35f); Faint(7.6f); yield break; } yield return Wait(0.7f); yield return Breath(0.8f);
         }
         Transform BlackSun()

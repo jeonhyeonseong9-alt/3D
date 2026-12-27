@@ -11,7 +11,6 @@ namespace Ptc
     ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
     /// 평타 · 흘려베기를 휘두르기 시작한 뒤 잠깐(평타 0.1초 · 흘려베기 0.15초)도 회피와 같은 판정(사용자 2026-12-27): 유수 밖이면 회피패링, 유수 중이면 무적.
     /// 유수 중의 회피로 공격을 피하면 3초(실제 시간) 동안 나만 빼고 모두 느려짐(사용자 2026-12-27). 다시 피하면 3초로 다시 셈.
-    /// 라메스가 기절하면 유수에 들어갈 때까지 흘려베기가 충전돼 있음(사용자 2026-12-27): 쓰러진 라메스는 공격을 안 해서 회피패링으로 충전할 길이 없음.
     /// 유수가 끝나는 순간 남은 충전 · 파문은 바로 0(사용자 2026-12-25). 유수에 들어가려고 회피패링으로 받은 충전 · 파문만 4초 남음.
     /// 각인: 긴 물길(회피 거리 +20%) · 불어나는 물(유수에서 흘려베기를 맞힐 때마다 다음 흘려베기 +2, 최대 +10)
     ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(언제나 이동 속도 +40%, 사용자 2026-12-27).
@@ -40,7 +39,6 @@ namespace Ptc
         public static int SlowSeq { get; private set; }   // 슬로우에 들어간 횟수(연출은 FocusFx)
         /// 지금 세상의 빠르기(1 = 보통). 플레이어는 이만큼 나눠서 원래 빠르기로 움직임
         public static float WorldK { get; private set; } = 1f;
-        static bool gift, giftUsed;   // 라메스 기절: 충전을 주는 중 · 이번 기절에 유수에 들어감
         static bool swingIn;                  // 지금 휘두르는 유수공격이 유수 중에 시작됨
         static bool evade;                    // 유수 밖에서 시작한 회피(회피패링이 됨)
         static readonly HashSet<Enemy> wet = new HashSet<Enemy>();   // 이번 회피에서 잔물결이 이미 닿은 적
@@ -163,7 +161,6 @@ namespace Ptc
         static void Enter(Player p)
         {
             on = true; swell = chain = 0;
-            if (gift) { giftUsed = true; slash = false; }
             p.stamina = 1f;
             M.stats["flow_in"]++;
             FlowFx.Enter(p);
@@ -194,7 +191,6 @@ namespace Ptc
         {
             if (!On) return;
             var p = M.player;
-            Gift(p);
             if (on)
             {
                 limit -= dt;
@@ -208,15 +204,6 @@ namespace Ptc
             }
             if (on && p.dodgeT > 0f && M.HasEngr(Lineage.F_WET)) Wet(p);
             FlowFx.Feet(p.transform.position, on ? Mathf.Clamp01(limit / limitMax) : 0f, ripple);
-        }
-
-        /// 라메스가 기절해 있는 동안: 아직 유수에 못 들어갔으면 흘려베기를 채워 둠(헛쳐도 다시). 들어갔다가 끊기면 더 주지 않음.
-        static void Gift(Player p)
-        {
-            bool now = M.boss is RamesBoss r && r.Groggy && !Blocked;
-            if (now && !gift) { giftUsed = false; if (!on && !slash) { p.LookKick(1f); Sfx.Play("glint", 1.25f, -6f); } }
-            gift = now;
-            if (now && !giftUsed && !on && !p.FlowSwing) { slash = true; slashT = KEEP; }
         }
 
         /// 잔물결: 유수에서 회피하며 스친 적(한 번 구를 때 적마다 한 번). 유수공격이 아니라 스태미나는 안 참.

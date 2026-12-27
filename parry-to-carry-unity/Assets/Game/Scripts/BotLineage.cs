@@ -55,6 +55,7 @@ namespace Ptc
                 if (linT > 0f) return true;
                 bool soon = threat != null && tRemain < 0.45f;   // 곧 닿을 공격: 긴 찌르기는 미루고, 벤 뒤에는 바로 구름(닿기 직전에 누른 회피는 이어서 나감)
                 if (Flow.ripple >= Flow.RIPPLE_MAX && !soon && nd < 6f && Facing(M, p, near)) { p.HoldParry(); linT = 0.3f; }
+                else if (Flow.slash && p.stamina < 1f && threat != null && nd >= 7f && p.dodgeT <= 0f) { p.PressAttack(); linT = 0.12f; }   // 벨 적은 없는데 공격이 옴: 허공에라도 휘둘러 회피를 채움
                 else if (Flow.slash) { if (nd < 7f && Facing(M, p, near)) { p.PressAttack(); linT = soon ? 0.06f : Random.Range(0.2f, 0.32f); } }
                 else if (p.stamina >= 1f && p.dodgeT <= 0f && !(threat != null && tRemain > 0.18f && tRemain < Flow.limit - 0.15f))   // 곧 닿을 공격이 있으면 그 순간에 맞춰 구름
                 { p.PressDodge(SideOf(M, p, near)); linT = Random.Range(0.3f, 0.4f); }
