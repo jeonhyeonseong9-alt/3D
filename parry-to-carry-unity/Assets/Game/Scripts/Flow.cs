@@ -5,7 +5,7 @@ namespace Ptc
 {
     /// 유수검 계열(기획서 「계열과 각인 · 유수검」). 규칙과 시간은 여기, 플레이어 동작은 PlayerFlow.cs, 그림은 FlowFx.cs.
     /// 회피가 2칸 → 1칸(2초에 한 칸). 대신 빨간 공격이 닿기 직전에 회피하면 회피패링 → 흘려베기(좌클릭) 충전.
-    /// 유수공격(흘려베기 · 파문찌르기)이 맞으면 [유수]: 1초 안에 회피 → 0.7초 안에 유수공격 → … 을 번갈아 이어 감.
+    /// 유수공격(흘려베기 · 파문찌르기)이 맞으면 [유수]: 1.6초 안에 회피 → 1.3초 안에 유수공격 → … 을 번갈아 이어 감.
     ///   유수 중에는 스태미나가 저절로 안 차고 유수공격을 쓸 때마다 1칸 참. 회피하면 흘려베기가 충전되고,
     ///   흘려베기가 맞을 때마다 파문 +1. 파문 3개면 우클릭이 파문찌르기(모자라면 아무 일도 없음, 패링 · 회피패링 불가).
     ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
@@ -17,7 +17,7 @@ namespace Ptc
     public static partial class Flow
     {
         public const float REGEN = 2f;                              // 회피 1칸이 차는 시간
-        public const float DODGE_WAIT = 1f, ATTACK_WAIT = 0.7f;     // 유수: 유수공격이 맞은 뒤 회피까지 · 회피가 끝난 뒤 유수공격까지
+        public const float DODGE_WAIT = 1.6f, ATTACK_WAIT = 1.3f;   // (사용자 2026-12-27: 1 · 0.7초에서 0.6초씩 늘림) 유수: 유수공격이 맞은 뒤 회피까지 · 회피가 끝난 뒤 유수공격까지
         public const float KEEP = 4f;                               // 유수 밖에서 받은 충전 · 파문이 남는 시간
         public const int RIPPLE_MAX = 3, SWELL = 2, SWELL_MAX = 10;
         public const float LONG_K = 1.2f, RAPID_K = 1.4f, WET_R = 0.9f;
