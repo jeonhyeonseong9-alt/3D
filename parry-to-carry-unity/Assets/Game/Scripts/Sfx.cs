@@ -1,0 +1,138 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace Ptc
+{
+    /// 효과음을 코드로 합성합니다(외부 음원 없음). Godot 판 sfx.gd의 식을 그대로 옮김.
+    [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
+    public partial class Sfx : MonoBehaviour
+    {
+        const int RATE = 22050;
+        static Sfx _i;
+        readonly Dictionary<string, AudioClip> lib = new Dictionary<string, AudioClip>();
+        readonly List<AudioSource> pool = new List<AudioSource>();
+        float _lp, _dur;
+        readonly System.Random rng = new System.Random(7);
+        /// 슬로우 중 소리를 느리게(Godot AudioServer.playback_speed_scale)
+        public static float speed = 1f;
+        public static float master = 0.8f;
+
+        public static Sfx I
+        {
+            get
+            {
+                if (_i == null) _i = new GameObject("Sfx").AddComponent<Sfx>();
+                return _i;
+            }
+        }
+
+        void Awake()
+        {
+            for (int i = 0; i < 26; i++)
+            {
+                var s = gameObject.AddComponent<AudioSource>();
+                s.playOnAwake = false; s.spatialBlend = 0f;
+                pool.Add(s);
+            }
+            lib["swoosh"] = Make("swoosh", 0.16f, t => Lowpass(Noise(), 0.2f + 0.35f * t / _dur) * Mathf.Sin(Mathf.PI * t / _dur) * 0.7f);
+            lib["slash"] = Make("slash", 0.16f, t => { float n = Noise(); float env = Mathf.Pow(Mathf.Sin(Mathf.PI * t / _dur), 2f); return (n - Lowpass(n, 0.12f + 0.3f * t / _dur)) * env * 0.55f; });
+            lib["slash_big"] = Make("slash_big", 0.45f, t =>
+            {
+                float n = Noise();
+                float env = t < 0.2f ? Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Min(t / 0.2f, 1f)), 2f) : 0f;
+                float v = (n - Lowpass(n, 0.1f)) * env * 0.5f;
+                v += Mathf.Sin(TAU * (70f - 30f * t) * t) * Mathf.Exp(-t * 7f) * 0.6f;
+                v += Mathf.Sin(TAU * 2600f * t) * Mathf.Exp(-t * 12f) * 0.12f;
+                return v;
+            });
+            lib["hit"] = Make("hit", 0.35f, t => Sweep(t, 320f, 70f, 0.25f) * Mathf.Exp(-t * 8f) * 0.9f + Lowpass(Noise(), 0.3f) * Mathf.Exp(-t * 25f) * 0.6f);
+            lib["hit_enemy"] = Make("hit_enemy", 0.28f, t =>
+            {
+                float thump = Mathf.Sin(TAU * (130f - 60f * t) * t) * 0.55f * Mathf.Exp(-t * 18f);
+                return Sweep(t, 420f, 110f, 0.12f) * Mathf.Exp(-t * 16f) * 0.6f + Noise() * Mathf.Exp(-t * 45f) * 0.45f + thump;
+            });
+            lib["warn"] = Make("warn", 0.22f, t => { float f = t < 0.1f ? 1175f : 1568f; return Mathf.Sin(TAU * f * t) * Mathf.Exp(-(t % 0.1f) * 16f) * 0.32f; });
+            lib["warn_spike"] = Make("warn_spike", 0.34f, t => { float sq = Mathf.Sign(Mathf.Sin(TAU * 196f * t)); float gate = (t % 0.17f) < 0.12f ? 1f : 0f; return Lowpass(sq, 0.25f) * gate * 0.35f; });
+            lib["pop"] = Make("pop", 0.3f, t => Sweep(t, 300f, 1400f, 0.12f) * Mathf.Exp(-t * 10f) * 0.45f + Noise() * Mathf.Exp(-t * 35f) * 0.35f);
+            lib["dash"] = Make("dash", 0.18f, t => Lowpass(Noise(), 0.12f) * Mathf.Exp(-t * 14f) * 0.9f);
+            lib["smash"] = Make("smash", 0.3f, t => Mathf.Sin(TAU * 85f * t) * Mathf.Exp(-t * 10f) * 0.7f + Lowpass(Noise(), 0.15f) * Mathf.Exp(-t * 14f) * 0.6f);
+            lib["glint"] = Make("glint", 0.6f, t =>
+            {
+                float v = Mathf.Sin(TAU * 2960f * t) * 0.34f * Mathf.Exp(-t * 9f);
+                v += Mathf.Sin(TAU * 4440f * t) * 0.22f * Mathf.Exp(-t * 14f);
+                v += Mathf.Sin(TAU * 1480f * t) * 0.2f * Mathf.Exp(-t * 6f);
+                v += Mathf.Sin(TAU * 6100f * t) * 0.1f * Mathf.Exp(-t * 30f);
+                return v + Noise() * Mathf.Exp(-t * 120f) * 0.6f;
+            });
+            lib["glint_y"] = Make("glint_y", 0.7f, t =>
+            {
+                float trem = 0.75f + 0.25f * Mathf.Sin(TAU * 22f * t);
+                float v = Mathf.Sin(TAU * 392f * t) * 0.34f * Mathf.Exp(-t * 4f) * trem;
+                v += Mathf.Sin(TAU * 587f * t) * 0.22f * Mathf.Exp(-t * 5f) * trem;
+                v += Mathf.Sin(TAU * 1760f * t) * 0.14f * Mathf.Exp(-t * 16f);
+                return v + Noise() * Mathf.Exp(-t * 90f) * 0.5f;
+            });
+            lib["charge"] = Make("charge", 1.5f, t =>
+            {
+                float k = t / _dur;
+                float f = 110f + 330f * k * k;
+                float trem = 0.6f + 0.4f * Mathf.Sin(TAU * (6f + 24f * k) * t);
+                float v = Mathf.Sin(TAU * f * t) * 0.3f + Mathf.Sin(TAU * f * 2.01f * t) * 0.14f;
+                v += Lowpass(Noise(), 0.1f + 0.3f * k) * 0.35f * k;
+                return v * trem * Mathf.Min(t * 6f, 1f) * (0.35f + 0.65f * k);
+            });
+            float[] fs = { 2380f, 3710f, 3752f, 5190f, 6940f, 8830f };
+            float[] amps = { 0.2f, 0.19f, 0.13f, 0.13f, 0.09f, 0.06f };
+            float[] decs = { 6f, 7.5f, 7.5f, 11f, 16f, 24f };
+            lib["clash"] = Make("clash", 0.8f, t =>
+            {
+                float v = 0f;
+                for (int i = 0; i < fs.Length; i++) v += Mathf.Sin(TAU * fs[i] * t) * amps[i] * Mathf.Exp(-t * decs[i]);
+                float n = Noise();
+                v += (n - Lowpass(n, 0.25f)) * Mathf.Exp(-t * 70f) * 0.95f;
+                v += Mathf.Sin(TAU * 1240f * t) * 0.1f * Mathf.Exp(-t * 14f);
+                if (t > 0.025f) { float t2 = t - 0.025f; v += Mathf.Sin(TAU * 4420f * t2) * 0.1f * Mathf.Exp(-t2 * 12f); }
+                return Mathf.Clamp(v, -1f, 1f);
+            });
+        }
+
+        const float TAU = Mathf.PI * 2f;
+        float Noise() => (float)rng.NextDouble() * 2f - 1f;
+        float Lowpass(float x, float k) { _lp += (x - _lp) * k; return _lp; }
+
+        float Sweep(float t, float f0, float f1, float d)
+        {
+            float tt = Mathf.Min(t, d);
+            return Mathf.Sin(TAU * (f0 * tt + (f1 - f0) * tt * tt / (2f * d) + f1 * Mathf.Max(t - d, 0f)));
+        }
+
+        AudioClip Make(string name, float dur, Func<float, float> f)
+        {
+            _lp = 0f; _dur = dur;
+            int n = (int)(dur * RATE);
+            var data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / RATE;
+                float tail = Mathf.Clamp01((dur - t) / 0.02f);
+                data[i] = Mathf.Clamp(f(t) * tail, -1f, 1f) * 0.915f;
+            }
+            var c = AudioClip.Create(name, n, 1, RATE, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        public static void Play(string sound, float pitch = 1f, float volDb = 0f)
+        {
+            var s = I;
+            if (!s.lib.TryGetValue(sound, out var clip)) return;
+            AudioSource src = s.pool[0];
+            foreach (var p in s.pool) if (!p.isPlaying) { src = p; break; }
+            src.clip = clip;
+            src.pitch = pitch * speed;
+            src.volume = Mathf.Pow(10f, volDb / 20f) * master;
+            src.Play();
+        }
+    }
+}

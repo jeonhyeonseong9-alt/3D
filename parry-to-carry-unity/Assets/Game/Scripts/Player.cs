@@ -1,0 +1,656 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Ptc
+{
+    /// 용사. Godot 판 player.gd의 이동·베기·패링·차징 패링·구르기를 그대로 옮김(유물·보스 전용 동작은 아직 없음).
+    public class Player : MonoBehaviour
+    {
+        public const float SPEED = 5.4f;
+        const float ATK_ANIM = 0.5f, ATK_WIND = 0.11f, ATK_SWEEP_END = 0.3f, ATK_HIT_T = 0.2f, ATK_CHAIN = 0.32f;
+        static readonly Vector3 WIND_SWORD = new Vector3(-0.3f, 0f, -1.05f);
+        static readonly Vector3 SWEEP_SWORD = new Vector3(-Mathf.PI / 2 + 0.12f, 0f, -Mathf.PI / 2);
+        public const float PARRY_STARTUP = 0.12f, PARRY_ACTIVE = 0.3f;
+        public const float CHARGE_T = 0.6f, HOLD_POSE_T = 0.15f, CHARGE_WIN = 0.3f, SPIN_R = 3.0f;
+        public static readonly Vector2Int DMG_NORMAL = new Vector2Int(8, 12), DMG_BIG = new Vector2Int(17, 23), DMG_SPIN = new Vector2Int(28, 36);
+        public static readonly Color SPIN_COL = G.C("7af0ff");
+        public const float PARRY_RECOVER = 0.35f, PARRY_BUFFER = 0.35f;
+        const float DODGE_SPEED = 13.5f, DODGE_TIME = 0.3f, ACCEL = 34f, PARRY_RECOIL = 4.5f;
+        public const float STAMINA_MAX = 2f, STAMINA_REGEN = 1f;
+        public const int MAX_HP = 5;
+        static readonly Color SKIN = G.C("ffe1cc"), HAIR = G.C("f2789f"), DRESS = G.C("5b7cff"), BLADE = G.C("dfe8ff");
+        public static readonly Color EMP_COL = G.C("ffcf4a");
+        static readonly Vector3 REST_SWING = new Vector3(0, -0.25f, 0), REST_SWORD = new Vector3(-0.55f, 0f, -0.35f);
+        static readonly Vector3 PARRY_SWING = new Vector3(0, 0.35f, 0), PARRY_SWORD = new Vector3(-0.7f, 0f, 0.36f);
+
+        public int hp = MAX_HP;
+        public bool inputEnabled;
+        public Vector2 botMove;      // 테스트 봇 이동(월드 x, z)
+        public bool botHold;         // 테스트 봇이 우클릭을 누르고 있는지
+        public float stamina = STAMINA_MAX;
+        float atkCd, atkHitT = -1f, atkT = -1f, atkDir = 1f, atkBuffer, atkT0, atkY0;
+        Quaternion atkQ0;
+        bool atkSnd, atkBig, atkSpin;
+        public bool parryOn, parryHit;
+        public float parryT = 9f, parryCd, parryBuffer;
+        public float chargeT = -1f;
+        public bool charged;
+        public float cwinT;
+        public bool spinReady, lastParryCharged;
+        float chargeFx;
+        public float dodgeT, invuln, staggerT, dodgeRec;
+        Vector3 dodgeDir;
+        public bool empowered;
+        public bool camHide;
+        float targetYaw, visYaw, visRotX, visRotZ, faceT;
+        Vector3 push, lastPush, hv;
+        float walkPhase, squash, time;
+
+        CharacterController cc;
+        public Transform vis;
+        Transform swing, sword, legL, legR, tailL, tailR, cape;
+        Material bladeMat;
+        Transform chargeRing;
+        Material ringMat;
+        // 자세 트윈(뒤로 살짝 넘어갔다 돌아오는 Back 곡선)
+        Quaternion poseSwFrom, poseSwTo, poseSdFrom, poseSdTo;
+        float poseT = -1f, poseDur;
+
+        static GameMain M => GameMain.I;
+
+        public Vector3 Chest => transform.position + Vector3.up * 0.8f;
+        public Vector3 Forward => G.Fwd(visYaw);
+        public float VisYaw => visYaw;
+
+        public void Build()
+        {
+            cc = gameObject.AddComponent<CharacterController>();
+            cc.radius = 0.35f; cc.height = 1.4f; cc.center = new Vector3(0, 0.7f, 0);
+            cc.skinWidth = 0.03f; cc.stepOffset = 0.2f; cc.minMoveDistance = 0f;
+            vis = Toon.Node(transform, "vis", Vector3.zero).transform;
+            BuildBody();
+            BuildSword();
+            var lg = Toon.Node(transform, "light", G.P(0, 2.4f, 0.6f));
+            var l = lg.AddComponent<Light>();
+            l.type = LightType.Point; l.color = G.C("ffd9b0"); l.intensity = 1.1f; l.range = 6f; l.shadows = LightShadows.None;
+            ringMat = Toon.Unshaded(G.A(SPIN_COL, 0f), Toon.Blend.Add);
+            chargeRing = Toon.AddMat(transform, Toon.Torus(0.9f, 1.05f), ringMat, new Vector3(0, 0.06f, 0), false).transform;
+            chargeRing.gameObject.SetActive(false);
+            swing.localRotation = G.R(REST_SWING);
+            sword.localRotation = G.R(REST_SWORD);
+        }
+
+        Transform Add(Transform p, Mesh m, Color c, Vector3 pos, bool outline = true) => Toon.Add(p, m, c, pos, outline).transform;
+
+        void BuildBody()
+        {
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var leg = Toon.Node(vis, "leg", G.P(0.11f * sx, 0.42f, 0)).transform;
+                Add(leg, Toon.Capsule(0.075f, 0.4f), G.C("fff5f7"), G.P(0, -0.2f, 0));
+                var boot = Add(leg, Toon.Sphere(0.1f, 14), G.C("8a5a3c"), G.P(0, -0.36f, -0.03f));
+                boot.localScale = new Vector3(1f, 0.75f, 1.35f);
+                if (sx < 0) legL = leg; else legR = leg;
+            }
+            Add(vis, Toon.Cyl(0.19f, 0.36f, 0.52f, 20), DRESS, G.P(0, 0.6f, 0));
+            Add(vis, Toon.Cyl(0.2f, 0.21f, 0.06f, 20), G.C("8a5a3c"), G.P(0, 0.68f, 0), false);
+            var collar = Add(vis, Toon.Torus(0.08f, 0.17f), Color.white, G.P(0, 0.86f, 0));
+            collar.localScale = new Vector3(1f, 0.6f, 1f);
+            cape = Toon.Node(vis, "cape", G.P(0, 0.86f, 0.14f)).transform;
+            var cp = Add(cape, Toon.Box(new Vector3(0.46f, 0.56f, 0.035f)), G.C("d23c5a"), G.P(0, -0.28f, 0.06f));
+            cp.localRotation = G.R(0.18f, 0, 0);
+            var al = Add(vis, Toon.Capsule(0.06f, 0.32f), SKIN, G.P(-0.27f, 0.68f, 0));
+            al.localRotation = G.R(0, 0, -0.35f);
+            var head = Toon.Node(vis, "head", G.P(0, 1.12f, 0)).transform;
+            Add(head, Toon.Sphere(0.36f, 28), SKIN, Vector3.zero);
+            var hair = Add(head, Toon.Sphere(0.39f, 28), HAIR, G.P(0, 0.06f, 0.09f));
+            hair.localScale = new Vector3(1.02f, 1f, 1f);
+            for (int i = 0; i < 4; i++)
+            {
+                float bx = -0.19f + i * 0.125f;
+                var bang = Add(head, Toon.Sphere(0.11f, 14), HAIR, G.P(bx, 0.19f - Mathf.Abs(bx) * 0.25f, -0.27f + Mathf.Abs(bx) * 0.18f), false);
+                bang.localScale = new Vector3(1f, 0.85f, 0.6f);
+            }
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var e = Add(head, Toon.Sphere(0.065f, 14), G.C("3a2a5a"), G.P(0.13f * sx, -0.02f, -0.335f), false);
+                e.localScale = new Vector3(0.85f, 1.35f, 0.5f);
+                Add(head, Toon.Sphere(0.024f, 8), Color.white, G.P(0.13f * sx + 0.022f, 0.03f, -0.365f), false);
+                var ch = Add(head, Toon.Sphere(0.05f, 10), G.C("ff9aaa"), G.P(0.21f * sx, -0.1f, -0.3f), false);
+                ch.localScale = new Vector3(1.3f, 0.6f, 0.5f);
+                var tail = Toon.Node(head, "tail", G.P(0.36f * sx, 0.12f, 0.1f)).transform;
+                var tm = Add(tail, Toon.Sphere(0.15f, 16), HAIR, G.P(0.04f * sx, -0.2f, 0.02f));
+                tm.localScale = new Vector3(0.8f, 1.5f, 0.8f);
+                var rb = Add(tail, Toon.Sphere(0.07f, 10), G.C("ffd84a"), G.P(0, 0.02f, 0));
+                rb.localScale = new Vector3(0.7f, 1f, 1.6f);
+                if (sx < 0) tailL = tail; else tailR = tail;
+            }
+            var bow = Toon.Node(head, "bow", G.P(0, 0.36f, 0.3f)).transform;
+            bow.localRotation = G.R(-0.6f, 0, 0);
+            foreach (float sx in new[] { -1f, 1f })
+            {
+                var wing = Add(bow, Toon.Sphere(0.13f, 14), G.C("e8344f"), G.P(0.13f * sx, 0, 0));
+                wing.localScale = new Vector3(1.3f, 0.85f, 0.45f);
+                wing.localRotation = G.R(0, 0, 0.35f * sx);
+                var bt = Add(bow, Toon.Box(new Vector3(0.07f, 0.24f, 0.03f)), G.C("e8344f"), G.P(0.06f * sx, -0.17f, 0.01f));
+                bt.localRotation = G.R(0, 0, 0.3f * sx);
+            }
+            Add(bow, Toon.Sphere(0.06f, 10), G.C("ffd84a"), G.P(0, 0, 0.03f));
+            var mouth = Add(head, Toon.Sphere(0.03f, 8), G.C("c2456a"), G.P(0, -0.13f, -0.345f), false);
+            mouth.localScale = new Vector3(1.4f, 0.6f, 0.5f);
+        }
+
+        void BuildSword()
+        {
+            swing = Toon.Node(vis, "swing", G.P(0, 0.7f, 0)).transform;
+            sword = Toon.Node(swing, "sword", G.P(0.32f, -0.02f, -0.08f)).transform;
+            Add(sword, Toon.Sphere(0.065f, 12), SKIN, Vector3.zero);
+            Add(sword, Toon.Cyl(0.028f, 0.028f, 0.2f, 10), G.C("8a5a3c"), G.P(0, 0.02f, 0));
+            Add(sword, Toon.Sphere(0.045f, 10), G.C("ffcf3a"), G.P(0, -0.1f, 0));
+            Add(sword, Toon.Box(new Vector3(0.38f, 0.06f, 0.08f)), G.C("ffcf3a"), G.P(0, 0.13f, 0));
+            bladeMat = Toon.Mat(BLADE, true, 0f, 0.02f);
+            Toon.AddMat(sword, Toon.Box(new Vector3(0.11f, 0.95f, 0.03f)), bladeMat, G.P(0, 0.63f, 0));
+            var tip = Toon.AddMat(sword, Toon.Cyl(0f, 0.078f, 0.15f, 4), bladeMat, G.P(0, 1.175f, 0)).transform;
+            tip.localRotation = G.R(0, Mathf.PI / 4, 0);
+            tip.localScale = new Vector3(1f, 1f, 0.35f);
+        }
+
+        void SetBladeGlow(Color c, float energy) => bladeMat.SetColor("_EmissionColor", c * energy * 0.45f);
+
+        public float ParryWindow => PARRY_ACTIVE;
+        public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
+        public bool ChargedActive => cwinT > 0f;
+        public bool Iframes => dodgeT > 0f || invuln > 0f;
+        public int DmgNormal() => G.Roll(DMG_NORMAL);
+        public int DmgBig() => G.Roll(DMG_BIG);
+        public int DmgSpin() => G.Roll(DMG_SPIN);
+
+        public void ResetState()
+        {
+            hp = MAX_HP; stamina = STAMINA_MAX;
+            atkT = -1f; atkHitT = -1f; atkBuffer = 0f; parryOn = false; parryCd = 0f; parryBuffer = 0f;
+            chargeT = -1f; charged = false; cwinT = 0f; spinReady = false; dodgeT = 0f; invuln = 0f; staggerT = 0f;
+            push = Vector3.zero; hv = Vector3.zero; lastPush = Vector3.zero;
+            SetEmpowered(false);
+            chargeRing.gameObject.SetActive(false);
+            vis.gameObject.SetActive(true);
+            visRotX = 0; visRotZ = 0;
+            vis.localPosition = Vector3.zero;
+            swing.localRotation = G.R(REST_SWING);
+            sword.localRotation = G.R(REST_SWORD);
+            poseT = -1f;
+        }
+
+        public void SetEmpowered(bool on)
+        {
+            empowered = on;
+            if (!on) spinReady = false;
+            SetBladeGlow(spinReady ? SPIN_COL : EMP_COL, on ? 2.6f : 0f);
+        }
+
+        void Update()
+        {
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+            time += dt;
+            if (hp <= 0) { UpdatePose(dt); return; }
+            if (empowered && !charged) SetBladeGlow(spinReady ? SPIN_COL : EMP_COL, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
+            stamina = Mathf.Min(stamina + dt / STAMINA_REGEN, STAMINA_MAX);
+            atkCd = Mathf.Max(atkCd - dt, 0f);
+            parryCd = Mathf.Max(parryCd - dt, 0f);
+            invuln = Mathf.Max(invuln - dt, 0f);
+            staggerT = Mathf.Max(staggerT - dt, 0f);
+            dodgeRec = Mathf.Max(dodgeRec - dt, 0f);
+            push = Vector3.MoveTowards(push, Vector3.zero, 22f * dt);
+            if (parryOn)
+            {
+                parryT += dt;
+                if (parryT >= PARRY_STARTUP + ParryWindow)
+                {
+                    parryOn = false;
+                    if (chargeT < 0f)
+                    {
+                        if (!parryHit) parryCd = PARRY_RECOVER;
+                        Pose(REST_SWING, REST_SWORD, 0.16f);
+                    }
+                }
+            }
+            UpdateCharge(dt);
+            if (atkT >= 0f)
+            {
+                atkT += dt;
+                AttackAnim();
+                if (atkHitT > 0f && atkT >= ATK_HIT_T)
+                {
+                    atkHitT = -1f;
+                    if (atkSpin) DoSpin(); else DoHit(atkBig);
+                }
+                if (atkT >= ATK_ANIM)
+                {
+                    atkT = -1f;
+                    Pose(REST_SWING, REST_SWORD, 0.28f);
+                }
+            }
+            else
+            {
+                visRotX = Mathf.Lerp(visRotX, 0f, G.Damp(12f, dt));
+                visRotZ = Mathf.Lerp(visRotZ, 0f, G.Damp(12f, dt));
+            }
+            if (parryBuffer > 0f)
+            {
+                parryBuffer -= dt;
+                if (inputEnabled && staggerT <= 0f && !parryOn && parryCd <= 0f && dodgeT <= 0f) PressParry();
+            }
+            if (atkBuffer > 0f)
+            {
+                atkBuffer -= dt;
+                if (inputEnabled && staggerT <= 0f && !parryOn && (atkT < 0f || atkT >= ATK_CHAIN) && dodgeT <= DODGE_TIME * 0.5f)
+                {
+                    atkBuffer = 0f;
+                    PressAttack();
+                }
+            }
+
+            Vector2 inp = Vector2.zero;
+            var kb = Keyboard.current;
+            bool live = inputEnabled && staggerT <= 0f && !M.botOn;
+            if (live && kb != null)
+            {
+                if (kb.aKey.isPressed) inp.x -= 1f;
+                if (kb.dKey.isPressed) inp.x += 1f;
+                if (kb.wKey.isPressed) inp.y += 1f;
+                if (kb.sKey.isPressed) inp.y -= 1f;
+                inp = Vector2.ClampMagnitude(inp, 1f);
+            }
+            float yaw = M.camYaw;
+            Vector3 fwd = G.Fwd(yaw), right = new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw));
+            Vector3 dir = right * inp.x + fwd * inp.y;
+            if (inputEnabled && botMove != Vector2.zero) dir = Vector3.ClampMagnitude(dir + new Vector3(botMove.x, 0, botMove.y), 1f);
+            if (live)
+            {
+                var ms = Mouse.current;
+                if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) PressAttack();
+                if (ms != null && ms.rightButton.wasPressedThisFrame && Cursor.lockState == CursorLockMode.Locked) HoldParry();
+                if (kb != null && (kb.spaceKey.wasPressedThisFrame || kb.leftShiftKey.wasPressedThisFrame)) PressDodge(dir);
+            }
+
+            Vector3 h = hv - lastPush;
+            if (dodgeT > 0f)
+            {
+                dodgeT -= dt;
+                h = dodgeDir * DODGE_SPEED * (0.45f + 0.55f * dodgeT / DODGE_TIME);
+                if (dodgeT <= 0f) dodgeRec = 0.05f;
+            }
+            else
+            {
+                float mult = 1f;
+                if (parryOn) mult = 0.25f;
+                else if (chargeT >= HOLD_POSE_T || cwinT > 0f) mult = 0.35f;
+                else if (atkT >= 0f) mult = 0.5f;
+                else if (dodgeRec > 0f) mult = 0.35f;
+                h = Vector3.MoveTowards(h, dir * SPEED * mult, ACCEL * dt);
+            }
+            lastPush = push;
+            hv = h + push;
+            var before = transform.position;
+            cc.Move(hv * dt);
+            var p = transform.position; p.y = 0f; transform.position = p;
+            // 벽에 막힌 만큼은 속도에서 빼서(Godot move_and_slide처럼) 벽을 미는 관성이 쌓이지 않게
+            var moved = G.Flat(transform.position - before) / dt;
+            if (moved.magnitude < G.Flat(hv).magnitude * 0.98f) hv = moved;
+
+            faceT = Mathf.Max(faceT - dt, 0f);
+            if (inputEnabled && faceT <= 0f && !parryOn && chargeT < 0f && cwinT <= 0f) targetYaw = M.camYaw;
+            visYaw = G.LerpAngle(visYaw, targetYaw, G.Damp(20f, dt));
+
+            float spd = G.Flat(hv).magnitude;
+            float k = Mathf.Clamp01(spd / SPEED);
+            walkPhase += dt * (5f + spd * 1.8f);
+            vis.localPosition = new Vector3(0, Mathf.Abs(Mathf.Sin(walkPhase)) * 0.06f * k, 0);
+            legL.localRotation = G.R(Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
+            legR.localRotation = G.R(-Mathf.Sin(walkPhase) * 0.7f * k, 0, 0);
+            tailL.localRotation = G.R(0.15f * k + Mathf.Sin(walkPhase * 0.5f) * 0.15f * k, 0, 0);
+            tailR.localRotation = G.R(0.15f * k - Mathf.Sin(walkPhase * 0.5f) * 0.15f * k, 0, 0);
+            cape.localRotation = G.R(0.35f * k + Mathf.Sin(walkPhase) * 0.06f, 0, 0);
+            squash = Mathf.Lerp(squash, 0f, G.Damp(10f, dt));
+            vis.localScale = new Vector3(1f + squash, 1f - squash, 1f + squash);
+            vis.localRotation = Quaternion.Euler(-visRotX * Mathf.Rad2Deg, visYaw * Mathf.Rad2Deg, visRotZ * Mathf.Rad2Deg);
+            UpdatePose(dt);
+            // 무적 중 깜빡임
+            bool show = !camHide && (invuln <= 0f || (invuln % 0.14f) > 0.06f);
+            if (vis.gameObject.activeSelf != show) vis.gameObject.SetActive(show);
+        }
+
+        void Face(Vector3 p)
+        {
+            var d = p - transform.position;
+            if (new Vector2(d.x, d.z).magnitude < 0.01f) return;
+            targetYaw = G.YawTo(d);
+            visYaw = targetYaw;
+            faceT = 0.4f;
+        }
+
+        public void PressAttack()
+        {
+            if (parryOn || staggerT > 0f || chargeT >= 0f || cwinT > 0f || hp <= 0) return;
+            bool fast = false;
+            if (dodgeT > 0f)
+            {
+                if (dodgeT > DODGE_TIME * 0.5f) { atkBuffer = 0.35f; return; }
+                dodgeT = 0f; dodgeRec = 0f; fast = true;
+            }
+            else if (dodgeRec > 0f) fast = true;
+            if (atkT >= 0f && atkT < ATK_CHAIN) { atkBuffer = 0.35f; return; }
+            atkDir = atkT >= 0f ? -atkDir : 1f;
+            // 카메라가 보는 쪽(앞 75° 안)의 가까운 적에게만 살짝 조준을 맞춰 줌
+            var camFwd = G.Fwd(M.camYaw);
+            Goblin best = null;
+            float bestD = 3.4f;
+            foreach (var e in M.enemies)
+            {
+                if (e == null || e.dead) continue;
+                var to = G.Flat(e.transform.position - transform.position);
+                float d = to.magnitude;
+                if (d < bestD && (d < 0.8f || Vector3.Dot(camFwd, to / d) > Mathf.Cos(75f * Mathf.Deg2Rad))) { bestD = d; best = e; }
+            }
+            if (best) Face(best.transform.position);
+            else if (inputEnabled) { targetYaw = M.camYaw; visYaw = targetYaw; }
+            atkSpin = spinReady;
+            atkBig = empowered && !atkSpin;
+            if (empowered) SetEmpowered(false);
+            poseT = -1f;
+            atkT0 = fast ? ATK_WIND * 0.75f : 0f;
+            atkT = atkT0;
+            atkCd = ATK_CHAIN - atkT0;
+            atkHitT = 1f;
+            atkBuffer = 0f;
+            atkY0 = -Mathf.DeltaAngle(0f, swing.localEulerAngles.y) * Mathf.Deg2Rad;
+            atkQ0 = sword.localRotation;
+            atkSnd = false;
+            Sfx.Play("swoosh", 0.7f, -8f);
+        }
+
+        void CancelAttack() { atkHitT = -1f; atkT = -1f; atkBuffer = 0f; }
+
+        /// 대검 궤적: 예비 동작 → 큰 원을 그리며 휘두르기 → 관성으로 조금 더 돌다 멈춤. 몸도 휘두르는 쪽으로 실림.
+        void AttackAnim()
+        {
+            float back = atkDir > 0f ? -1.35f : 2.95f;
+            float end = atkDir > 0f ? 2.6f : -1.25f;
+            var qWind = G.R(WIND_SWORD);
+            var qSweep = G.R(SWEEP_SWORD);
+            float yaw;
+            if (atkT < ATK_WIND)
+            {
+                float k = Mathf.Clamp01((atkT - atkT0) / Mathf.Max(ATK_WIND - atkT0, 0.001f));
+                float e = Mathf.Sin(k * Mathf.PI * 0.5f);
+                yaw = Mathf.Lerp(atkY0, back, e);
+                sword.localRotation = Quaternion.Slerp(atkQ0, qWind, e);
+            }
+            else if (atkT < ATK_SWEEP_END)
+            {
+                if (!atkSnd)
+                {
+                    atkSnd = true;
+                    Sfx.Play(atkBig || atkSpin ? "slash_big" : "slash", Random.Range(0.8f, 0.92f));
+                }
+                float k = (atkT - ATK_WIND) / (ATK_SWEEP_END - ATK_WIND);
+                yaw = Mathf.Lerp(back, end, G.Smooth(k));
+                if (atkSpin) yaw = back - Mathf.PI * 2f * atkDir * G.Smooth(k);
+                sword.localRotation = Quaternion.Slerp(qWind, qSweep, Mathf.Min(k * 1.8f, 1f));
+            }
+            else
+            {
+                float k = (atkT - ATK_SWEEP_END) / (ATK_ANIM - ATK_SWEEP_END);
+                yaw = Mathf.Lerp(end, end + 0.3f * atkDir, 1f - (1f - k) * (1f - k));
+                sword.localRotation = qSweep;
+            }
+            swing.localRotation = G.R(0, yaw, 0);
+            float bodyK = Mathf.Sin(Mathf.PI * Mathf.Clamp01(atkT / ATK_ANIM));
+            visRotX = -0.14f * bodyK;
+            visRotZ = 0.1f * bodyK * atkDir;
+        }
+
+        void DoHit(bool big)
+        {
+            var fwd = Forward;
+            float reach = big ? 3.1f : 2.5f;
+            push += fwd * (big ? 3.2f : 2.2f);
+            bool hit = false;
+            foreach (var e in M.enemies.ToArray())
+            {
+                if (e == null || e.dead) continue;
+                var to = G.Flat(e.transform.position - transform.position);
+                float d = to.magnitude;
+                if (d > reach + e.radius) continue;
+                if (d > 0.6f && Vector3.Dot(fwd, to / d) < (big ? -0.1f : 0.2f)) continue;
+                e.TakeDamage(big ? DmgBig() : DmgNormal(), fwd, big);
+                hit = true;
+            }
+            Fx.SlashArc(transform.position + Vector3.up * 0.75f, visYaw, big ? EMP_COL : G.C("cfe3ff"), reach, big, atkDir);
+            if (hit) M.OnPlayerHitEnemy(big);
+        }
+
+        void DoSpin()
+        {
+            bool hit = false;
+            foreach (var e in M.enemies.ToArray())
+            {
+                if (e == null || e.dead) continue;
+                var to = G.Flat(e.transform.position - transform.position);
+                if (to.magnitude > SPIN_R + e.radius) continue;
+                e.TakeDamage(DmgSpin(), to.magnitude > 0.01f ? to : Forward, true);
+                hit = true;
+            }
+            var c = transform.position + Vector3.up * 0.75f;
+            Fx.SlashArc(c, visYaw, SPIN_COL, SPIN_R, true, 1f);
+            Fx.SlashArc(c, visYaw + Mathf.PI, SPIN_COL, SPIN_R, true, 1f);
+            Fx.Ring(transform.position + Vector3.up * 0.15f, SPIN_COL, SPIN_R, true);
+            Fx.Burst(c, SPIN_COL, 40, 8f, 0.07f, 0.5f);
+            M.AddShake(0.35f);
+            if (hit) M.OnPlayerHitEnemy(true);
+        }
+
+        /// pre = 이미 버튼을 누르고 있던 시간(시전은 누른 순간부터 시작된 것으로 침)
+        public void PressParry(float pre = 0f)
+        {
+            if (parryOn && parryHit) { }
+            else if (parryOn || parryCd > 0f || dodgeT > 0f || staggerT > 0f) { parryBuffer = PARRY_BUFFER; return; }
+            parryBuffer = 0f;
+            parryOn = true;
+            parryHit = false;
+            parryT = Mathf.Min(pre, PARRY_STARTUP);
+            cwinT = 0f;
+            CancelAttack();
+            var th = M.NearestThreat(Chest, 8f);
+            if (th.HasValue) Face(th.Value);
+            Pose(PARRY_SWING, PARRY_SWORD, Mathf.Max(PARRY_STARTUP, 0.04f));
+            Sfx.Play("swoosh", Random.Range(0.9f, 1.15f), -4f);
+        }
+
+        /// 우클릭을 누름: CHARGE_T초 전에 떼면 그 순간 일반 패링, 더 누르고 있으면 차징(→ 떼면 차징 패링)
+        public void HoldParry()
+        {
+            chargeT = 0f;
+            charged = false;
+        }
+
+        public float ParryReadyK()
+        {
+            float total = PARRY_STARTUP + ParryWindow + PARRY_RECOVER;
+            if (parryOn) return parryHit ? 1f : Mathf.Clamp01(parryT / total);
+            if (parryCd > 0f) return Mathf.Clamp01(1f - parryCd / total);
+            return 1f;
+        }
+
+        void UpdateCharge(float dt)
+        {
+            if (cwinT > 0f)
+            {
+                cwinT -= dt;
+                if (cwinT <= 0f && !parryOn)
+                {
+                    parryCd = PARRY_RECOVER;
+                    Pose(REST_SWING, REST_SWORD, 0.16f);
+                }
+            }
+            if (chargeT < 0f)
+            {
+                bool v = cwinT > 0f;
+                if (chargeRing.gameObject.activeSelf != v) chargeRing.gameObject.SetActive(v);
+                if (v)
+                {
+                    ringMat.SetColor("_BaseColor", G.A(SPIN_COL, 0.9f));
+                    chargeRing.localScale = Vector3.one * (1.25f + 0.15f * Mathf.Sin(time * 40f));
+                }
+                return;
+            }
+            var ms = Mouse.current;
+            bool holding = botHold || (inputEnabled && !M.botOn && ms != null && ms.rightButton.isPressed);
+            if (holding && (staggerT > 0f || dodgeT > 0f))
+            {
+                if (staggerT > 0f && chargeT > 0f)
+                {
+                    chargeT = 0f;
+                    if (charged) { charged = false; SetEmpowered(empowered); }
+                }
+                chargeRing.gameObject.SetActive(false);
+                return;
+            }
+            if (holding)
+            {
+                chargeT += dt;
+                float k = Mathf.Clamp01((chargeT - HOLD_POSE_T) / (CHARGE_T - HOLD_POSE_T));
+                bool show = chargeT >= HOLD_POSE_T;
+                chargeRing.gameObject.SetActive(show);
+                ringMat.SetColor("_BaseColor", G.A(SPIN_COL, 0.25f + 0.5f * k));
+                chargeRing.localScale = Vector3.one * Mathf.Lerp(1.6f, 1f, k);
+                chargeFx -= dt;
+                if (chargeFx <= 0f && show)
+                {
+                    chargeFx = charged ? 0.16f : 0.09f;
+                    Fx.Converge(transform.position + Vector3.up * 0.8f, SPIN_COL, 1.8f);
+                }
+                if (show && !parryOn && poseT < 0f && Quaternion.Angle(swing.localRotation, G.R(PARRY_SWING)) > 1f) Pose(PARRY_SWING, PARRY_SWORD, 0.1f);
+                if (!charged && chargeT >= CHARGE_T)
+                {
+                    charged = true;
+                    SetBladeGlow(SPIN_COL, 3f);
+                    Sfx.Play("charge", 1.6f, -4f);
+                    Fx.Burst(transform.position + Vector3.up * 0.9f, SPIN_COL, 24, 4f, 0.06f, 0.4f, 0f);
+                }
+                else if (charged) SetBladeGlow(SPIN_COL, 2.4f + Mathf.Sin(time * 18f) * 0.8f);
+                return;
+            }
+            bool was = charged;
+            float held = chargeT;
+            EndCharge();
+            if (was)
+            {
+                cwinT = CHARGE_WIN;
+                parryOn = false;
+                Pose(new Vector3(0, 0.5f, 0), new Vector3(-0.9f, 0f, 0.5f), 0.05f);
+                Sfx.Play("swoosh", 1.35f, -2f);
+            }
+            else PressParry(held);
+        }
+
+        void EndCharge()
+        {
+            chargeT = -1f;
+            if (charged) { charged = false; SetEmpowered(empowered); }
+            if (chargeRing) chargeRing.gameObject.SetActive(false);
+        }
+
+        /// 공격이 닿을 때 호출. 패링 판정 중이면 true. heavy = 노란 강공격(지금은 유물이 없어 항상 막지 못함)
+        public bool TryParry(Vector3 from, bool heavy = false)
+        {
+            bool ch = ChargedActive;
+            if (heavy) return false;
+            if (!(ParryActive || ch)) return false;
+            parryHit = true;
+            parryCd = 0f;
+            lastParryCharged = ch;
+            if (ch)
+            {
+                cwinT = 0f;
+                parryOn = false;
+                Pose(REST_SWING, REST_SWORD, 0.2f);
+            }
+            Face(from);
+            if (ch) spinReady = true;
+            SetEmpowered(true);
+            var away = G.Flat(transform.position - from);
+            if (away.magnitude > 0.01f) push = away.normalized * PARRY_RECOIL;
+            squash = 0.12f;
+            var spark = transform.position + Vector3.up * 0.95f + Forward * 0.55f;
+            M.OnParry(spark, ch);
+            return true;
+        }
+
+        public bool Hurt(Vector3 from, int dmg = 1)
+        {
+            if (dodgeT > 0f || invuln > 0f || hp <= 0) return false;
+            hp = Mathf.Max(hp - dmg, 0);
+            invuln = 0.8f;
+            var away = G.Flat(transform.position - from);
+            if (away.magnitude > 0.01f) push = away.normalized * (6f + dmg * 2f);
+            squash = 0.25f;
+            staggerT = 0.18f + dmg * 0.05f;
+            CancelAttack();
+            parryOn = false;
+            EndCharge();
+            cwinT = 0f;
+            Pose(REST_SWING, REST_SWORD, 0.1f);
+            M.OnPlayerHurt(dmg);
+            return true;
+        }
+
+        public void PressDodge(Vector3 dir)
+        {
+            if (stamina < 1f || dodgeT > 0f || hp <= 0) return;
+            stamina -= 1f;
+            var d = dir;
+            if (d.magnitude < 0.1f) d = -Forward;
+            dodgeDir = d.normalized;
+            dodgeT = DODGE_TIME;
+            parryOn = false;
+            EndCharge();
+            cwinT = 0f;
+            CancelAttack();
+            squash = -0.15f;
+            Pose(REST_SWING, REST_SWORD, 0.1f);
+            Sfx.Play("dash");
+            Fx.Burst(transform.position + Vector3.up * 0.3f, G.C("cfe3ff"), 12, 3f, 0.1f, 0.4f, 0f);
+        }
+
+        void Pose(Vector3 sw, Vector3 sd, float dur)
+        {
+            poseSwFrom = swing.localRotation; poseSdFrom = sword.localRotation;
+            poseSwTo = G.R(sw); poseSdTo = G.R(sd);
+            poseDur = dur; poseT = 0f;
+        }
+
+        void UpdatePose(float dt)
+        {
+            if (poseT < 0f || atkT >= 0f) return;
+            poseT += dt;
+            float k = Mathf.Clamp01(poseT / poseDur);
+            float e = G.EaseOutBack(k);
+            swing.localRotation = Quaternion.SlerpUnclamped(poseSwFrom, poseSwTo, e);
+            sword.localRotation = Quaternion.SlerpUnclamped(poseSdFrom, poseSdTo, e);
+            if (k >= 1f) poseT = -1f;
+        }
+
+        /// 쓰러짐: 앞으로 털썩 눕습니다.
+        public void PlayDeath()
+        {
+            vis.gameObject.SetActive(true);
+            float y = visYaw;
+            Tw.Run(this, 0.35f, k =>
+            {
+                vis.localRotation = Quaternion.Euler(0, y * Mathf.Rad2Deg, 0) * Quaternion.Euler(Mathf.Lerp(0f, 80f, G.EaseOutBack(k)), 0, 0);
+            });
+        }
+    }
+}
