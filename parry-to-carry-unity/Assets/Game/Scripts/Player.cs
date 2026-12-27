@@ -418,6 +418,7 @@ namespace Ptc
             cape.localRotation = G.R(0.35f * k + Mathf.Sin(walkPhase) * 0.06f, 0, 0);
             squash = Mathf.Lerp(squash, 0f, G.Damp(10f, dt));
             vis.localScale = Vector3.Scale(BODY_SCALE, new Vector3(1f + squash, 1f - squash, 1f + squash));
+            float pk = M.press; if (pk > 0f) { float q = pk + 0.05f * Mathf.Sin(Time.time * 46f) * pk; vis.localScale = Vector3.Scale(vis.localScale, new Vector3(1f + 0.14f * q, 1f - 0.3f * q, 1f + 0.14f * q)); legL.localRotation = G.R(0.7f * q, 0, 0); legR.localRotation = G.R(-0.6f * q, 0, 0); }   // 짓눌려 주저앉음
             vis.localRotation = Quaternion.Euler(-visRotX * Mathf.Rad2Deg, visYaw * Mathf.Rad2Deg, visRotZ * Mathf.Rad2Deg);
             UpdatePose(dt);
             // 무적 중 깜빡임

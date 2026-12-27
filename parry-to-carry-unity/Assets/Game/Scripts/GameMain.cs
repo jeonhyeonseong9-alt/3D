@@ -791,9 +791,21 @@ namespace Ptc
         public void LookUp(float s, Vector3? at = null) { domePan = s; hallPan = true; lookAt = at; }
         Vector3? lookAt; int templeAt;   // 2스테이지 네 층의 구조가 판마다 다른 순서로 나오게 하는 시작 번호
 
+        /// 짓눌림(라메스 결투의 「버텨라!」): press 0~1 = 눌리는 세기. 주인공이 주저앉고 주변이 어두워지고 쇳소리가 커짐. 부르는 동안만 유지되고 멈추면 저절로 풀림
+        public float press; float pressTo, pressCam, pressCamTo, pressYaw; int pressAge = 9;
+        /// cam = 카메라를 낮춰 옆으로 도는 정도, yaw = 그때 바라볼 방향(라디안)
+        public void Press(float cam, float k, float yaw) { pressCamTo = cam; pressTo = k; pressYaw = yaw; pressAge = 0; }
+        void PressStep(float rd)
+        {
+            if (Paused) return;
+            if (Time.deltaTime > 0f && ++pressAge > 3 || state != "play") pressTo = pressCamTo = 0f;
+            press = Mathf.MoveTowards(press, pressTo, rd / 0.3f); pressCam = Mathf.MoveTowards(pressCam, pressCamTo, rd / 0.6f);
+            if (press > 0f) shake = Mathf.Max(shake, Mathf.Lerp(0.3f, 0.82f, press));
+        }
+
         void LateUpdate()
         {
-            float rd = Mathf.Min(Time.unscaledDeltaTime, 0.05f);
+            float rd = Mathf.Min(Time.unscaledDeltaTime, 0.05f); PressStep(rd); float pc = G.Smooth(pressCam);
             float dt = Time.deltaTime / Flow.WorldK;   // 유수 슬로우 중에도 카메라는 플레이어를 원래 빠르기로 따라감
             // 녹타가 공중에 뜨면 카메라가 올려다보며(조금 위 · 앞으로) 녹타와 플레이어를 함께 담음
             float air = boss != null && state == "play" ? boss.AirK : 0f;
@@ -801,14 +813,15 @@ namespace Ptc
             camAir = Mathf.Lerp(camAir, air, G.Damp(7f, rd));
             // 난타 중에는 카메라가 녹타(공격이 오는 쪽)를 향해 자동으로 돌아감
             if (boss != null && boss.InBarrage && state == "play") camYaw = G.LerpAngle(camYaw, boss.camYawTarget, G.Damp(BARRAGE_CAM_RATE, rd));
-            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * CamUp + camAirOff * camAir, G.Damp(10f, dt));
+            camRig.position = Vector3.Lerp(camRig.position, player.transform.position + Vector3.up * (CamUp - 0.6f * pc) + camAirOff * camAir, G.Damp(10f, dt));
             float pitch = camPitch; if (Level.Hall == 2 && prepDone && level) pitch += 0.15f * Mathf.InverseLerp(22f, 5f, Level.HallCenter.z + 14f - player.transform.position.z);   // 거신에게 다가갈수록 올려다봄
             if (lookAt is Vector3 la) { if (domePan > 0f) camYaw = G.LerpAngle(camYaw, G.YawTo(la - player.transform.position), G.Damp(3.5f, dt)); else lookAt = null; }
             if (domePan > 0f)   // 층에 들어서면 돔을 올려다보다가 천천히 내려옴. 움직이면 더 빨리
             {
                 pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (!hallPan && level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
             }
-            camRig.rotation = Quaternion.Euler(-Mathf.Lerp(pitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, camYaw * Mathf.Rad2Deg, 0f);
+            if (pc > 0f) pitch = Mathf.Lerp(pitch, 0.02f, pc);
+            camRig.rotation = Quaternion.Euler(-Mathf.Lerp(pitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, (pc > 0f ? G.LerpAngle(camYaw, pressYaw, pc) : camYaw) * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 평소에는 길이를 지키고 가리는 벽을 걷음(Level.MapTick)
             float free = CamArm;
             if (camAir < 0.01f)

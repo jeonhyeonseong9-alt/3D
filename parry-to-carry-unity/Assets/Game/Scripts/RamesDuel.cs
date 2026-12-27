@@ -3,11 +3,11 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 태양신의 결투(체력 15% 이하에서 한 번): 장벽 안에서 대검 5타 → 등 뒤의 칼날 7자루 → 하늘에서 짓누르는 대검 버티기(파랑) 3초 → 마지막 빨강 한 번.
+    /// 태양신의 결투(체력 15% 이하에서 한 번): 장벽 안에서 대검 5타 → 등 뒤의 칼날 7자루 → 하늘 높이 치켜든 대검이 내려와 점점 짓누름, 버티기(파랑) 3초 → 마지막 빨강 한 번.
     /// 도중에 놓쳐도 이어지고, 마지막만 성공하면 됨. 마지막을 놓치면 하트 2칸을 잃은 뒤 평소 싸움으로 돌아감(다시 나오지 않음).
     public partial class RamesBoss
     {
-        const float RING_R = 7.5f, HOLD = 3f, READY = 1f;
+        const float RING_R = 7.5f, HOLD = 3f, READY = 3f, DROP = 0.36f;   // 버티는 시간 · 「버텨라!」부터 대검이 닿을 때까지 · 그중 내려찍는 시간(사용자 2026-12-27: 너무 빨라서 1초 → 3초)
         Vector3 duelC;
 
         protected override IEnumerator Final()
@@ -22,17 +22,42 @@ namespace Ptc
             god.Aim(new RamesGod.Hold(-10f, 17f, -10f, 10f, 86f, 180f), 5f); Body(-6f, 0f, 0f, 0f); yield return Ringed(Hold(0.5f));
             // 3. 등 뒤의 칼날 일곱 자루(넷 · 한 박 쉬고 · 셋). 패링하면 되돌아가 꽂힘
             for (int i = 0; i < 7; i++) yield return Ringed(Spear("duelB" + (i + 1), i, i == 0 ? 1.05f : i == 4 ? 0.98f : 0.66f));
-            yield return Ringed(Hold(0.35f));
-            // 4. 파랑: 대검이 머리 위로 내려와 짓누름. 기를 모을 1초 + 버티는 3초
-            M.blueOn = true; M.blueIn = READY + HOLD; kind = "blue"; FlashCue(Eye, "blue"); M.hud.Banner("버텨라!", "파란 빛 = 우클릭(차징 패링)을 계속 누르고 있기", Color.Lerp(BLUE, Color.white, 0.2f), 1.8f); var mark = Sign(Telegraph.Kind.Circle, BLUE); int n = 0; bool lost = false; var c0 = god.cur; Body(24f, 0f, -8f, 5f); Sfx.Play("charge", 0.4f);
+            yield return Ringed(Hold(1f));
+            // 4. 파랑: 대검을 머리 뒤로 치켜들었다가(3초, 그동안 기를 모음) 내려찍고, 3초 동안 서서히 짓누름(사용자 2026-12-27). 칼날이 계속 내려오고 흔들림 · 소리 · 어둠이 점점 커짐
+            M.blueOn = true; M.blueIn = READY + HOLD; kind = "blue"; FlashCue(Eye, "blue"); M.hud.Banner("버텨라!", "파란 빛 = 우클릭(차징 패링)을 계속 누르고 있기", Color.Lerp(BLUE, Color.white, 0.2f), 2.2f); M.LookUp(3.4f, god.Face); var mark = Sign(Telegraph.Kind.Circle, BLUE); int n = 0; bool lost = false; var c0 = god.cur; var up = new RamesGod.Hold(8f, 16f, -3f, -52f, 58f, 180f); var top = up; bool drop = false, down = false; float crackT = 0f; Body(-15f, 0f, -6f, -3f); Sfx.Play("charge", 0.36f);
             while (M.blueIn > 0f)
             {
-                M.blueIn -= dtA; float left = M.blueIn; SetGlow("blue", 0.8f); mark.Circle(p.transform.position, 2.2f, Mathf.Clamp01(1f - left / (READY + HOLD)), 0.9f); Keep(); var h = HitAt("down", out _); float px = p.transform.position.x - edge.x, dz = edge.z - p.transform.position.z; h.g.x = Mathf.Max(px - Mathf.Clamp(dz * 0.8f, 10f, 15f), -19f); h.psi = god.PsiTo(p.transform.position, h.g); float d = G.Flat(p.transform.position - god.World(h.g)).magnitude; h.g.y = 9f; h.eps = -Mathf.Atan2(h.g.y - 2.15f - EnemyModels.BladeEdge(d) + 0.12f * Mathf.Sin(Time.time * 60f), d) * Mathf.Rad2Deg; god.Drive(RamesGod.Hold.Lerp(c0, h, G.Smooth(Mathf.Clamp01((READY + HOLD - left) / READY))));
-                if (left < HOLD) { M.AddShake(dtA * 1.5f); if (Time.time % 0.12f < dtA) { Fx.Burst(p.Chest + Vector3.up * 0.9f, GOLD, 5, 10f, 0.09f, 0.4f); CartoonFx.Smoke(p.transform.position + Quaternion.Euler(0, Random.value * 360f, 0) * Vector3.forward * 1.6f + Vector3.up * 0.1f, 0.8f, DUST, DUST_D); } if (left < 1.5f && left + dtA >= 1.5f) CartoonFx.FoeCrack(p.transform.position, 4.5f, 3f); }
+                M.blueIn -= dtA; float left = M.blueIn, tt = READY + HOLD - left, k = Mathf.Clamp01(1f - left / HOLD); if (wall) wall.localScale = new Vector3(1f, Mathf.Lerp(1f, 0.16f, G.Smooth(Mathf.Clamp01(tt / 0.5f))), 1f); SetGlow("blue", 0.8f); mark.Circle(p.transform.position, 2.2f, Mathf.Clamp01(tt / (READY + HOLD)), 0.9f); Keep();
+                // 칼날이 머리 위에 닿는 자세. 누를수록 날이 내려옴(2.35m → 1.3m). 얼굴이 칼에 가리지 않게 손은 거신의 왼쪽으로
+                var pp = p.transform.position; float dz = edge.z - pp.z; var h = new RamesGod.Hold(Mathf.Clamp(pp.x - edge.x + Mathf.Clamp(dz * 0.33f, 6f, 10f), -8f, 14f), 9f, 1.5f, 0f, 0f, 180f); h.psi = god.PsiTo(pp, h.g); float d = G.Flat(pp - god.World(h.g)).magnitude;
+                h.eps = -Mathf.Atan2(h.g.y - Mathf.Lerp(2.35f, 1.3f, k) - EnemyModels.BladeEdge(d) + (0.05f + 0.12f * k) * Mathf.Sin(Time.time * 60f), d) * Mathf.Rad2Deg;
+                float yaw = G.YawTo(G.Flat(god.World(h.g) - pp)) + 0.46f; if (tt > READY - 0.75f) M.Press(1f, left < HOLD ? Mathf.Lerp(0.2f, 1f, k) : 0f, yaw);
+                if (tt < READY - DROP)
+                {
+                    float u = Mathf.Clamp01(tt / 1.9f), x = G.Smooth(Mathf.InverseLerp(1.9f, READY - DROP, tt)); top = RamesGod.Hold.Arc(c0, up, G.Smooth(u), G.Smooth(u), 0f); top.eps += 9f * x + 0.5f * x * Mathf.Sin(Time.time * 50f); god.Drive(top);   // 천천히 치켜든 뒤 뒤로 더 젖혀 힘을 모음
+                    if (tt % 0.07f < dtA) Fx.Converge(god.Heart, GOLD, 9f); if (tt > 1.9f) M.AddShake(dtA * (2.4f + x));
+                }
+                else if (left > HOLD)
+                {
+                    if (!drop) { drop = true; Sfx.Play("slash_big", 0.32f); Sfx.Play("swoosh", 0.4f, 2f); god.Slash(DROP + 0.2f, G.C("ffe6a0")); Body(26f, 0f, 10f, 6f); }
+                    float u = Mathf.InverseLerp(READY - DROP, READY, tt); god.Drive(RamesGod.Hold.Arc(top, h, 1f - Mathf.Pow(1f - u, 1.7f), Mathf.Pow(u, 2.3f), 0f));
+                }
+                else
+                {
+                    god.Drive(h); Body(26f + 10f * k, 0f, 10f, 6f + 4f * k);
+                    if (!down)
+                    {
+                        down = true; Sfx.Play("smash", 0.3f, 2f); Sfx.Play("break", 0.4f, -2f); Sfx.Play("clash", 0.4f); M.AddShake(1f); M.FovKick(1.2f); M.Hitstop(0.12f); Fx.Ring(pp + Vector3.up * 0.15f, GOLD, 6.5f, true); CartoonFx.FoeCrack(pp, 5f, HOLD + 0.4f);
+                        for (int i = 0; i < 10; i++) CartoonFx.Smoke(pp + Quaternion.Euler(0, i * 36f, 0) * Vector3.forward * 4.6f + Vector3.up * 0.2f, 1.3f, DUST, DUST_D);
+                    }
+                    if ((crackT += dtA) > 0.55f) { crackT = 0f; CartoonFx.FoeCrack(pp, 5f + 5f * k, left + 0.4f); Sfx.Play("break", 0.6f - 0.2f * k, -9f + 5f * k); }   // 바닥이 점점 넓게 갈라짐
+                    if (Time.time % 0.12f < dtA) { Fx.Burst(p.Chest + Vector3.up * 0.6f, GOLD, 4 + (int)(5 * k), 9f + 5f * k, 0.09f, 0.4f); CartoonFx.Smoke(pp + Quaternion.Euler(0, Random.value * 360f, 0) * Vector3.forward * (2.4f + 1.8f * k) + Vector3.up * 0.1f, 0.55f + 0.4f * k, DUST, DUST_D); }
+                }
                 while (n < 30 && left < HOLD - n * 0.1f) { n++; var at = p.Chest + Vector3.up * 0.75f + Random.insideUnitSphere * 0.3f; if (p.ChargeHeld || p.ChargedActive) { p.BlockBlue(edge); M.OnRainBlock(at, n, 30); } else if (p.Hurt(edge, 1, true)) lost = true; }
                 yield return null;
             }
-            bool held = M.BlueHit(edge, true); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); god.Aim(new RamesGod.Hold(-9.5f, 17f, -11f, 14f, 104f, 180f), 7f); Body(-12f, 0f, 0f, -2f); hurtMark = M.stats["hurt"]; yield return Ringed(Hold(0.6f));
+            bool held = M.BlueHit(edge, true); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); if (held) { M.Hitstop(0.14f); M.AddShake(1f); Fx.Ring(p.transform.position + Vector3.up * 0.2f, Player.SPIN_COL, 7f, true); }   // 밀어내며 튕겨 냄
+            if (wall) wall.localScale = Vector3.one; god.Aim(new RamesGod.Hold(5f, 18f, -8f, -4f, 88f, 180f), 9f); Body(-15f, 0f, -6f, -3f); hurtMark = M.stats["hurt"]; yield return Ringed(Hold(0.8f));
             // 5. 마지막 한 번
             god.swordTo = 1.25f; Sfx.Play("charge", 0.4f); yield return Ringed(Cut("duelEnd", "down", 1.9f, 0.32f)); bool win = hitOk; Rift(); Dark(0f); Fall(wall); if (M.botOn) Debug.Log($"PTC_DUEL {(win ? "win" : "lose")}"); Debug.Assert(finalDone);
             if (win)

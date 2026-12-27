@@ -52,6 +52,12 @@ namespace Ptc
             });
             lib["vac_hum"] = Make("vac_hum", 2f, t => (Mathf.Sin(TAU * 55f * t) * 0.3f + Mathf.Sin(TAU * 110f * t) * 0.24f + Mathf.Sin(TAU * 165f * t + 0.6f) * 0.17f + Mathf.Sin(TAU * 220.5f * t) * 0.12f + Mathf.Sin(TAU * 331f * t) * 0.05f) * (0.8f + 0.2f * Mathf.Sin(TAU * 1f * t)) + Mathf.Sin(TAU * 660f * t) * 0.02f * (1f - Mathf.Cos(TAU * 0.5f * t)), false);
             lib["vac_out"] = Make("vac_out", 0.55f, t => { float k = t / _dur; return Lowpass(Noise(), 0.04f + 0.5f * k * k) * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(k, 1.6f)), 2f) * 1.1f + Mathf.Sin(TAU * (90f + 160f * t) * t) * Mathf.Sin(Mathf.PI * k) * 0.22f; });
+            lib["grind"] = Make("grind", 2f, t =>   // 대검이 짓누르는 소리(이어 붙임): 낮은 울림 + 갈리는 쇠
+            {
+                float low = Mathf.Sin(TAU * 58f * t) * 0.34f + Mathf.Sin(TAU * 87f * t + Mathf.Sin(TAU * 3f * t)) * 0.3f + Mathf.Sin(TAU * 131f * t) * 0.24f + Mathf.Sin(TAU * 196f * t) * 0.16f;
+                float rough = 0.55f + 0.45f * Mathf.Sin(TAU * 13f * t + 2f * Mathf.Sin(TAU * 2f * t)), metal = Mathf.Sin(TAU * 523f * t + 3f * Mathf.Sin(TAU * 31f * t)) * 0.12f + Mathf.Sin(TAU * 781f * t + 2f * Mathf.Sin(TAU * 43f * t)) * 0.07f;
+                return (float)Math.Tanh((low * (0.8f + 0.2f * rough) + (metal + Lowpass(Noise(), 0.35f) * 0.3f) * rough) * 3.4f) * 0.95f;
+            }, false);
             lib["swoosh"] = Make("swoosh", 0.16f, t => Lowpass(Noise(), 0.2f + 0.35f * t / _dur) * Mathf.Sin(Mathf.PI * t / _dur) * 0.7f);
             lib["slash"] = Make("slash", 0.16f, t => { float n = Noise(); float env = Mathf.Pow(Mathf.Sin(Mathf.PI * t / _dur), 2f); return (n - Lowpass(n, 0.12f + 0.3f * t / _dur)) * env * 0.55f; });
             lib["slash_big"] = Make("slash_big", 0.45f, t =>

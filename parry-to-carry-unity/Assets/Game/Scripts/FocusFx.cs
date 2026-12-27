@@ -16,7 +16,7 @@ namespace Ptc
         public float K { get; private set; }
         GameMain m;
         Vignette vig; float vig0; LensDistortion lens;
-        AudioLowPassFilter low; AudioSource hum;
+        AudioLowPassFilter low; AudioSource hum, grind;
         float suck = 9f;   // 빨려 드는 느낌: 시작한 뒤 지난 시간
         bool was; int seen;
 
@@ -32,8 +32,16 @@ namespace Ptc
             hum = gameObject.AddComponent<AudioSource>();
             hum.playOnAwake = false; hum.loop = true; hum.spatialBlend = 0f; hum.volume = 0f; hum.bypassListenerEffects = true;
             hum.clip = Sfx.Clip("vac_hum");
+            grind = gameObject.AddComponent<AudioSource>(); grind.playOnAwake = false; grind.loop = true; grind.spatialBlend = 0f; grind.volume = 0f; grind.clip = Sfx.Clip("grind");
             Apply(0f, FAR);
         }
+        /// 짓눌림(GameMain.press): 어둠이 좁혀 들고 쇠가 갈리는 소리가 점점 커지고 높아짐
+        void Pressing(float k)
+        {
+            Apply(Mathf.Clamp01(k * 4f), Mathf.Lerp(FAR, 8f, Mathf.Sqrt(k))); if (vig) vig.intensity.Override(Mathf.Lerp(vig0, 0.46f, k));
+            grind.volume = Mathf.Lerp(0.25f, 0.95f, k) * Mathf.Clamp01(k * 8f) * Sfx.master; grind.pitch = Mathf.Lerp(0.78f, 1.2f, k); if (!grind.isPlaying) grind.Play();
+        }
+        bool pressed;
 
         void Update()
         {
@@ -47,6 +55,8 @@ namespace Ptc
             }
             if (was && !on && m.state == "play") Sfx.Play("vac_out", 1f, -3f);
             was = on;
+            if (K <= 0f && !on && m.press > 0f) { pressed = true; Pressing(m.press); return; }
+            if (pressed) { pressed = false; grind.Stop(); Apply(0f, FAR); if (vig) vig.intensity.Override(vig0); }
             if (!on && K <= 0f && suck > 1f) return;
             K = Mathf.MoveTowards(K, on ? 1f : 0f, rd / (on ? IN : OUT));
             suck += rd;
