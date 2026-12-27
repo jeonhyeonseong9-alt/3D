@@ -8,11 +8,11 @@ namespace Ptc
     /// 헛주먹은 보이기만 함. 하나하나가 어깨에서 뻗어 나와 플레이어 둘레의 고리에 꽂히고 곧바로 다른 자리에서 다시 나옴. 가운데는 비워 플레이어와 신호가 보이게 함.
     public partial class SetBoss
     {
-        const int ARMS = 13; const float RUSH_R = 2.75f;
+        const int ARMS = 13; const float RUSH_R = 2.75f, RUSH_LEAD = 0.56f;   // 신호 → 타격. 다른 공격(0.5초)보다 조금 빠르고, 러쉬가 터지는 순간 신호도 같이 뜸(사용자 2026-12-27)
         class RushFist { public Transform t; public MeshRenderer[] rs; public float at, life; public Vector3 a, b; public float k; public int s; }
-        EnemyModels.Baked arm, kingArm; bool armBare; readonly List<RushFist> rush = new List<RushFist>(); RushFist king; bool rushing; float hitFx, sndT, lineT; int lost, thrown;
+        EnemyModels.Baked arm, kingArm; bool armBare; readonly List<RushFist> rush = new List<RushFist>(); RushFist king; bool rushing, rushHold; float hitFx, sndT, lineT; int lost, thrown;
 
-        void RushOff() { foreach (var f in rush) if (f.t) Destroy(f.t.gameObject); rush.Clear(); if (king != null && king.t) Destroy(king.t.gameObject); king = null; rushing = false; }
+        void RushOff() { foreach (var f in rush) if (f.t) Destroy(f.t.gameObject); rush.Clear(); if (king != null && king.t) Destroy(king.t.gameObject); king = null; rushing = rushHold = false; }
         void RushOn()
         {
             if (arm == null || armBare != bare) { arm = EnemyModels.RushArm(bare); kingArm = EnemyModels.RushArm(bare, true); armBare = bare; } lost = 0; for (int i = 0; i < ARMS; i++) { var f = new RushFist { s = i % 2 == 0 ? 1 : -1, at = Time.time + i * 0.013f }; f.t = EnemyModels.Spawn(arm, out f.rs); f.t.localScale = Vector3.zero; rush.Add(f); }
@@ -29,6 +29,7 @@ namespace Ptc
         void RushStep(float dt)
         {
             if (!rushing || dead) return; var q = Quaternion.LookRotation(Fwd); var o = transform.position; int live = ARMS - lost;
+            if (rushHold) { foreach (var f in rush) f.t.localScale *= Mathf.Exp(-dt * 22f); return; }   // 쉬는 박자: 헛주먹도 거둠
             for (int i = 0; i < rush.Count; i++)
             {
                 var f = rush[i]; if (i >= live) { f.t.localScale = Vector3.zero; continue; } if (Time.time < f.at) continue; float u = f.life > 0f ? (Time.time - f.at) / f.life : 1f; if (u >= 1f) { Throw(f); u = 0f; }
@@ -45,7 +46,7 @@ namespace Ptc
             yield return Approach(4.2f, 0.7f); state = "act"; Sfx.Play("charge", 0.9f, -3f); mo.R.poleTo = new Vector3(1f, 0.2f, -0.6f); mo.L.poleTo = new Vector3(-1f, 0.2f, -0.6f); leanRate = 9f;
             for (float tt = 0f; tt < 0.62f; tt += dtA) { float x = 0.02f * Mathf.Sin(tt * 80f); mo.R.To(0.8f + x, 1.14f, -0.36f, Quaternion.Euler(-10f, 22f, 0), 9f); mo.L.To(-0.8f - x, 1.14f, -0.36f, Quaternion.Euler(-10f, -22f, 0), 9f); leanTo = new Vector3(-20f, 0, 0); if (tt % 0.08f < dtA) Fx.Converge(AimPoint, GOLD, 3f); FaceTo(M.player.transform.position, dtA, 12f); Move(Vector3.zero); yield return null; }
             RushOn(); leanRate = 22f; Sfx.Play("roar", 1.2f, -2f); M.FovKick(0.6f); CartoonFx.Roar(transform.position + Vector3.up * 2.4f, GOLD, GOLD_D); int got = 0;
-            for (int i = 0; i < 7; i++) { yield return RushHit("flurry" + (i + 1), i % 2 == 0 ? 1 : -1, i == 0 ? 1.1f : i == 4 ? 1f : phase2 ? 0.62f : 0.66f); if (hitOk) { got++; lost = Mathf.Min(got, 5); for (int j = 0; j < 3 && rush.Count > 0; j++) Fx.Burst(rush[Random.Range(0, rush.Count)].t.position, GOLD, 6, 6f, 0.08f, 0.4f); } }   // 넷 · 한 박 쉬고 · 셋(한 번 늦어도 다시 박자를 잡게)
+            for (int i = 0; i < 7; i++) { yield return RushHit("flurry" + (i + 1), i % 2 == 0 ? 1 : -1, i == 0 ? RUSH_LEAD : i == 4 ? 1f : phase2 ? 0.62f : 0.66f); if (hitOk) { got++; lost = Mathf.Min(got, 5); for (int j = 0; j < 3 && rush.Count > 0; j++) Fx.Burst(rush[Random.Range(0, rush.Count)].t.position, GOLD, 6, 6f, 0.08f, 0.4f); } }   // 넷 · 한 박 쉬고 · 셋(한 번 늦어도 다시 박자를 잡게)
             bool ok = hitOk; Clean(); mo.R.Home(); mo.L.Home(); if (ok) { Dizzy(2.4f, 10f); yield break; }
             yield return Breath(1.1f);
         }
@@ -53,14 +54,16 @@ namespace Ptc
         /// 러쉬 속의 진짜 주먹 한 번. 헛주먹은 쉬지 않고, 큰 붉은 주먹이 어깨 뒤로 당겨졌다가 똑바로 꽂힘
         IEnumerator RushHit(string mv, int s, float w)
         {
-            kind = "red"; state = "wind"; hitOk = false; bool cued = false; var p = M.player; const float PULL = 0.46f, GO = 0.13f; if (king == null || !king.t) yield break;
+            kind = "red"; state = "wind"; hitOk = false; bool cued = false; var p = M.player; const float PULL = RUSH_LEAD, GO = 0.13f; if (king == null || !king.t) yield break;
             for (float tt = 0f; tt < w; tt += dtA)
             {
-                hitLeft = w - tt; FaceTo(p.transform.position, dtA, 14f); var at = M.OnNav(p.transform.position + Around(0f) * RUSH_R, transform.position); Move(Vector3.ClampMagnitude(G.Flat(at - transform.position) * 8f, hitLeft < 0.25f ? 16f : 7f));
+                hitLeft = w - tt; bool hold = w > RUSH_LEAD + 0.2f && hitLeft > RUSH_LEAD; if (rushHold && !hold) { for (int i = 0; i < rush.Count; i++) { rush[i].life = 0f; rush[i].at = Time.time + i * 0.013f; } Sfx.Play("roar", 1.4f, -6f); } rushHold = hold;
+                FaceTo(p.transform.position, dtA, 14f); var at = M.OnNav(p.transform.position + Around(0f) * RUSH_R, transform.position); Move(Vector3.ClampMagnitude(G.Flat(at - transform.position) * 8f, hitLeft < 0.25f ? 16f : 7f));
                 // 진짜 두 팔도 번갈아 치고 어깨가 좌우로 흔들림
                 float b = Mathf.Sin(Time.time * 44f); mo.R.poleTo = new Vector3(0.7f, -0.4f, 0f); mo.L.poleTo = new Vector3(-0.7f, -0.4f, 0f); mo.R.To(0.2f, 0.98f + 0.1f * b, b > 0f ? 1.2f : 0.3f, Quaternion.Euler(8f, 0, 0), 60f); mo.L.To(-0.2f, 0.98f - 0.1f * b, b > 0f ? 0.3f : 1.2f, Quaternion.Euler(8f, 0, 0), 60f); leanTo = new Vector3(20f, -13f * b, 0);
+                if (hold) { mo.R.To(0.8f, 1.14f, -0.36f, Quaternion.Euler(-10f, 22f, 0), 16f); mo.L.To(-0.8f, 1.14f, -0.36f, Quaternion.Euler(-10f, -22f, 0), 16f); leanTo = new Vector3(-12f, 0, 0); }   // 다시 당겨 모음
                 var q = Quaternion.LookRotation(Fwd); var back = transform.position + q * new Vector3(1.45f * s, 2.75f, 0.35f); var tip = p.Chest - Fwd * 0.85f; float pull = Mathf.InverseLerp(PULL, PULL * 0.45f, hitLeft), go = 1f - Mathf.Clamp01(hitLeft / GO); var pos = Vector3.Lerp(back - Fwd * 0.5f * pull, tip, go * go); king.t.position = pos; king.t.rotation = Quaternion.LookRotation(tip - (back - Fwd * 1.2f)) * Quaternion.Euler(0, 0, -20f * s); king.t.localScale = Vector3.one * size * 1.75f * G.EaseOutBack(pull);
-                if (!cued && hitLeft <= FLARE_LEAD) { cued = true; FlashCue(back + Vector3.up * 0.5f + Fwd * 0.8f, "red"); }
+                if (!cued && hitLeft <= RUSH_LEAD) { cued = true; FlashCue(back + Vector3.up * 0.5f + Fwd * 0.8f, "red"); }
                 yield return null;
             }
             hitLeft = NONE; state = "act"; ThrustFx(transform.position + Vector3.up * 1.5f + Fwd * 1f, Fwd, 2.4f, 0.8f, false); Sfx.Play("slash_big", 1.1f, -2f); M.AddShake(0.35f); hitOk = StrikeRed(mv, HIT + 0.4f, PAR + 0.3f, -0.3f, 1); if (hitOk) { knock = -Fwd * 2f; CartoonFx.Star(p.Chest + Vector3.up * 0.2f - Fwd * 0.6f, 1.5f, 0.24f, 9, Fx.C_WHITE, GOLD, GOLD_D); } if (king != null && king.t) king.t.localScale = Vector3.zero;
