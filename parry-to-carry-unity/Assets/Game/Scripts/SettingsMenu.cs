@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
@@ -46,17 +47,14 @@ namespace Ptc
         }
     }
 
-    /// Esc로 여는 설정 창. 열려 있는 동안 게임이 멈춤.
-    /// 겉모습은 UI 방향(T-005)이 정해지기 전이라 어두운 반투명 판 + 흰 글자로 담백하게.
+    /// Esc로 여는 설정 창. 열려 있는 동안 게임이 멈춤. 겉모습은 다른 창과 같은 현판.
     public class SettingsMenu : MonoBehaviour
     {
-        static readonly Color BG = new Color(0.06f, 0.045f, 0.09f, 0.94f), LINE = new Color(1f, 1f, 1f, 0.08f);
-        static readonly Color TXT = new Color(1f, 1f, 1f, 0.92f), DIM = new Color(1f, 1f, 1f, 0.5f), ACC = G.C("ffd27a");
-
         public bool IsOpen { get; private set; }
         GameMain m;
         CanvasGroup group;
-        readonly System.Collections.Generic.List<Action> refresh = new System.Collections.Generic.List<Action>();
+        readonly System.Collections.Generic.List<Action> refresh = new System.Collections.Generic.List<Action>();   // 값을 다시 읽음
+        readonly System.Collections.Generic.List<Action> themed = new System.Collections.Generic.List<Action>();    // 스테이지 색을 다시 입힘
         bool inputWas;
 
         public static SettingsMenu Create(GameMain gm)
@@ -73,47 +71,41 @@ namespace Ptc
             return s;
         }
 
+        void Themed(Action a) { themed.Add(a); a(); }
+
+        const float PW = 780f, IN = 66f;   // 판 너비, 안쪽 여백
+
         void Build()
         {
-            var canvas = gameObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 30;
-            var sc = gameObject.AddComponent<CanvasScaler>();
-            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            sc.referenceResolution = new Vector2(1920, 1080);
-            sc.matchWidthOrHeight = 0.5f;
+            UiArt.Setup(gameObject, 30);
             gameObject.AddComponent<GraphicRaycaster>();
             group = gameObject.AddComponent<CanvasGroup>();
+            var veil = UiArt.Img(transform, null, new Color(0.07f, 0.04f, 0.15f, 0.62f));
+            veil.raycastTarget = true;
+            UiArt.Fill(veil);
 
-            var root = (RectTransform)transform;
-            var veil = Img(root, new Color(0f, 0f, 0f, 0.55f));
-            Stretch(veil.rectTransform);
+            var plate = UiArt.At(UiArt.Img(transform, null, Color.white, true), 0.5f, 0.5f, 0, 0, PW, 740);
+            plate.raycastTarget = true;
+            Themed(() => plate.sprite = UiArt.Plate(UiArt.T));
+            var panel = plate.transform;
+            var top = UiArt.At(UiArt.Img(panel, UiArt.Diamond, Color.white), 0.5f, 1, 0, -7, 56, 56);
+            var title = UiArt.Put(UiArt.Text(panel, "설정", UiArt.DISP, 58, Color.white, TextAlignmentOptions.Center, 6f), 0, 44, PW, 74);
+            var (l, d, r) = UiArt.Divider(panel, 0.5f, 1, 0, -138, PW - IN * 2f);
+            Themed(() => { top.color = d.color = UiArt.T.acc; l.color = r.color = UiArt.T.line; title.color = UiArt.T.tx; });
 
-            var panel = Img(root, BG).rectTransform;
-            panel.sizeDelta = new Vector2(720, 680);
-            panel.anchoredPosition = Vector2.zero;
-
-            var title = Lbl(panel, "설정", UiKit.F_DISP, 46, TXT, TextAnchor.MiddleLeft);
-            Place(title.rectTransform, 56, 52, 400, 60);
-            var sub = Lbl(panel, "일시정지", UiKit.F_BODY, 20, DIM, TextAnchor.MiddleRight);
-            Place(sub.rectTransform, 664 - 300, 52, 300, 60);
-            var line = Img(panel, LINE).rectTransform;
-            Place(line, 56, 96, 608, 2);
-
-            float y = 140f;
+            float y = 172f;
             SliderRow(panel, ref y, "전체 음량", 0f, 1f, () => Settings.volume, v => { Settings.volume = v; Settings.Apply(); }, v => Mathf.RoundToInt(v * 100f) + "%", true);
             SliderRow(panel, ref y, "마우스 감도", 0.2f, 2.5f, () => Settings.sens, v => Settings.sens = v, v => v.ToString("0.00"));
             ToggleRow(panel, ref y, "마우스 상하 반전", () => Settings.invertY, v => Settings.invertY = v);
             SliderRow(panel, ref y, "시야각", 50f, 80f, () => Settings.fov, v => Settings.fov = Mathf.Round(v), v => Mathf.RoundToInt(v) + "°");
             SliderRow(panel, ref y, "화면 흔들림", 0f, 1f, () => Settings.shake, v => Settings.shake = v, v => Mathf.RoundToInt(v * 100f) + "%");
 
-            float by = y + 40f;
-            Button(panel, "계속하기", 56, by, 190, true, Close);
-            Button(panel, "기본값", 265, by, 190, false, () => { Settings.ResetDefaults(); RefreshAll(); });
-            Button(panel, "1-1부터 다시", 474, by, 190, false, () => { Close(); m.StartRun(1); });
-            var foot = Lbl(panel, "Esc  닫기", UiKit.F_BODY, 17, DIM, TextAnchor.MiddleCenter);
-            Place(foot.rectTransform, 56, by + 84, 608, 30);
-
+            float by = y + 26f;
+            Button(panel, "계속하기", IN, by, 204, true, Close);
+            Button(panel, "기본값", IN + 222, by, 204, false, () => { Settings.ResetDefaults(); RefreshAll(); });
+            Button(panel, "1-1부터 다시", IN + 444, by, 204, false, () => { Close(); m.StartRun(1); });
+            var foot = UiArt.Put(UiArt.Text(panel, "Esc  닫기", UiArt.BOLD, 19, Color.white, TextAlignmentOptions.Center), 0, by + 82, PW, 30);
+            Themed(() => foot.color = UiArt.T.dim);
             SetVisible(false);
         }
 
@@ -129,6 +121,7 @@ namespace Ptc
             m.player.inputEnabled = false;
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
             AudioListener.pause = true;
+            foreach (var t in themed) t();
             RefreshAll();
             SetVisible(true);
             Sfx.PlayNow("click", 1f, -6f);
@@ -157,30 +150,32 @@ namespace Ptc
 
         // ───────── 줄 만들기
 
-        void SliderRow(RectTransform panel, ref float y, string label, float min, float max, Func<float> get, Action<float> set, Func<float, string> fmt, bool clickSound = false)
+        void Label(Transform panel, string s, float y)
         {
-            var l = Lbl(panel, label, UiKit.F_BOLD, 24, TXT, TextAnchor.MiddleLeft);
-            Place(l.rectTransform, 56, y, 240, 52);
-            var val = Lbl(panel, "", UiKit.F_BODY, 22, ACC, TextAnchor.MiddleRight);
-            Place(val.rectTransform, 664 - 90, y, 90, 52);
+            var l = UiArt.Put(UiArt.Text(panel, s, UiArt.BOLD, 26, Color.white, TextAlignmentOptions.Left), IN, y, 260, 56);
+            var ln = UiArt.Put(UiArt.Img(panel, null, Color.white), IN, y + 63, PW - IN * 2f, 2);
+            Themed(() => { l.color = UiArt.T.tx; ln.color = G.A(UiArt.T.line, 0.28f); });
+        }
 
-            var sr = Node(panel, "slider");
-            Place(sr, 300, y + 16, 260, 20);
-            var bg = Img(sr, new Color(1f, 1f, 1f, 0.14f));
-            bg.rectTransform.anchorMin = new Vector2(0, 0.5f); bg.rectTransform.anchorMax = new Vector2(1, 0.5f);
-            bg.rectTransform.sizeDelta = new Vector2(0, 6);
-            var fillArea = Node(sr, "fillArea");
-            fillArea.anchorMin = new Vector2(0, 0.5f); fillArea.anchorMax = new Vector2(1, 0.5f);
-            fillArea.sizeDelta = new Vector2(0, 6);
-            var fill = Img(fillArea, ACC);
-            fill.rectTransform.sizeDelta = Vector2.zero;
-            var handleArea = Node(sr, "handleArea");
-            Stretch(handleArea);
-            handleArea.offsetMin = new Vector2(9, 0); handleArea.offsetMax = new Vector2(-9, 0);
-            var handle = Img(handleArea, Color.white);
-            handle.sprite = UiKit.Round(9);
-            handle.type = Image.Type.Sliced;
-            handle.rectTransform.sizeDelta = new Vector2(18, 0);
+        void SliderRow(Transform panel, ref float y, string label, float min, float max, Func<float> get, Action<float> set, Func<float, string> fmt, bool clickSound = false)
+        {
+            Label(panel, label, y);
+            var val = UiArt.Put(UiArt.Text(panel, "", UiArt.DISP, 27, UiArt.GOLD, TextAlignmentOptions.Right), PW - IN - 100, y, 100, 56);
+
+            var sr = UiArt.Put(UiArt.Node(panel, "slider"), 316, y + 11, 280, 34);
+            var hit = UiArt.Img(sr, null, Color.clear);   // 줄 높이만큼 눌러도 잡히게 투명 판을 깔아 줌
+            UiArt.Fill(hit); hit.rectTransform.offsetMin = new Vector2(0, -10); hit.rectTransform.offsetMax = new Vector2(0, 10);
+            hit.raycastTarget = true;
+            var bg = UiArt.Img(sr, UiArt.Bar, Color.white, true);
+            UiArt.Fill(bg); bg.rectTransform.offsetMin = new Vector2(0, 8); bg.rectTransform.offsetMax = new Vector2(0, -8);
+            var area = UiArt.Node(sr, "fillArea");
+            UiArt.Fill(area); area.offsetMin = new Vector2(5, 13); area.offsetMax = new Vector2(-5, -13);
+            var fill = UiArt.Img(area, null, Color.white); fill.rectTransform.sizeDelta = Vector2.zero;
+            var ha = UiArt.Node(sr, "handleArea"); UiArt.Fill(ha); ha.offsetMin = new Vector2(12, 0); ha.offsetMax = new Vector2(-12, 0);
+            var handle = UiArt.Img(ha, UiArt.Diamond, Color.white);
+            handle.rectTransform.sizeDelta = new Vector2(44, 10);
+            handle.raycastTarget = true;
+            Themed(() => { fill.color = UiArt.T.line; handle.color = UiArt.T.acc; });
 
             var s = sr.gameObject.AddComponent<Slider>();
             s.fillRect = fill.rectTransform;
@@ -188,14 +183,7 @@ namespace Ptc
             s.targetGraphic = handle;
             s.minValue = min; s.maxValue = max;
             s.direction = Slider.Direction.LeftToRight;
-            var cb = s.colors; cb.highlightedColor = ACC; cb.pressedColor = ACC; s.colors = cb;
-            // 슬라이더 전체(글자 줄 높이)를 눌러도 잡히게 투명 판을 깔아 줌
-            var hit = Img(sr, new Color(0, 0, 0, 0));
-            hit.rectTransform.SetAsFirstSibling();
-            Stretch(hit.rectTransform);
-            hit.rectTransform.offsetMin = new Vector2(0, -16); hit.rectTransform.offsetMax = new Vector2(0, 16);
-            hit.raycastTarget = true;
-
+            s.navigation = new Navigation { mode = Navigation.Mode.None };
             bool silent = false;
             s.onValueChanged.AddListener(v =>
             {
@@ -205,104 +193,34 @@ namespace Ptc
                 if (clickSound) Sfx.PlayNow("click", 1f, -4f);
             });
             refresh.Add(() => { silent = true; s.value = get(); val.text = fmt(get()); silent = false; });
-            Row(panel, y);
-            y += 70f;
+            y += 72f;
         }
 
-        void ToggleRow(RectTransform panel, ref float y, string label, Func<bool> get, Action<bool> set)
+        void ToggleRow(Transform panel, ref float y, string label, Func<bool> get, Action<bool> set)
         {
-            var l = Lbl(panel, label, UiKit.F_BOLD, 24, TXT, TextAnchor.MiddleLeft);
-            Place(l.rectTransform, 56, y, 300, 52);
-            var box = Img(panel, new Color(1f, 1f, 1f, 0.14f));
-            Place(box.rectTransform, 664 - 74, y + 12, 74, 28);
-            box.sprite = UiKit.Round(14); box.type = Image.Type.Sliced;
-            var knob = Img(box.rectTransform, Color.white);
-            knob.sprite = UiKit.Round(11); knob.type = Image.Type.Sliced;
-            var kr = knob.rectTransform;
-            kr.anchorMin = kr.anchorMax = new Vector2(0, 0.5f);
-            kr.sizeDelta = new Vector2(22, 22);
-            var btn = box.gameObject.AddComponent<Button>();
-            btn.transition = Selectable.Transition.None;
+            Label(panel, label, y);
+            var box = UiArt.Put(UiArt.Img(panel, UiArt.Bar, Color.white, true), PW - IN - 88, y + 13, 88, 30);
+            var on = UiArt.Img(box.transform, null, Color.white); UiArt.Fill(on, 6f);
+            var knob = UiArt.At(UiArt.Img(box.transform, UiArt.Diamond, Color.white), 0, 0.5f, 0, 0, 46, 46);
             void Show()
             {
-                bool on = get();
-                kr.anchoredPosition = new Vector2(on ? 63 : 11, 0);
-                box.color = on ? ACC : new Color(1f, 1f, 1f, 0.14f);
-                knob.color = on ? G.C("2a2138") : Color.white;
+                bool v = get();
+                knob.rectTransform.anchoredPosition = new Vector2(v ? 74 : 14, 0);
+                on.enabled = v; on.color = UiArt.T.line;
+                knob.color = v ? UiArt.T.acc : UiArt.T.dim;
             }
-            btn.onClick.AddListener(() => { set(!get()); Show(); Sfx.PlayNow("click", 1.1f, -4f); });
+            UiArt.Click(box, () => { set(!get()); Show(); Sfx.PlayNow("click", 1.1f, -4f); });
             refresh.Add(Show);
-            Row(panel, y);
-            y += 70f;
+            y += 72f;
         }
 
-        void Row(RectTransform panel, float y)
+        void Button(Transform panel, string text, float x, float y, float w, bool primary, Action onClick)
         {
-            var ln = Img(panel, LINE).rectTransform;
-            Place(ln, 56, y + 62, 608, 1);
-        }
-
-        void Button(RectTransform panel, string text, float x, float y, float w, bool primary, Action onClick)
-        {
-            var img = Img(panel, primary ? ACC : new Color(1f, 1f, 1f, 0.1f));
-            img.sprite = UiKit.Round(8); img.type = Image.Type.Sliced;
-            Place(img.rectTransform, x, y, w, 56);
-            var t = Lbl(img.rectTransform, text, UiKit.F_BOLD, 22, primary ? G.C("2a2138") : TXT, TextAnchor.MiddleCenter);
-            Stretch(t.rectTransform);
-            var b = img.gameObject.AddComponent<Button>();
-            var cb = b.colors;
-            cb.normalColor = Color.white;
-            cb.highlightedColor = new Color(0.86f, 0.86f, 0.86f);   // 올리면 살짝 어두워짐
-            cb.selectedColor = Color.white;
-            cb.pressedColor = new Color(0.7f, 0.7f, 0.7f);
-            cb.colorMultiplier = 1f;
-            b.colors = cb;
-            b.targetGraphic = img;
-            b.onClick.AddListener(() => onClick());
-        }
-
-        // ───────── uGUI 도우미(왼쪽 위 기준 좌표)
-
-        static RectTransform Node(Transform parent, string name)
-        {
-            var g = new GameObject(name, typeof(RectTransform));
-            g.transform.SetParent(parent, false);
-            return (RectTransform)g.transform;
-        }
-
-        static Image Img(Transform parent, Color c)
-        {
-            var g = new GameObject("img", typeof(RectTransform), typeof(Image));
-            g.transform.SetParent(parent, false);
-            var i = g.GetComponent<Image>();
-            i.color = c;
-            i.raycastTarget = true;
-            return i;
-        }
-
-        static Text Lbl(Transform parent, string s, Font f, int size, Color c, TextAnchor a)
-        {
-            var g = new GameObject("text", typeof(RectTransform), typeof(Text));
-            g.transform.SetParent(parent, false);
-            var t = g.GetComponent<Text>();
-            t.font = f; t.fontSize = size; t.color = c; t.alignment = a; t.text = s;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        static void Place(RectTransform r, float x, float y, float w, float h)
-        {
-            r.anchorMin = r.anchorMax = new Vector2(0, 1);
-            r.pivot = new Vector2(0, 1);
-            r.anchoredPosition = new Vector2(x, -y);
-            r.sizeDelta = new Vector2(w, h);
-        }
-
-        static void Stretch(RectTransform r)
-        {
-            r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one;
-            r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
+            var img = UiArt.Put(UiArt.Img(panel, UiArt.Btn, Color.white, true), x, y, w, 68);
+            var t = UiArt.Text(img.transform, text, UiArt.BOLD, 24, Color.white, TextAlignmentOptions.Center);
+            UiArt.Fill(t); t.rectTransform.offsetMin = new Vector2(0, 6);
+            Themed(() => img.color = primary ? UiArt.T.acc : UiArt.T.b);
+            UiArt.Click(img, onClick);
         }
     }
 }

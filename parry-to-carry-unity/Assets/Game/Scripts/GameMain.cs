@@ -218,8 +218,8 @@ namespace Ptc
             foreach (var id in Lineage.ORDER)
             {
                 var li = Lineage.LIST[id];
-                cs.Add(new RelicPick.CardInfo { kind = "계열", name = li.name, glyph = li.glyph, color = li.color, locked = !li.ready,
-                    desc = li.role + "\n\n" + li.rule, lockText = "준비 중" });
+                cs.Add(new RelicPick.CardInfo { kind = li.role, name = li.name, emblem = id, color = li.color, locked = !li.ready,
+                    desc = li.rule, lockText = "준비 중" });
             }
             // 출발 층: 스테이지 1~2, 층 1~6(6 = 보스)
             var steps = new List<RelicPick.Stepper>
@@ -279,11 +279,11 @@ namespace Ptc
             var cs = new List<RelicPick.CardInfo>();
             foreach (var id in offer)
             {
-                if (id == Lineage.HEAL_CARD) cs.Add(new RelicPick.CardInfo { kind = "회복", name = "회복", glyph = "♥", color = G.C("ff7a9a"), desc = "하트 +1" });
-                else cs.Add(new RelicPick.CardInfo { kind = $"{li.name} 각인", name = Lineage.ENGR[id].name, glyph = li.glyph, color = li.color, desc = Lineage.ENGR[id].desc });
+                if (id == Lineage.HEAL_CARD) cs.Add(new RelicPick.CardInfo { kind = "회복", name = "하트 +1", emblem = "heal", color = G.C("ff7a9a"), desc = "잃은 하트를 한 칸 채웁니다." });
+                else cs.Add(new RelicPick.CardInfo { kind = $"{li.name} 각인", name = Lineage.ENGR[id].name, emblem = lineage, color = li.color, desc = Lineage.ENGR[id].desc });
             }
             int have = engr.Count;
-            string sub = $"각인 {have}/{li.engr.Length}  ·  {Lineage.RES_NEED}개를 모으면 공명 「{li.resName}」이 열립니다";
+            string sub = $"각인 {have}/{li.engr.Length}  ·  {Lineage.RES_NEED}개를 모으면 「{li.resName}」 공명이 열립니다";
             pick.OpenCards("각인 하나를 고르세요", sub, cs, i =>
             {
                 var id = offer[i];
@@ -393,7 +393,7 @@ namespace Ptc
             ResetTime();
             introT = 1f;
             if (IsDuelFloor) hud.Banner($"{FloorName(floor)} · {(IsEliteFloor ? "정예" : "보스")}", boss.Title, boss.TitleCol, 2.4f);
-            else hud.Banner(FloorName(floor), floor == 1 ? "준비방에서 나가면 문이 닫혀요" : "", G.C("ffd27a"), 1.6f);
+            else hud.Banner($"{(StageOf(floor) == 1 ? "지하 궁전" : "태양신의 피라미드")} {FloorName(floor)}", floor == 1 ? "준비방에서 나가면 문이 닫힙니다" : "", G.C("ffd27a"), 1.6f);
             Sfx.Play("door", 1.1f, -4f);
         }
 
@@ -670,10 +670,10 @@ namespace Ptc
             {
                 level.SpawnChest();   // 보스 층: 출구 앞에 회복 물약 상자
                 if (botOn) Debug.Log($"PTC_BOSS chest off={level.chestPos - level.gatePos}");
-                hud.Banner("출구가 열렸어요", "상자를 열고 북쪽 문으로 더 깊이 내려가세요", G.C("ff9a4a"), 2f);
+                hud.Banner("출구가 열렸습니다", "상자를 열고 북쪽 문으로 더 깊이 내려가세요", G.C("ff9a4a"), 2f);
                 return;
             }
-            hud.Banner("방 정리!", "출구가 열렸어요", G.C("ff9a4a"), 1.6f);
+            hud.Banner("방 정리!", "출구가 열렸습니다", G.C("ff9a4a"), 1.6f);
         }
 
         void NextFloor()

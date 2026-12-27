@@ -1,20 +1,20 @@
 using System;
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace Ptc
 {
-    /// 카드 고르기 창(보스 유물 · 출발 계열 · 상자 각인). 설정창과 같은 어두운 판 · 차분한 카드.
+    /// 카드 고르기 창(보스 유물 · 출발 계열 · 상자 각인). 모서리를 깎은 현판 카드가 던전 위에 바로 놓임.
     /// 열려 있는 동안 게임은 멈춤. 클릭 또는 숫자 키. 잠긴 카드(준비 중)는 고를 수 없음.
     public class RelicPick : MonoBehaviour
     {
-        static readonly Color BG = new Color(0.06f, 0.045f, 0.09f, 0.94f), CARD = new Color(0.2f, 0.17f, 0.27f, 1f);
-        static readonly Color TXT = new Color(1f, 1f, 1f, 0.92f), DIM = new Color(1f, 1f, 1f, 0.55f);
-
-        public class CardInfo { public string kind, name, desc, glyph, lockText; public Color color; public Sprite icon; public bool locked; }
-        /// 카드 아래 한 줄짜리 고르기(출발 층 등): 「라벨  <  값  >」. step(-1 · +1)으로 바꾸고 value()로 다시 읽음.
+        /// kind = 이름 아래 한 줄, emblem = 계열 문양(또는 "heal"), icon = 유물 그림
+        public class CardInfo { public string kind, name, desc, emblem, lockText; public Color color; public Sprite icon; public bool locked; }
+        /// 카드 아래 한 줄짜리 고르기(출발 층 등): 「라벨  ◀  값  ▶」. step(-1 · +1)으로 바꾸고 value()로 다시 읽음.
         public class Stepper { public string label; public Func<string> value; public Action<int> step; public int row; }   // row: 몇째 줄
 
         public bool IsOpen { get; private set; }
@@ -24,10 +24,10 @@ namespace Ptc
         RectTransform panel;
         readonly List<GameObject> cards = new List<GameObject>();
         readonly List<CardInfo> infos = new List<CardInfo>();
-        readonly List<(Text t, Stepper s)> stepTexts = new List<(Text, Stepper)>();
+        readonly List<(TextMeshProUGUI t, Stepper s)> stepTexts = new List<(TextMeshProUGUI, Stepper)>();
         Action<int> done;
         float openT;
-        Text title, sub;
+        TextMeshProUGUI title, sub;
 
         public static RelicPick Create(GameMain gm)
         {
@@ -40,29 +40,22 @@ namespace Ptc
 
         void Build()
         {
-            var canvas = gameObject.AddComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 25;
-            var sc = gameObject.AddComponent<CanvasScaler>();
-            sc.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            sc.referenceResolution = new Vector2(1920, 1080);
-            sc.matchWidthOrHeight = 0.5f;
+            UiArt.Setup(gameObject, 25);
             gameObject.AddComponent<GraphicRaycaster>();
             group = gameObject.AddComponent<CanvasGroup>();
-            var root = (RectTransform)transform;
-            var veil = Img(root, new Color(0f, 0f, 0f, 0.5f));
-            veil.rectTransform.anchorMin = Vector2.zero; veil.rectTransform.anchorMax = Vector2.one;
-            veil.rectTransform.offsetMin = veil.rectTransform.offsetMax = Vector2.zero;
-            panel = Img(root, BG).rectTransform;
-            panel.sizeDelta = new Vector2(860, 500);
-            title = Lbl(panel, "유물 하나를 고르세요", UiKit.F_DISP, 40, TXT, TextAnchor.MiddleCenter);
-            Place(title.rectTransform, 0, 40, 860, 56);
-            sub = Lbl(panel, "", UiKit.F_BODY, 19, DIM, TextAnchor.MiddleCenter);
-            Place(sub.rectTransform, 0, 96, 860, 30);
+            var veil = UiArt.Img(transform, null, new Color(0.07f, 0.04f, 0.15f, 0.66f));
+            veil.raycastTarget = true;
+            UiArt.Fill(veil);
+            panel = UiArt.At(UiArt.Node(transform, "panel"), 0.5f, 0.5f, 0, 0, 1920, 1080);
+            title = UiArt.At(UiArt.Text(panel, "", UiArt.DISP, 70, Color.white, TextAlignmentOptions.Center, 8f), 0.5f, 1, 0, -96, 1400, 90);
+            sub = UiArt.At(UiArt.Text(panel, "", UiArt.BOLD, 23, Color.white, TextAlignmentOptions.Center, 3.5f), 0.5f, 1, 0, -188, 1500, 34);
             SetVisible(false);
         }
 
-        const float CARD_H = 340f;   // 16:9 화면에서 설명 5줄까지
+        /// 화면이 옆으로 길거나 좁아도 다 들어오게 줄이는 배율
+        float Fit { get { var r = ((RectTransform)transform).rect; return Mathf.Min(1f, r.height / 1060f, r.width / 1560f); } }
+
+        const float CARD_W = 340f, CARD_H = 580f;
 
         /// 유물 카드를 펼침(보스 보상). 고르면 done(id).
         public void Open(List<string> offer, Action<string> onPick)
@@ -84,25 +77,21 @@ namespace Ptc
             botPrefer = -1;
             infos.AddRange(offer);
             done = onPick;
-            title.text = head;
-            sub.text = subText;
-            int n = offer.Count;
-            float w = n >= 4 ? 300f : n == 3 ? 330f : 360f, gap = n >= 4 ? 26f : 36f;
-            float pw = Mathf.Max(860f, w * n + gap * (n - 1) + 80f);
-            int ns = steppers?.Count ?? 0, rows = 0;
-            for (int i = 0; i < ns; i++) rows = Mathf.Max(rows, steppers[i].row + 1);
-            panel.sizeDelta = new Vector2(pw, CARD_H + 200f + 70f * rows);
-            Place(title.rectTransform, 0, 40, pw, 56);
-            Place(sub.rectTransform, 0, 96, pw, 30);
-            float x0 = (pw - (w * n + gap * (n - 1))) * 0.5f;
-            for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (w + gap), 150f, w));
+            title.text = head; title.color = UiArt.T.tx;
+            sub.text = subText; sub.color = UiArt.T.dim;
+            var rule = UiArt.Divider(panel, 0.5f, 1, 0, -152, 620);
+            cards.Add(rule.l.gameObject); cards.Add(rule.d.gameObject); cards.Add(rule.r.gameObject);
+            int n = offer.Count, rows = 0;
+            foreach (var s in steppers ?? new List<Stepper>()) rows = Mathf.Max(rows, s.row + 1);
+            float gap = n >= 4 ? 26f : 44f, y = rows > 0 ? 226f : 268f, x0 = 960f - (CARD_W * n + gap * (n - 1)) * 0.5f;
+            for (int i = 0; i < n; i++) cards.Add(Card(offer[i], i, x0 + i * (CARD_W + gap), y));
             // 고르기 줄: 카드 아래 가운데에 나란히
-            const float SW = 300f, SG = 40f;
+            const float SW = 330f, SG = 36f;
             for (int r = 0; r < rows; r++)
             {
                 var line = steppers.FindAll(s => s.row == r);
-                float sx = (pw - (SW * line.Count + SG * Mathf.Max(line.Count - 1, 0))) * 0.5f;
-                for (int i = 0; i < line.Count; i++) cards.Add(StepRow(line[i], sx + i * (SW + SG), 150f + CARD_H + 28f + 62f * r, SW));
+                float sx = 960f - (SW * line.Count + SG * Mathf.Max(line.Count - 1, 0)) * 0.5f;
+                for (int i = 0; i < line.Count; i++) cards.Add(StepRow(line[i], sx + i * (SW + SG), y + CARD_H + 46f + 66f * r, SW));
             }
             IsOpen = true;
             openT = 0f;
@@ -110,94 +99,91 @@ namespace Ptc
             Cursor.lockState = CursorLockMode.None; Cursor.visible = true;
             SetVisible(true);
             Tw.Run(this, 0.25f, k => { if (!IsOpen) return;   // 켜질 때 멈칫하면 고른 뒤에도 이 연출이 남아 창이 다시 보였음
-                group.alpha = k; panel.localScale = Vector3.one * Mathf.Lerp(0.96f, 1f, k); }, null, 0f, true);
+                group.alpha = k; }, null, 0f, true);
             Sfx.PlayNow("pickup", 0.8f, -4f);
         }
 
-        GameObject Card(CardInfo info, int i, float x, float y, float w)
+        /// 카드 한 장. 바깥(누르는 자리)은 가만히 있고 안쪽 그림만 떠올라, 가장자리에서 떨리지 않음
+        GameObject Card(CardInfo info, int i, float x, float y)
         {
-            var img = Img(panel, CARD);
-            img.sprite = UiKit.Round(10); img.type = Image.Type.Sliced;
-            Place(img.rectTransform, x, y, w, CARD_H);
-            var bar = Img(img.rectTransform, info.color);
-            bar.raycastTarget = false;
-            Place(bar.rectTransform, 0, 0, w, 4);
+            var th = UiArt.T;
+            var hit = UiArt.Put(UiArt.Img(panel, null, Color.clear), x, y, CARD_W, CARD_H);
+            hit.raycastTarget = true;
+            var v = UiArt.Node(hit.transform, "view"); UiArt.Fill(v);
+            UiArt.Fill(UiArt.Img(v, UiArt.Card(th), Color.white, true));
+            UiArt.Put(UiArt.Img(v, UiArt.Head((int)CARD_W), Color.Lerp(info.color, G.C("2a1450"), 0.42f)), 0, 0, CARD_W, 258);
+            var line = UiArt.Img(v, UiArt.CardLine(2.5f), th.line, true); UiArt.Fill(line);
+            var gold = UiArt.Img(v, UiArt.CardLine(5f), UiArt.GOLD, true); UiArt.Fill(gold);
             if (info.icon != null)
             {
-                var ic = Img(img.rectTransform, Color.white);
-                ic.raycastTarget = false;
-                ic.sprite = info.icon; ic.preserveAspect = true;
-                Place(ic.rectTransform, (w - 84) * 0.5f, 30, 84, 84);
+                var ic = UiArt.Put(UiArt.Img(v, info.icon, Color.white), (CARD_W - 136) * 0.5f, 46, 136, 136);
+                ic.preserveAspect = true;
             }
-            else
-            {
-                // 아이콘이 없는 카드(계열 · 각인): 동그라미 안에 글자 하나
-                var ring = Img(img.rectTransform, new Color(info.color.r, info.color.g, info.color.b, 0.18f));
-                ring.raycastTarget = false; ring.sprite = UiKit.Round(42); ring.type = Image.Type.Sliced;
-                Place(ring.rectTransform, (w - 84) * 0.5f, 30, 84, 84);
-                var gl = Lbl(ring.rectTransform, info.glyph ?? "", UiKit.F_DISP, 38, Color.Lerp(info.color, Color.white, 0.3f), TextAnchor.MiddleCenter);
-                Place(gl.rectTransform, 0, 0, 84, 84);
-            }
-            var ty = Lbl(img.rectTransform, info.kind, UiKit.F_BODY, 16, DIM, TextAnchor.MiddleCenter);
-            Place(ty.rectTransform, 0, 128, w, 22);
-            var nm = Lbl(img.rectTransform, info.name, UiKit.F_BOLD, 28, Color.Lerp(info.color, Color.white, 0.35f), TextAnchor.MiddleCenter);
-            Place(nm.rectTransform, 0, 152, w, 38);
-            var ds = Lbl(img.rectTransform, info.desc, UiKit.F_BODY, 17, TXT, TextAnchor.UpperCenter);
-            ds.horizontalOverflow = HorizontalWrapMode.Wrap;
-            Place(ds.rectTransform, 22, 200, w - 44, CARD_H - 210);
+            else UiArt.Put(UiArt.Img(v, UiArt.Emblem(info.emblem), Color.white), (CARD_W - 156) * 0.5f, 34, 156, 156);
+            UiArt.Put(UiArt.Text(v, info.name, UiArt.DISP, 50, Color.Lerp(info.color, Color.white, 0.12f), TextAlignmentOptions.Center, 6f), 0, 262, CARD_W, 60);
+            UiArt.Put(UiArt.Text(v, info.kind, UiArt.BOLD, 20, th.tx, TextAlignmentOptions.Center), 0, 322, CARD_W, 30);
+            var ln = UiArt.Put(UiArt.Img(v, null, th.line), 52, 366, CARD_W - 104, 2.5f);
+            UiArt.At(UiArt.Img(ln.transform, UiArt.Diamond, info.color), 0.5f, 0.5f, 0, 0, 24, 24);
+            var ds = UiArt.Put(UiArt.Text(v, info.desc, UiArt.BODY, 20, th.dim, TextAlignmentOptions.Top), 30, 386, CARD_W - 60, CARD_H - 386 - 36);
+            ds.textWrappingMode = TextWrappingModes.Normal;
+            ds.enableAutoSizing = true; ds.fontSizeMin = 16; ds.fontSizeMax = 20; ds.lineSpacing = 12f;
+            var key = UiArt.At(UiArt.Img(v, UiArt.Diamond, th.b), 0.5f, 0, 0, 14, 72, 72);
+            UiArt.Fill(UiArt.Text(key.transform, (i + 1).ToString(), UiArt.DISP, 27, Color.white, TextAlignmentOptions.Center));
             if (info.locked)
             {
-                // 잠긴 카드: 흐리게 + 아래에 「준비 중」
-                var cg = img.gameObject.AddComponent<CanvasGroup>();
-                cg.alpha = 0.45f;
-                var lk = Lbl(img.rectTransform, info.lockText ?? "준비 중", UiKit.F_BOLD, 16, DIM, TextAnchor.MiddleCenter);
-                Place(lk.rectTransform, 0, CARD_H - 36, w, 24);
-                return img.gameObject;
+                // 잠긴 카드: 흐리게 + 번호 대신 「준비 중」
+                gold.enabled = false; key.gameObject.SetActive(false);
+                UiArt.At(UiArt.Text(v, info.lockText ?? "준비 중", UiArt.BOLD, 20, th.dim, TextAlignmentOptions.Center), 0.5f, 0, 0, 40, CARD_W, 30);
+                hit.gameObject.AddComponent<CanvasGroup>().alpha = 0.45f;
+                return hit.gameObject;
             }
-            var key = Lbl(img.rectTransform, (i + 1).ToString(), UiKit.F_BOLD, 15, DIM, TextAnchor.MiddleLeft);
-            Place(key.rectTransform, 14, 10, 30, 20);
-            var b = img.gameObject.AddComponent<Button>();
-            var cb = b.colors;
-            cb.normalColor = new Color(0.68f, 0.68f, 0.68f);
-            cb.highlightedColor = Color.white;   // 올리면 카드가 조금 밝아짐
-            cb.selectedColor = new Color(0.68f, 0.68f, 0.68f);
-            cb.pressedColor = new Color(0.85f, 0.85f, 0.85f);
-            cb.colorMultiplier = 1f;
-            b.colors = cb;
-            b.targetGraphic = img;
-            b.onClick.AddListener(() => Pick(i));
-            return img.gameObject;
+            var h = hit.gameObject.AddComponent<CardHover>();
+            h.view = v; h.gold = gold; h.key = key; h.off = th.b; h.on = th.acc; h.click = () => Pick(i);
+            return hit.gameObject;
+        }
+
+        /// 마우스를 올린 카드: 살짝 떠오르고 금색 줄 + 번호 마름모가 밝아짐
+        class CardHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler, IPointerClickHandler
+        {
+            public RectTransform view; public Image gold, key; public Color off, on; public Action click;
+            bool over; float k;
+            void Start() => Show();
+            public void OnPointerEnter(PointerEventData e) { over = true; Sfx.PlayNow("click", 1.6f, -16f); }
+            public void OnPointerExit(PointerEventData e) => over = false;
+            public void OnPointerClick(PointerEventData e) => click?.Invoke();
+            void Update()
+            {
+                float to = over ? 1f : 0f;
+                if (k == to) return;
+                k = Mathf.MoveTowards(k, to, Time.unscaledDeltaTime * 9f);
+                Show();
+            }
+            void Show()
+            {
+                view.anchoredPosition = new Vector2(0f, 16f * k);
+                gold.color = new Color(UiArt.GOLD.r, UiArt.GOLD.g, UiArt.GOLD.b, k);
+                key.color = Color.Lerp(off, on, k);
+            }
         }
 
         GameObject StepRow(Stepper s, float x, float y, float w)
         {
-            var row = new GameObject("step", typeof(RectTransform));
-            row.transform.SetParent(panel, false);
-            Place((RectTransform)row.transform, x, y, w, 44);
-            var lb = Lbl(row.transform, s.label, UiKit.F_BODY, 19, DIM, TextAnchor.MiddleLeft);
-            Place(lb.rectTransform, 0, 0, 100, 44);
-            var val = Lbl(row.transform, s.value(), UiKit.F_BOLD, 24, TXT, TextAnchor.MiddleCenter);
-            Place(val.rectTransform, 160, 0, 80, 44);
-            StepBtn(row.transform, "<", 110, () => { s.step(-1); RefreshSteps(); });
-            StepBtn(row.transform, ">", 246, () => { s.step(1); RefreshSteps(); });
+            var row = UiArt.Put(UiArt.Node(panel, "step"), x, y, w, 50);
+            UiArt.Put(UiArt.Text(row, s.label, UiArt.BOLD, 22, UiArt.T.dim, TextAlignmentOptions.Right, 3f), 0, 0, 100, 50);
+            var val = UiArt.Put(UiArt.Text(row, s.value(), UiArt.DISP, 27, UiArt.T.tx, TextAlignmentOptions.Center, 4f), 168, 0, 106, 50);
+            StepBtn(row, true, 116, () => { s.step(-1); RefreshSteps(); });
+            StepBtn(row, false, 276, () => { s.step(1); RefreshSteps(); });
             stepTexts.Add((val, s));
-            return row;
+            return row.gameObject;
         }
 
-        void StepBtn(Transform parent, string txt, float x, Action onClick)
+        void StepBtn(Transform parent, bool left, float x, Action onClick)
         {
-            var img = Img(parent, Color.white);
-            img.sprite = UiKit.Round(8); img.type = Image.Type.Sliced;
-            Place(img.rectTransform, x, 0, 44, 44);
-            var t = Lbl(img.rectTransform, txt, UiKit.F_BOLD, 22, TXT, TextAnchor.MiddleCenter);
-            Place(t.rectTransform, 0, 0, 44, 44);
-            var b = img.gameObject.AddComponent<Button>();
-            var cb = b.colors;
-            cb.normalColor = new Color(1f, 1f, 1f, 0.1f); cb.highlightedColor = new Color(1f, 1f, 1f, 0.22f); cb.selectedColor = new Color(1f, 1f, 1f, 0.1f);
-            cb.pressedColor = new Color(1f, 1f, 1f, 0.32f); cb.colorMultiplier = 1f;
-            b.colors = cb;
-            b.targetGraphic = img;
-            b.onClick.AddListener(() => { Sfx.PlayNow("click", 1.4f, -10f); onClick(); });
+            var img = UiArt.Put(UiArt.Img(parent, UiArt.Btn, UiArt.T.b, true), x, 0, 50, 52);
+            img.pixelsPerUnitMultiplier = 1.4f;
+            var a = UiArt.At(UiArt.Img(img.transform, UiArt.Arrow, Color.white), 0.5f, 0.5f, 0, 3, 24, 24);
+            if (left) a.rectTransform.localScale = new Vector3(-1f, 1f, 1f);
+            UiArt.Click(img, () => { Sfx.PlayNow("click", 1.4f, -10f); onClick(); });
         }
 
         void RefreshSteps() { foreach (var (t, s) in stepTexts) t.text = s.value(); }
@@ -220,6 +206,7 @@ namespace Ptc
         {
             if (!IsOpen) return;
             openT += Time.unscaledDeltaTime;
+            panel.localScale = Vector3.one * Fit * Mathf.Lerp(0.97f, 1f, openT / 0.25f);   // 창 크기는 켠 첫 순간에 아직 안 정해져 있어 매번 다시 잼
             var kb = Keyboard.current;
             if (kb != null)
             {
@@ -236,34 +223,6 @@ namespace Ptc
             group.alpha = v ? 1f : 0f;
             group.interactable = v;
             group.blocksRaycasts = v;
-        }
-
-        static Image Img(Transform parent, Color c)
-        {
-            var g = new GameObject("img", typeof(RectTransform), typeof(Image));
-            g.transform.SetParent(parent, false);
-            var i = g.GetComponent<Image>();
-            i.color = c;
-            return i;
-        }
-
-        static Text Lbl(Transform parent, string s, Font f, int size, Color c, TextAnchor a)
-        {
-            var g = new GameObject("text", typeof(RectTransform), typeof(Text));
-            g.transform.SetParent(parent, false);
-            var t = g.GetComponent<Text>();
-            t.font = f; t.fontSize = size; t.color = c; t.alignment = a; t.text = s;
-            t.horizontalOverflow = HorizontalWrapMode.Overflow; t.verticalOverflow = VerticalWrapMode.Overflow;
-            t.raycastTarget = false;
-            return t;
-        }
-
-        static void Place(RectTransform r, float x, float y, float w, float h)
-        {
-            r.anchorMin = r.anchorMax = new Vector2(0, 1);
-            r.pivot = new Vector2(0, 1);
-            r.anchoredPosition = new Vector2(x, -y);
-            r.sizeDelta = new Vector2(w, h);
         }
     }
 }

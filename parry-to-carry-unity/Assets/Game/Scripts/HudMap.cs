@@ -8,11 +8,11 @@ namespace Ptc
     /// 플레이어 = 보는 쪽을 가리키는 흰 화살표, 적 = 빨간 점(보스는 크게), 상자 = 노란 네모, 출구 = 하늘색 네모(적을 다 잡으면 밝아짐).
     public partial class Hud
     {
-        const float MAP_BOX = 230f, MAP_PAD = 12f;
+        const float MAP_BOX = 240f, MAP_PAD = 28f;
         const int MAP_PX = 6;   // 한 칸(2m)의 픽셀 수
-        static readonly Color32 MAP_NONE = new Color32(0, 0, 0, 0), MAP_EDGE = new Color32(205, 192, 240, 210),
-            MAP_FLOOR = new Color32(120, 104, 176, 215), MAP_DARK = new Color32(72, 60, 112, 190);
-        static readonly Color32 SAND_EDGE = new Color32(240, 220, 178, 210), SAND_FLOOR = new Color32(146, 108, 64, 220), SAND_DARK = new Color32(88, 64, 40, 195);   // 2스테이지: 사암
+        static readonly Color32 MAP_NONE = new Color32(0, 0, 0, 0), MAP_EDGE = new Color32(22, 17, 31, 255),
+            MAP_FLOOR = new Color32(168, 146, 228, 255), MAP_DARK = new Color32(82, 65, 150, 255);
+        static readonly Color32 SAND_EDGE = new Color32(22, 17, 31, 255), SAND_FLOOR = new Color32(226, 178, 88, 255), SAND_DARK = new Color32(52, 110, 126, 255);   // 2스테이지: 사암
 
         RectTransform mapBox, mapArea, mapMe;
         RawImage mapImg;
@@ -26,20 +26,22 @@ namespace Ptc
 
         void BuildMap()
         {
-            var bg = Img("map", root, new Color(0.06f, 0.045f, 0.09f, 0.55f));
-            bg.sprite = UiKit.Round(10); bg.type = Image.Type.Sliced;
+            var bg = UiArt.Img(root, null, Color.white, true);
+            Themed(() => bg.sprite = UiArt.Plate(UiArt.T));
             mapBox = bg.rectTransform;
             mapBox.anchorMin = mapBox.anchorMax = mapBox.pivot = new Vector2(1, 0);
             mapBox.sizeDelta = new Vector2(MAP_BOX, MAP_BOX);
-            mapBox.anchoredPosition = new Vector2(-32, 32);
+            mapBox.anchoredPosition = new Vector2(-28, 24);
+            var top = UiArt.At(UiArt.Img(mapBox, UiArt.Diamond, Color.white), 0.5f, 1, 0, -5, 40, 40);
+            Themed(() => top.color = UiArt.T.acc);
             mapArea = Rect("area", mapBox, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
             mapImg = new GameObject("cells", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
             mapImg.transform.SetParent(mapArea, false);
             mapImg.raycastTarget = false;
             Stretch(mapImg.rectTransform);
-            mapGate = MapMark(G.C("8fe6ff"), 10f, UiKit.Round(2));
-            mapChest = MapMark(G.C("ffd84a"), 9f, UiKit.Round(2));
-            var me = MapMark(Color.white, 24f, MapArrow());
+            mapGate = MapMark(G.C("8fe6ff"), 26f, UiArt.Diamond);
+            mapChest = MapMark(G.C("ffd84a"), 24f, UiArt.Diamond);
+            var me = MapMark(Color.white, 30f, MapArrow());
             mapMe = me.rectTransform;
         }
 
@@ -86,13 +88,13 @@ namespace Ptc
                     if (mapD.IsFloorCell(x, y)) { x0 = Mathf.Min(x0, x); y0 = Mathf.Min(y0, y); x1 = Mathf.Max(x1, x); y1 = Mathf.Max(y1, y); }
             if (x1 < x0) return;
             mapRect = new RectInt(x0, y0, x1 - x0 + 1, y1 - y0 + 1);
-            int w = mapRect.width * MAP_PX + 2, h = mapRect.height * MAP_PX + 2;
+            int w = mapRect.width * MAP_PX + 4, h = mapRect.height * MAP_PX + 4;
             var px = new Color32[w * h];
             Color32 lit = Level.Sand ? SAND_FLOOR : MAP_FLOOR, dim = Level.Sand ? SAND_DARK : MAP_DARK, edge = Level.Sand ? SAND_EDGE : MAP_EDGE;
             // 칸 색: 가 본 방은 밝게, 복도는 이어진 방 중 하나라도 가 봤으면 밝게(복도는 옆 칸으로 판단)
             Color32 At(int ix, int iy)
             {
-                int cx = Mathf.FloorToInt((ix - 1) / (float)MAP_PX) + mapRect.x, cy = Mathf.FloorToInt((iy - 1) / (float)MAP_PX) + mapRect.y;
+                int cx = Mathf.FloorToInt((ix - 2) / (float)MAP_PX) + mapRect.x, cy = Mathf.FloorToInt((iy - 2) / (float)MAP_PX) + mapRect.y;
                 if (!mapD.IsFloorCell(cx, cy)) return MAP_NONE;
                 int r = mapD.RoomAt(new Vector2Int(cx, cy));
                 return r < 0 || mapSeen.Contains(r) ? lit : dim;
@@ -101,7 +103,7 @@ namespace Ptc
                 for (int x = 0; x < w; x++)
                 {
                     var c = At(x, y);
-                    if (c.a == 0 && (At(x - 1, y).a > 0 || At(x + 1, y).a > 0 || At(x, y - 1).a > 0 || At(x, y + 1).a > 0)) c = edge;   // 벽 선
+                    if (c.a == 0 && (At(x - 2, y).a > 0 || At(x + 2, y).a > 0 || At(x, y - 2).a > 0 || At(x, y + 2).a > 0)) c = edge;   // 벽 선
                     px[(h - 1 - y) * w + x] = c;   // 칸 y는 남쪽으로 커짐
                 }
             if (mapTex) Destroy(mapTex);
@@ -142,10 +144,10 @@ namespace Ptc
             foreach (var e in m.enemies)
             {
                 if (e == null || e.dead) continue;
-                if (n == mapDots.Count) { mapDots.Add(MapMark(G.C("ff4d5e"), 8f, UiKit.Round(4))); mapMe.SetAsLastSibling(); }
+                if (n == mapDots.Count) { mapDots.Add(MapMark(G.C("ff4d5e"), 12f, UiArt.Dot)); mapMe.SetAsLastSibling(); }
                 var d = mapDots[n++];
                 if (!d.enabled) d.enabled = true;
-                d.rectTransform.sizeDelta = Vector2.one * (e is BigFoe ? 14f : 8f);
+                d.rectTransform.sizeDelta = Vector2.one * (e is BigFoe ? 22f : 13f);
                 d.rectTransform.anchoredPosition = MapPos(e.transform.position);
             }
             for (; n < mapDots.Count; n++) if (mapDots[n].enabled) mapDots[n].enabled = false;
