@@ -52,6 +52,8 @@ namespace Ptc
 
         // ───────── 맞는 자리: 기절해 엎어졌을 때의 얼굴, 그리고 땅에 박힌 주먹. 그 밖에는 닿지 않음
 
+        /// 기절해 엎어져 있음(쓰러지는 동안 포함)
+        public bool Groggy => god && god.Down && !god.Falling && stun > 0f && !dead;
         bool head, bounced; public override bool OutOfReach => parked;
         void Park() { parked = true; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
         void At(Vector3 c) { parked = false; transform.position = new Vector3(c.x, 0f, c.z); cc.enabled = true; }
