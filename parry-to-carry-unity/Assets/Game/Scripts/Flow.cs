@@ -9,16 +9,17 @@ namespace Ptc
     ///   유수 중에는 스태미나가 저절로 안 차고 유수공격을 쓸 때마다 1칸 참. 회피하면 흘려베기가 충전되고,
     ///   흘려베기가 맞을 때마다 파문 +1. 파문 3개면 우클릭이 파문찌르기(모자라면 아무 일도 없음, 패링 · 회피패링 불가).
     ///   때를 놓치거나 유수공격이 빗나가면 유수가 끝나고 충전 · 파문이 모두 사라짐.
-    /// 평타 · 흘려베기를 휘두르는 동안(칼이 다 지나갈 때까지)도 회피와 같은 판정(사용자 2026-12-27): 유수 밖이면 회피패링, 유수 중이면 무적.
+    /// 평타 · 흘려베기를 휘두르기 시작한 뒤 0.15초(SWING_EVADE)도 회피와 같은 판정(사용자 2026-12-27): 유수 밖이면 회피패링, 유수 중이면 무적.
     /// 유수가 끝나는 순간 남은 충전 · 파문은 바로 0(사용자 2026-12-25). 유수에 들어가려고 회피패링으로 받은 충전 · 파문만 4초 남음.
     /// 각인: 긴 물길(회피 거리 +20%) · 불어나는 물(유수에서 흘려베기를 맞힐 때마다 다음 흘려베기 +2, 최대 +10)
-    ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(유수에서 이동 속도 +40%).
+    ///   · 잔물결(유수에서 회피하며 닿은 적에게 7~9) · 급류(언제나 이동 속도 +40%, 사용자 2026-12-27).
     /// 공명 「수룡」: 노란 강공격도 회피패링. 성공하면 파문이 바로 3개.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public static partial class Flow
     {
         public const float REGEN = 2f;                              // 회피 1칸이 차는 시간
         public const float DODGE_WAIT = 1.6f, ATTACK_WAIT = 1.6f;   // (사용자 2026-12-27: 둘 다 1.6초) 유수: 유수공격이 맞은 뒤 회피까지 · 회피가 끝난 뒤 유수공격까지
+        public const float SWING_EVADE = 0.15f;                     // 평타 · 흘려베기를 휘두르기 시작한 뒤 회피 판정이 남는 시간(0.3초는 연타만 해도 다 받아 내서 줄임)
         public const float KEEP = 4f;                               // 유수 밖에서 받은 충전 · 파문이 남는 시간
         public const int RIPPLE_MAX = 3, SWELL = 2, SWELL_MAX = 10;
         public const float LONG_K = 1.2f, RAPID_K = 1.4f, WET_R = 0.9f;
@@ -40,7 +41,7 @@ namespace Ptc
         static bool Blocked => M.player.parryOnly || M.player.finisher || M.rains.Count > 0 || (M.finale != null && !M.finale.done) || M.blueOn;
         public static bool Evading(Player p) => On && !on && (evade && p.dodgeT > 0f || p.SwingEvade);
         public static float DodgeMul => On && M.HasEngr(Lineage.F_LONG) ? LONG_K : 1f;
-        public static float SpeedMul => on && On && M.HasEngr(Lineage.F_RAPID) ? RAPID_K : 1f;
+        public static float SpeedMul => On && M.HasEngr(Lineage.F_RAPID) ? RAPID_K : 1f;
 
         public static void ResetRun() { EnterFloor(); }
         public static void EnterFloor() { Clear(); evade = false; wet.Clear(); FlowFx.FeetOff(); }

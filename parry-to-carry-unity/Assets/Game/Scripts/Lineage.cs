@@ -64,7 +64,7 @@ namespace Ptc
             { F_LONG, new Engr { name = "긴 물길", desc = "회피 거리가 20% 늘어납니다." } },
             { F_SWELL, new Engr { name = "불어나는 물", desc = "유수 상태에서 흘려베기를 맞힐 때마다 다음 흘려베기 대미지가 2씩 오릅니다(최대 +10). 유수가 끝나면 처음으로." } },
             { F_WET, new Engr { name = "잔물결", desc = "유수 상태에서 회피할 때 스친 적에게 7~9의 대미지를 줍니다." } },
-            { F_RAPID, new Engr { name = "급류", desc = "유수 상태에서 이동 속도가 40% 빨라집니다." } },
+            { F_RAPID, new Engr { name = "급류", desc = "이동 속도가 언제나 40% 빨라집니다." } },
         };
 
         public const string HEAL_CARD = "heal";
