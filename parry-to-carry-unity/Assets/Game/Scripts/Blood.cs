@@ -15,6 +15,7 @@ namespace Ptc
         public static readonly Color COL = G.C("ff5a7a"), DARK = G.C("b0183c");
         public static readonly Color BAR = G.C("e8103c"), BAR_KILL = G.C("ffd3dc");   // 체력 막대의 혈흔 칸(터지면 쓰러뜨릴 만큼이면 옅은 분홍)
         public const float RATE = 0.32f, DEEP_RATE = 0.06f, RES_RATE = 0.17f, LINE_K = 1.5f;   // 다 합쳐 최대 55%(사용자 조정 2026-12-21, 예전 50 · 10 · 25)
+        public const float DMG_K = 0.9f;   // 혈인의 모든 공격 대미지 배율(사용자 2026-12-27 「전체적으로 조금 줄여줘」). 혈흔은 깎은 체력으로 쌓이니 폭발도 같이 줄어듦
         public static bool NoFlinch;   // 이 공격은 적의 공격을 끊지 않음(혈인 콤보 3 · 4타)
         public static bool NoStack;    // 이 공격으로 터져도 피로 물든 스택을 안 셈
         public const float LIFE = 5f, CLOT_LIFE = 8f, REM_DELAY = 1.5f, REM_K = 0.1f, RES_R = 5f, RES_K = 0.5f;
@@ -31,6 +32,7 @@ namespace Ptc
             if (e == null || e.dead) return;
             if (Clock.Hold(e, dmg, dir, big)) return;   // 태엽 정지 중: 모았다가 풀릴 때 한 번에
             if (!On) { e.TakeDamage(dmg, dir, big); return; }
+            dmg = Mathf.Max(1, Mathf.RoundToInt(dmg * DMG_K));
             if (spin && e.blood > 0 && e.ArmorNow != "hyper") Burst(e, dir);
             if (e.dead) return;
             int hp0 = e.hp;

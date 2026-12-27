@@ -179,9 +179,9 @@ namespace Ptc
         public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
         public bool ChargedActive => cwinT > 0f;
         public bool Iframes => dodgeT > 0f || SwingEvade || invuln > 0f || (biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f);   // 물기 돌진 중에도 무적
-        public int DmgNormal() => G.Roll(DMG_NORMAL) + Blood.BonusDmg;   // 혈인 피로 물든 9번째부터 +1씩
-        public int DmgBig() => G.Roll(DMG_BIG) + Blood.BonusDmg;
-        public int DmgSpin() => G.Roll(DMG_SPIN) + Blood.BonusDmg;
+        public int DmgNormal() => G.Roll(DMG_NORMAL);
+        public int DmgBig() => G.Roll(DMG_BIG);
+        public int DmgSpin() => G.Roll(DMG_SPIN);
 
         /// 층을 옮길 때: 캐릭터 컨트롤러를 잠깐 끄고 자리만 옮김
         public void Teleport(Vector3 p)

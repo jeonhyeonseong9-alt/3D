@@ -196,7 +196,7 @@ namespace Ptc
                 hit.Add(e);
                 int b0 = M.stats["blood_burst"];
                 Blood.NoStack = stacked;   // 한 번 휘두를 때 피로 물든 스택은 1개만
-                Blood.Hit(e, G.Roll(Blood.DMG_CLEAVE) + Blood.BonusDmg, dir, true, heavy: true, spin: true);   // 각성: 강화 평타도 혈흔을 터뜨림
+                Blood.Hit(e, G.Roll(Blood.DMG_CLEAVE), dir, true, heavy: true, spin: true);   // 각성: 강화 평타도 혈흔을 터뜨림
                 Blood.NoStack = false;
                 if (M.stats["blood_burst"] > b0) stacked = true;
                 if (e.dead) ComicWord.Say(ComicWord.W.Slash, e.AimPoint + Vector3.up * 1f);

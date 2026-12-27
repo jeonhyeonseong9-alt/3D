@@ -5,7 +5,7 @@ namespace Ptc
     /// 혈인 「피로 물든」(스택 3개면 저절로, 사용자 2026-12-25. 예전에는 E키).
     /// - 혈흔이 터질 때마다 스택 1개(최대 3). 한 번 휘두를 때 여러 적이 터져도 1개, 잔혈 · 혈폭은 안 셈.
     /// - 스택 3개가 모이면 바로 스택을 모두 써서 한 번 쌓임. 그 판 동안 영구 강화:
-    ///   쌓일 때마다 평타류 사거리 +6%(8번째 +48%까지, 검도 그만큼 길어짐), 9번째부터는 쓸 때마다 모든 대미지 +1.
+    ///   쌓일 때마다 평타류 사거리 +6%(검도 그만큼 길어짐). 8번째(+48%)가 끝: 그 뒤로는 스택도 횟수도 안 오름(사용자 2026-12-27, 예전에는 9번째부터 대미지 +1씩).
     /// - 한 번이라도 쓰면 플레이어 이펙트가 검붉은색(혈액으로 휘두르는 모양)으로 바뀜. 적의 빨간 신호는 그대로.
     /// - 쓸 때마다 하나씩 열림(사용자 2026-12-25, 예전에는 4번째에 한꺼번에):
     ///   1번째 평타 4타 콤보(휘두르기 · 휘두르기 · 돌려베기 · 찌르기), 2번째 강화 평타 = 폭 6m 가로 참격,
@@ -13,7 +13,7 @@ namespace Ptc
     ///   4번째 각성: 가시 돋은 검 · 뿔 · 찢어진 망토 + 콤보 마무리 찌르기도 혈흔을 터뜨림.
     public static partial class Blood
     {
-        public const int STACK_MAX = 3, REACH_USES = 8, COMBO_USES = 1, CLEAVE_USES = 2, BITE_USES = 3, AWAKE_USES = 4;
+        public const int STACK_MAX = 3, USES_MAX = 8, COMBO_USES = 1, CLEAVE_USES = 2, BITE_USES = 3, AWAKE_USES = 4;
         public const float REACH_STEP = 0.06f, COMBO_RESET = 2f;
         public const int BITE_HEAL_KILLS = 2;   // 물기 한 번에 이만큼 쓰러뜨리면 하트 반 칸(사용자 2026-12-23, 예전 5% 확률 1칸)
         public const float CLEAVE_W = 6f, CLEAVE_LEN = 9f, BITE_LEN = 5f;
@@ -33,9 +33,10 @@ namespace Ptc
         public static bool HasBite => On && uses >= BITE_USES;
         /// 4번째: 각성(겉모습 + 찌르기도 혈흔을 터뜨림)
         public static bool Awakened => On && uses >= AWAKE_USES;
-        static bool CanFrenzy => On && stacks >= STACK_MAX;
-        public static float ReachMul => On ? 1f + REACH_STEP * Mathf.Min(uses, REACH_USES) : 1f;
-        public static int BonusDmg => On ? Mathf.Max(0, uses - REACH_USES) : 0;
+        static bool CanFrenzy => On && !Maxed && stacks >= STACK_MAX;
+        /// 8번째까지 다 쌓임(더 안 오름)
+        public static bool Maxed => On && uses >= USES_MAX;
+        public static float ReachMul => On ? 1f + REACH_STEP * Mathf.Min(uses, USES_MAX) : 1f;
 
         /// 판을 새로 시작할 때
         public static void ResetRun() { stacks = 0; uses = 0; combo = 0; comboT = 0f; stackFrame = -1; }
@@ -44,7 +45,7 @@ namespace Ptc
         {
             if (NoStack || Time.frameCount == stackFrame) return;   // 한 번 휘두를 때(같은 순간) 여러 적이 터져도 1개
             stackFrame = Time.frameCount;
-            if (stacks >= STACK_MAX) return;
+            if (Maxed || stacks >= STACK_MAX) return;
             stacks++;
             var p = M.player;
             LinFx.BloodDrip(p.transform.position + Vector3.up * 1.4f, 3);
@@ -64,7 +65,7 @@ namespace Ptc
             bool awake = uses == AWAKE_USES;
             var word = awake ? ComicWord.W.Grrr : ((uses - 1) % 3) switch { 0 => ComicWord.W.Gulp, 1 => ComicWord.W.Sigh, _ => ComicWord.W.Grrr };
             ComicWord.Say(word, p.transform.position + Vector3.up * (awake ? 2.5f : 2.2f), awake ? 1.45f : 1f);
-            if (M.botOn) Debug.Log($"PTC_BLOOD frenzy uses={uses} reach={ReachMul:0.00} bonus={BonusDmg} awake={Awakened}");
+            if (M.botOn) Debug.Log($"PTC_BLOOD frenzy uses={uses} reach={ReachMul:0.00} max={Maxed} awake={Awakened}");
         }
 
         /// 평타 한 번(부가 능력 콤보): 이번 동작 번호(0 휘두르기 · 1 휘두르기 · 2 돌려베기 · 3 찌르기)를 주고 다음으로 넘김

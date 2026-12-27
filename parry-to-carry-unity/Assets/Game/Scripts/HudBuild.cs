@@ -136,8 +136,8 @@ namespace Ptc
                 else if (m.Resonance) note = $"공명 {li.resName}";
                 if (m.lineage == Lineage.BLOOD)
                 {
-                    label = "피로 물든"; have = Blood.stacks; max = Blood.STACK_MAX;
-                    if (Blood.uses > 0) label += $" ×{Blood.uses}";
+                    label = "피로 물든"; have = Blood.Maxed ? Blood.STACK_MAX : Blood.stacks; max = Blood.STACK_MAX;
+                    if (Blood.uses > 0) label += Blood.Maxed ? $" ×{Blood.uses} 최대" : $" ×{Blood.uses}";
                 }
                 if (m.lineage == Lineage.CLOCK)
                 {

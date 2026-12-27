@@ -174,7 +174,7 @@ namespace Ptc
                 if (e == null || e.dead) continue;
                 var to = G.Flat(e.transform.position - transform.position);
                 if (to.magnitude > r + e.radius) continue;
-                Blood.Hit(e, G.Roll(Blood.DMG_TURN) + Blood.BonusDmg, to.magnitude > 0.01f ? to.normalized : Forward, true, heavy: false, spin: false, flinch: false);   // 콤보는 평타: 적의 공격을 끊지 않음
+                Blood.Hit(e, G.Roll(Blood.DMG_TURN), to.magnitude > 0.01f ? to.normalized : Forward, true, heavy: false, spin: false, flinch: false);   // 콤보는 평타: 적의 공격을 끊지 않음
                 hit = true;
             }
             var c = transform.position + Vector3.up * 0.75f;
@@ -197,7 +197,7 @@ namespace Ptc
                 var to = G.Flat(e.transform.position - transform.position);
                 float along = Vector3.Dot(to, fwd), lat = Mathf.Abs(Vector3.Dot(to, new Vector3(fwd.z, 0, -fwd.x)));
                 if (along < -0.3f || along > reach + e.radius || lat > 0.75f + e.radius) continue;
-                Blood.Hit(e, G.Roll(Blood.DMG_THRUST) + Blood.BonusDmg, fwd, true, heavy: true, spin: Blood.Awakened, flinch: false);   // 각성(4번째): 마무리 찌르기도 혈흔을 터뜨림
+                Blood.Hit(e, G.Roll(Blood.DMG_THRUST), fwd, true, heavy: true, spin: Blood.Awakened, flinch: false);   // 각성(4번째): 마무리 찌르기도 혈흔을 터뜨림
                 LinFx.RazorCuts(e.AimPoint, 2, 1.6f, true);
                 hit = true;
             }
@@ -254,7 +254,7 @@ namespace Ptc
                 var ab = b - a;
                 float u = Mathf.Clamp01(Vector3.Dot(ep - a, ab) / Mathf.Max(ab.sqrMagnitude, 0.0001f));
                 if (Vector3.Distance(ep, a + ab * u) > 1.3f + e.radius) continue;   // 턱 폭 2m에 맞춤
-                Blood.Hit(e, G.Roll(Blood.DMG_BITE) + Blood.BonusDmg, biteDir, true, heavy: true, spin: true);
+                Blood.Hit(e, G.Roll(Blood.DMG_BITE), biteDir, true, heavy: true, spin: true);
                 hit = true;
             }
             int fell = before - Alive();   // 물기 한 번에 쓰러진 수(같이 터진 혈흔 포함)

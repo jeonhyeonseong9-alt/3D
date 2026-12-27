@@ -179,7 +179,6 @@ namespace Ptc
         public string botLineage;   // 봇이 고를 계열(null = 고를 수 있는 첫 계열)
         // 시험용 출발 설정(다시 시작해도 기억): 각인 개수 · 혈인의 피로 물든 사용 횟수 · 모인 스택. 봇 시험에서는 0
         public int pickEngr, pickUses, pickStacks;
-        public const int PICK_USES_MAX = 12;   // 8번까지 사거리, 9번부터 대미지 +1씩
         public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
 
         public void StartRun(int startFloor = -1)
@@ -232,7 +231,7 @@ namespace Ptc
                 new RelicPick.Stepper { row = 1, label = "각인", value = () => pickEngr >= Lineage.RES_NEED ? $"{pickEngr} 공명" : pickEngr.ToString(),
                     step = d => pickEngr = Mathf.Clamp(pickEngr + d, 0, Lineage.ENGR_PER) },
                 new RelicPick.Stepper { row = 1, label = "피로 물든", value = () => pickUses >= Blood.AWAKE_USES ? $"{pickUses} 각성" : $"{pickUses}번",
-                    step = d => pickUses = Mathf.Clamp(pickUses + d, 0, PICK_USES_MAX) },
+                    step = d => pickUses = Mathf.Clamp(pickUses + d, 0, Blood.USES_MAX) },
                 new RelicPick.Stepper { row = 1, label = "혈인 스택", value = () => $"{pickStacks}/{Blood.STACK_MAX}",
                     step = d => pickStacks = Mathf.Clamp(pickStacks + d, 0, Blood.STACK_MAX - 1) },
             };
@@ -242,7 +241,7 @@ namespace Ptc
                 lineage = Lineage.ORDER[i];
                 var li = Lineage.LIST[lineage];
                 for (int n = 0; n < Mathf.Min(pickEngr, li.engr.Length); n++) if (!engr.Contains(li.engr[n])) engr.Add(li.engr[n]);   // 목록 앞에서부터
-                if (lineage == Lineage.BLOOD) { Blood.uses = pickUses; Blood.stacks = pickStacks; }
+                if (lineage == Lineage.BLOOD) { Blood.uses = pickUses; Blood.stacks = Blood.uses >= Blood.USES_MAX ? 0 : pickStacks; }
                 player.ApplyLineageLook(lineage);
                 if (lineage == Lineage.BLOOD) player.ApplyBloodLook(false);
                 hud.Banner(li.name, li.role, li.color, 1.2f);
