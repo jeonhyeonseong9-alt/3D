@@ -792,9 +792,9 @@ namespace Ptc
         Vector3? lookAt; int templeAt;   // 2스테이지 네 층의 구조가 판마다 다른 순서로 나오게 하는 시작 번호
 
         /// 짓눌림(라메스 결투의 「버텨라!」): press 0~1 = 눌리는 세기. 주인공이 주저앉고 주변이 어두워지고 쇳소리가 커짐. 부르는 동안만 유지되고 멈추면 저절로 풀림
-        public float press; float pressTo, pressCam, pressCamTo, pressYaw; int pressAge = 9;
+        public float press; float pressTo, pressCam, pressCamTo, pressYaw, pressPitch; int pressAge = 9;
         /// cam = 카메라를 낮춰 옆으로 도는 정도, yaw = 그때 바라볼 방향(라디안)
-        public void Press(float cam, float k, float yaw) { pressCamTo = cam; pressTo = k; pressYaw = yaw; pressAge = 0; }
+        public void Press(float cam, float k, float yaw, float pitch = 0.02f) { pressPitch = Mathf.Lerp(pressPitch, pitch, pressCam <= 0f ? 1f : 0.1f); pressCamTo = cam; pressTo = k; pressYaw = yaw; pressAge = 0; }
         void PressStep(float rd)
         {
             if (Paused) return;
@@ -820,7 +820,7 @@ namespace Ptc
             {
                 pitch = Mathf.Lerp(camPitch, 0.23f, Mathf.SmoothStep(0f, 1f, domePan / 1.9f)); domePan -= dt * (!hallPan && level != null && G.Flat(player.transform.position - level.startPos).magnitude > 1.2f ? 2.2f : 1f);
             }
-            if (pc > 0f) pitch = Mathf.Lerp(pitch, 0.02f, pc);
+            if (pc > 0f) pitch = Mathf.Lerp(pitch, pressPitch, pc);
             camRig.rotation = Quaternion.Euler(-Mathf.Lerp(pitch, AIR_PITCH, camAir) * Mathf.Rad2Deg, (pc > 0f ? G.LerpAngle(camYaw, pressYaw, pc) : camYaw) * Mathf.Rad2Deg, 0f);
             // 카메라 팔: 평소에는 길이를 지키고 가리는 벽을 걷음(Level.MapTick)
             float free = CamArm;
