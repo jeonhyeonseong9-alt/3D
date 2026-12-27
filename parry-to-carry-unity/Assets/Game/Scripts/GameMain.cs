@@ -831,7 +831,7 @@ namespace Ptc
             var kb = Keyboard.current;
             var ms = Mouse.current;
             if (botOn) return;
-            if (kb != null && kb.escapeKey.wasPressedThisFrame && !Picking) menu.Toggle();
+            if (kb != null && kb.escapeKey.wasPressedThisFrame && (menu.IsOpen || !Picking)) menu.Toggle();   // 카드 창과 겹쳐도 설정창은 닫을 수 있음
             if (Paused) return;
             if (ms != null && ms.leftButton.wasPressedThisFrame && Cursor.lockState != CursorLockMode.Locked && state != "dead")
             {

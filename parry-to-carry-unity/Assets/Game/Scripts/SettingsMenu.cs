@@ -135,7 +135,8 @@ namespace Ptc
             AudioListener.pause = false;
             m.player.inputEnabled = inputWas && m.state != "dead";
             SetVisible(false);
-            if (m.state != "dead") { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+            if (m.Picking) m.player.inputEnabled = false;   // 설정창 뒤에 카드 창이 떠 있으면 마우스를 그대로 둠(잠그면 카드를 못 누름)
+            else if (m.state != "dead") { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
             Sfx.PlayNow("click", 1.2f, -6f);
         }
 

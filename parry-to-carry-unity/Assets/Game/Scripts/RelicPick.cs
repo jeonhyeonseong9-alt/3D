@@ -204,7 +204,8 @@ namespace Ptc
 
         void Update()
         {
-            if (!IsOpen) return;
+            if (!IsOpen || m.menu.IsOpen) return;   // 설정창이 위에 있으면 기다림(숫자 키로 잘못 고르지 않게)
+            if (!m.botOn && Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }   // 카드 창에서는 마우스가 늘 보임
             openT += Time.unscaledDeltaTime;
             panel.localScale = Vector3.one * Fit * Mathf.Lerp(0.97f, 1f, openT / 0.25f);   // 창 크기는 켠 첫 순간에 아직 안 정해져 있어 매번 다시 잼
             var kb = Keyboard.current;
