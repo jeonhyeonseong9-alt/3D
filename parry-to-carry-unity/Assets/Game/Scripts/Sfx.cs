@@ -35,6 +35,23 @@ namespace Ptc
                 s.playOnAwake = false; s.spatialBlend = 0f;
                 pool.Add(s);
             }
+            // 유수검 슬로우: 공기가 빨려 들다 뚝 끊기고 낮은 쿵 · 먹먹한 울림(이어 붙여도 매끈하게 정수 번 떨림) · 공기가 돌아옴
+            lib["vac_in"] = Make("vac_in", 1.3f, t =>
+            {
+                const float CUT = 0.2f; float v = 0f;
+                if (t < CUT) { float k = t / CUT; v = (Lowpass(Noise(), 0.55f - 0.42f * k) * 1.5f + Mathf.Sin(TAU * (520f - 1100f * t) * t) * 0.22f) * k * k * k; }
+                else
+                {
+                    float q = t - CUT;
+                    v = Mathf.Sin(TAU * (38f * q + 34f * (1f - Mathf.Exp(-q * 9f)) / 9f)) * Mathf.Exp(-q * 3.4f) * 0.95f * Mathf.Min(q / 0.004f, 1f);
+                    v += Mathf.Sin(TAU * (105f * q + 75f * (1f - Mathf.Exp(-q * 12f)) / 12f)) * Mathf.Exp(-q * 4.5f) * 0.6f;   // 작은 스피커에서도 들리는 쿵
+                    v += Lowpass(Noise(), 0.06f) * Mathf.Exp(-q * 3f) * 1.3f;   // 남은 공기
+                    v = (float)Math.Tanh(v * 1.7f) * 0.9f;
+                }
+                return v;
+            });
+            lib["vac_hum"] = Make("vac_hum", 2f, t => (Mathf.Sin(TAU * 55f * t) * 0.3f + Mathf.Sin(TAU * 110f * t) * 0.24f + Mathf.Sin(TAU * 165f * t + 0.6f) * 0.17f + Mathf.Sin(TAU * 220.5f * t) * 0.12f + Mathf.Sin(TAU * 331f * t) * 0.05f) * (0.8f + 0.2f * Mathf.Sin(TAU * 1f * t)) + Mathf.Sin(TAU * 660f * t) * 0.02f * (1f - Mathf.Cos(TAU * 0.5f * t)), false);
+            lib["vac_out"] = Make("vac_out", 0.55f, t => { float k = t / _dur; return Lowpass(Noise(), 0.04f + 0.5f * k * k) * Mathf.Pow(Mathf.Sin(Mathf.PI * Mathf.Pow(k, 1.6f)), 2f) * 1.1f + Mathf.Sin(TAU * (90f + 160f * t) * t) * Mathf.Sin(Mathf.PI * k) * 0.22f; });
             lib["swoosh"] = Make("swoosh", 0.16f, t => Lowpass(Noise(), 0.2f + 0.35f * t / _dur) * Mathf.Sin(Mathf.PI * t / _dur) * 0.7f);
             lib["slash"] = Make("slash", 0.16f, t => { float n = Noise(); float env = Mathf.Pow(Mathf.Sin(Mathf.PI * t / _dur), 2f); return (n - Lowpass(n, 0.12f + 0.3f * t / _dur)) * env * 0.55f; });
             lib["slash_big"] = Make("slash_big", 0.45f, t =>
@@ -167,7 +184,7 @@ namespace Ptc
             return Mathf.Sin(TAU * (f0 * tt + (f1 - f0) * tt * tt / (2f * d) + f1 * Mathf.Max(t - d, 0f)));
         }
 
-        AudioClip Make(string name, float dur, Func<float, float> f)
+        AudioClip Make(string name, float dur, Func<float, float> f, bool fade = true)
         {
             _lp = 0f; _dur = dur;
             int n = (int)(dur * RATE);
@@ -175,7 +192,7 @@ namespace Ptc
             for (int i = 0; i < n; i++)
             {
                 float t = (float)i / RATE;
-                float tail = Mathf.Clamp01((dur - t) / 0.02f);
+                float tail = fade ? Mathf.Clamp01((dur - t) / 0.02f) : 1f;
                 data[i] = Mathf.Clamp(f(t) * tail, -1f, 1f) * 0.915f;
             }
             var c = AudioClip.Create(name, n, 1, RATE, false);
@@ -185,6 +202,10 @@ namespace Ptc
 
         /// 일시정지(AudioListener.pause) 중에도 들리는 소리(설정 창 미리 듣기)
         public static void PlayNow(string sound, float pitch = 1f, float volDb = 0f) => Play(sound, pitch, volDb, true);
+
+        public static AudioClip Clip(string sound) => I != null && I.lib.TryGetValue(sound, out var c) ? c : null;
+        /// 유수검 슬로우로 먹먹해져도 또렷하게 들려야 하는 소리: 공격 신호 · 슬로우 소리
+        static bool Clear(string s) => s.StartsWith("glint") || s.StartsWith("warn") || s.StartsWith("vac");
 
         public static void Play(string sound, float pitch = 1f, float volDb = 0f) => Play(sound, pitch, volDb, false);
 
@@ -196,7 +217,8 @@ namespace Ptc
             AudioSource src = s.pool[0];
             foreach (var p in s.pool) if (!p.isPlaying) { src = p; break; }
             src.clip = clip;
-            src.pitch = pitch * speed;
+            src.pitch = sound.StartsWith("vac") ? pitch : pitch * speed;
+            src.bypassListenerEffects = Clear(sound);
             src.volume = Mathf.Pow(10f, volDb / 20f) * master;
             src.ignoreListenerPause = ignorePause;
             src.Play();

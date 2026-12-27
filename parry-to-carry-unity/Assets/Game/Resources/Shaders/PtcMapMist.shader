@@ -29,18 +29,18 @@ Shader "Ptc/MapMist"
             V vert (float4 p : POSITION) { V o; o.ws = TransformObjectToWorld(p.xyz); o.cs = TransformWorldToHClip(o.ws); o.eye = -TransformWorldToView(o.ws).z; return o; }
             half4 frag (V i) : SV_Target
             {
-                half hz = HazeAt(length(i.ws - _WorldSpaceCameraPos), i.ws.y);
+                float fd = length(i.ws.xz - _PtcFocus.xz); half hz = HazeAt(length(i.ws - _WorldSpaceCameraPos), i.ws.y);
                 if (_PtcWarm > 0.5)   // 2스테이지: 피라미드 바닥을 덮은 모래 바다
                 {
-                    float2 q = abs(i.ws.xz - _PtcDome.xy); clip(_PtcDome.z - max(q.x, q.y)); return half4(lerp(SandSea(i.ws.xz) * lerp(1.0h, 0.45h, _PtcMood), HazeCol(i.ws.y), hz), 1);
+                    float2 q = abs(i.ws.xz - _PtcDome.xy); clip(_PtcDome.z - max(q.x, q.y)); return half4(Focus(lerp(SandSea(i.ws.xz) * lerp(1.0h, 0.45h, _PtcMood), HazeCol(i.ws.y), hz), fd), 1);
                 }
                 clip(_PtcDome.z - length(i.ws.xz - _PtcDome.xy));   // 돔 벽 바깥은 그리지 않음
-                if (_Layer < 0.5) return half4(lerp(MistCol(i.ws.xz), HazeCol(i.ws.y), hz), 1);
+                if (_Layer < 0.5) return half4(Focus(lerp(MistCol(i.ws.xz), HazeCol(i.ws.y), hz), fd), 1);
                 float n = MistN(i.ws.xz * (0.9 + _Layer * 0.25) + _Layer * 37.0);
                 half a = (half)smoothstep(0.47, 0.525, n) * 0.5h + (half)smoothstep(0.59, 0.645, n) * 0.5h;
                 float back = LinearEyeDepth(SampleSceneDepth(GetNormalizedScreenSpaceUV(i.cs)), _ZBufferParams);
                 a *= (half)saturate((back - i.eye) / 1.3);   // 돌에 닿는 곳은 스며들듯 옅게
-                return half4(lerp(unity_FogColor.rgb * 1.44h, HazeCol(i.ws.y), hz), a * _Alpha);
+                return half4(Focus(lerp(unity_FogColor.rgb * 1.44h, HazeCol(i.ws.y), hz), fd), a * _Alpha);
             }
             ENDHLSL
         }

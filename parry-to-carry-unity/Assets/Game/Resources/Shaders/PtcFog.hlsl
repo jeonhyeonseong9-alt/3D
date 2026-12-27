@@ -27,6 +27,17 @@ half HazeAt(float dist, float y)
 // 안개 색: 아래는 뿌옇게 밝고 위로 갈수록 가라앉음
 half3 HazeCol(float y) { return unity_FogColor.rgb * lerp((half)_PtcHazeK.x, (half)_PtcHazeK.y, (half)smoothstep(_PtcHazeK.z, _PtcHazeK.w, y)); }
 
+// 유수검 슬로우의 집중(FocusFx.cs): 플레이어에서 r보다 먼 맵이 어둡고 푸르게 가라앉음. 발밑은 조금 밝게 남김. 캐릭터 · 이펙트는 이 식을 안 써서 그대로 도드라짐
+float4 _PtcFocus;   // xyz 플레이어, w 세기
+float _PtcFocusR;
+half FocusK(float d) { return (half)(_PtcFocus.w * smoothstep(_PtcFocusR - 5.0, _PtcFocusR, d + 0.001)); }
+half3 Focus(half3 c, float d)
+{
+    half k = FocusK(d); if (k <= 0.0h) return c;
+    half g = dot(c, half3(0.2126, 0.7152, 0.0722));
+    return lerp(c, lerp(g * half3(0.70, 0.92, 1.25), c, 0.45h) * lerp(0.50h, 0.13h, (half)smoothstep(1.5, 9.0, d)), k);
+}
+
 // 안개 바다: 크고 느린 뭉게 모양(부드러운 두 단). 물처럼 보이지 않게 반짝임 · 줄무늬 · 반사가 없음
 float MistN(float2 p)
 {
@@ -48,6 +59,6 @@ half MistAt(float3 ws)
 half3 Haze(half3 c, float3 ws, half keep)
 {
     if (ws.y < 0.0) c = lerp(c, MistCol(ws.xz), MistAt(ws));
-    return lerp(c, HazeCol(ws.y), HazeAt(length(ws - _WorldSpaceCameraPos), ws.y) * (1.0h - keep));
+    return Focus(lerp(c, HazeCol(ws.y), HazeAt(length(ws - _WorldSpaceCameraPos), ws.y) * (1.0h - keep)), length(ws.xz - _PtcFocus.xz));
 }
 #endif

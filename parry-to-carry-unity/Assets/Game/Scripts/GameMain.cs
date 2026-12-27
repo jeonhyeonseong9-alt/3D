@@ -121,11 +121,12 @@ namespace Ptc
             data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;
             if (cam.GetComponent<AudioListener>() == null) cam.gameObject.AddComponent<AudioListener>();
             EnsureVolume();
+            focus = gameObject.AddComponent<FocusFx>(); focus.Setup(this, focusProf);
             camRig.position = player.transform.position + Vector3.up * CamUp;
         }
 
         const float SATURATION = 8f, STOP_SATURATION = -58f;   // 태엽 정지 중에는 색이 빠짐
-        ColorAdjustments grade;
+        ColorAdjustments grade; VolumeProfile focusProf; FocusFx focus;   // focus = 유수검 슬로우의 집중 연출
         float stopK;
 
         /// 포스트 프로세싱: 템플릿의 전역 볼륨이 있으면 그대로 두고 블룸·톤매핑·비네트만 맞춤
@@ -145,7 +146,7 @@ namespace Ptc
             tm.active = true; tm.mode.Override(TonemappingMode.Neutral);
             if (!prof.TryGet(out ColorAdjustments ca)) ca = prof.Add<ColorAdjustments>(true);
             ca.active = true; ca.postExposure.Override(0.25f); ca.saturation.Override(SATURATION);
-            grade = ca;
+            grade = ca; focusProf = prof;
             if (!prof.TryGet(out Vignette vg)) vg = prof.Add<Vignette>(true);
             vg.active = true; vg.intensity.Override(0.25f);
             foreach (var c in prof.components)
@@ -823,7 +824,7 @@ namespace Ptc
             // 카메라가 머리에 0.8m보다 가까우면(벽·기둥에 등을 댔을 때) 캐릭터를 감춰 화면을 가리지 않게
             player.camHide = Vector3.Distance(cam.transform.position, player.transform.position + Vector3.up * 1.1f) < 0.8f;
             fovKick = Mathf.Max(fovKick - rd * 3f, 0f);
-            cam.fieldOfView = Settings.fov - fovKick * 9f * Mathf.Max(Settings.shake, 0.3f);
+            cam.fieldOfView = Settings.fov - fovKick * 9f * Mathf.Max(Settings.shake, 0.3f) - (focus ? focus.K * 5f : 0f);
         }
 
         void HandleInput()
@@ -1094,8 +1095,7 @@ namespace Ptc
             if (Time.realtimeSinceStartup < hsEnd) ts = Mathf.Min(ts, 0.02f);
             Time.timeScale = ts;
             float deep = Mathf.Clamp01((1f - sf) / (1f - SLOW_MIN));
-            deep = Mathf.Max(deep, (1f - fk) / (1f - Flow.SLOW_K) * 0.6f);
-            Sfx.speed = Mathf.Lerp(1f, 0.7f, deep);
+            Sfx.speed = Mathf.Lerp(1f, 0.7f, Mathf.Max(deep, (1f - fk) / (1f - Flow.SLOW_K) * 0.6f));
             hud.SetSlow(deep);
         }
 

@@ -15,7 +15,7 @@ Shader "Ptc/MapSky"
             #include "PtcTomb.hlsl"
             struct V { float4 cs : SV_POSITION; float3 d : TEXCOORD0; };
             V vert (float4 p : POSITION) { V o; o.d = p.xyz; o.cs = TransformWorldToHClip(_WorldSpaceCameraPos + p.xyz); return o; }   // 어느 카메라에서든 그 카메라를 감쌈
-            half4 frag (V i) : SV_Target { float3 d = normalize(i.d); if (_PtcWarm > 0.5) return half4(TombColor(_WorldSpaceCameraPos, d), 1); return half4(DomeColor(_WorldSpaceCameraPos, d), 1); }
+            half4 frag (V i) : SV_Target { float3 d = normalize(i.d); if (_PtcWarm > 0.5) return half4(Focus(TombColor(_WorldSpaceCameraPos, d), 40.0), 1); return half4(Focus(DomeColor(_WorldSpaceCameraPos, d), 40.0), 1); }
             ENDHLSL
         }
     }

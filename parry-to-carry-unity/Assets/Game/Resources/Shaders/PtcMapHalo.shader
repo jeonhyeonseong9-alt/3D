@@ -24,10 +24,10 @@ Shader "Ptc/MapHalo"
                     float2 r = ws.xz - _PtcCut.xz; float a = dot(r, _PtcCutDir.xy), l = abs(dot(r, float2(-_PtcCutDir.y, _PtcCutDir.x)));
                     if (lerp(0.4, 0.86, smoothstep(0.9, 3.0, l)) + max(0.0, a - lerp(-11.0, -0.5 + _PtcCutDir.z * (1.0 - smoothstep(_PtcCutDir.w, _PtcCutDir.w + 1.6, l)), _PtcCut.w)) * 2.6 < 2.3) { o.cs = float4(0, 0, -2, 1); o.c = 0; return o; }
                 }
-                if (i.s.x <= 0.0) { o.cs = TransformWorldToHClip(ws); o.c = i.c.rgb * i.c.a * saturate((d - 6.0) / 10.0) * (1.0 - HazeAt(d, ws.y)) * lerp(1.0, 0.2, _PtcMood); return o; }   // 빛줄기
+                if (i.s.x <= 0.0) { o.cs = TransformWorldToHClip(ws); o.c = i.c.rgb * i.c.a * saturate((d - 6.0) / 10.0) * (1.0 - HazeAt(d, ws.y)) * lerp(1.0, 0.2, _PtcMood) * (1.0 - 0.85 * FocusK(length(ws.xz - _PtcFocus.xz))); return o; }   // 빛줄기
                 float3 x = normalize(cross(float3(0, 1, 0), f)), y = cross(f, x); float k = 1.0 + 0.05 * sin(_Time.y * 5.0 + i.s.y) + 0.03 * sin(_Time.y * 13.0 + i.s.y * 2.0);
                 o.cs = TransformWorldToHClip(ws + (x * i.uv.x + y * i.uv.y) * i.s.x * k + f * min(i.s.x * 0.6, d * 0.4));   // 등 자신에게 잘리지 않게 조금 앞으로
-                o.c = i.c.rgb * i.c.a * saturate((d - 2.5) / 4.5) * (1.0 - HazeAt(d, ws.y) * 0.75) * lerp(1.0, 0.75, _PtcMood); return o;
+                o.c = i.c.rgb * i.c.a * saturate((d - 2.5) / 4.5) * (1.0 - HazeAt(d, ws.y) * 0.75) * lerp(1.0, 0.75, _PtcMood) * (1.0 - 0.85 * FocusK(length(ws.xz - _PtcFocus.xz))); return o;
             }
             half4 frag (V i) : SV_Target
             {

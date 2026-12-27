@@ -35,6 +35,8 @@ namespace Ptc
         public static int chain;              // 이번 유수에서 이어 간 흘려베기 수(기록용)
         static float slashT, rippleT;         // 유수 밖에서 받은 충전 · 파문이 사라지기까지
         static float slowT; static bool dodged;   // 남은 슬로우 · 이번 회피로 이미 공격을 피함
+        public static bool Slowing => slowT > 0.35f;
+        public static int SlowSeq { get; private set; }   // 슬로우에 들어간 횟수(연출은 FocusFx)
         /// 지금 세상의 빠르기(1 = 보통). 플레이어는 이만큼 나눠서 원래 빠르기로 움직임
         public static float WorldK { get; private set; } = 1f;
         static bool swingIn;                  // 지금 휘두르는 유수공격이 유수 중에 시작됨
@@ -88,10 +90,10 @@ namespace Ptc
         public static void Dodged(Player p)
         {
             if (!On || !on || dodged || p.dodgeT <= 0f || Blocked) return;
-            dodged = true; slowT = SLOW_TIME;
+            dodged = true; slowT = SLOW_TIME; SlowSeq++;
             M.stats["flow_slow"]++;
             FlowFx.Evade(p, false);
-            Sfx.Play("glint", 0.8f, -5f);
+            M.Hitstop(0.07f);
             if (M.botOn) Debug.Log("PTC_FLOW slow");
         }
 
@@ -100,7 +102,7 @@ namespace Ptc
         {
             if (slowT > 0f && (!On || Blocked || M.state != "play" || M.player.hp <= 0)) slowT = 0f;
             slowT = Mathf.Max(slowT - rd, 0f);
-            bool slow = slowT > 0.35f;
+            bool slow = Slowing;
             WorldK = Mathf.MoveTowards(WorldK, slow ? SLOW_K : 1f, rd * (1f - SLOW_K) / (slow ? 0.1f : 0.35f));
             return WorldK;
         }
