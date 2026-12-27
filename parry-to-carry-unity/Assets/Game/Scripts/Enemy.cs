@@ -232,12 +232,16 @@ namespace Ptc
 
         bool frozen;
 
+        /// 태엽 정지 중에도 옮겨야 하는 맞는 자리(몸이 커서 플레이어를 따라다니는 라메스)
+        protected virtual void FrozenSpot(float dt) { }
+
         /// 태엽 정지 중: 움직이지 않고 체력 막대와 맞은 번쩍임만. 몸은 차가운 빛으로 굳음.
         void FrozenStep(float dt)
         {
             frozen = true;
             hpShown = Mathf.Max(hp, 0) / (float)Mathf.Max(maxHp, 1);
             hpTrail = trail.Step(hpShown, Time.unscaledDeltaTime);
+            FrozenSpot(dt);
             flash = Mathf.Max(flash - dt * 6f, 0f);
             for (int i = 0; i < flashMats.Count; i++) flashMats[i].SetColor("_EmissionColor", flashBase[i] + ClockFx.FREEZE * 0.22f + Color.white * flash * 0.7f);
         }

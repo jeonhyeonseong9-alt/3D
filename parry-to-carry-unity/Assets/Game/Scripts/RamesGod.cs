@@ -124,6 +124,17 @@ namespace Ptc
             var ax = sword.forward; var P = sword.position + ax * z; var back = (arms[s].e - P).normalized; var perp = back - ax * Vector3.Dot(back, ax); if (perp.sqrMagnitude < 0.02f) perp = Vector3.forward - ax * ax.z; perp.Normalize();
             var f = -Vector3.RotateTowards(perp, back, 26f * Mathf.Deg2Rad, 0f); var x = s == 0 ? -ax : ax; x = (x - f * Vector3.Dot(x, f)).normalized; q = Quaternion.LookRotation(f, Vector3.Cross(f, x)); pos = P - q * (EnemyModels.GodHand.HOLD * HAND);
         }
+        /// 두 팔(어깨 → 팔꿈치 → 손목 → 손가락)에서 바닥 기준으로 p와 가장 가까운 곳
+        public Vector3 NearArm(Vector3 p)
+        {
+            var best = Vector3.zero; float bd = float.MaxValue; p = G.Flat(p);
+            for (int s = 0; s < 2; s++)
+            {
+                var w = WristOf(s); var a = G.Flat(Shoulder(s));
+                for (int i = 0; i < 3; i++) { var b = G.Flat(i == 0 ? arms[s].e : i == 1 ? w : w + (s == 0 ? R : L).t.forward * HAND * 1.1f); var d = b - a; var c = a + d * Mathf.Clamp01(Vector3.Dot(p - a, d) / Mathf.Max(d.sqrMagnitude, 0.01f)); float k = (p - c).sqrMagnitude; if (k < bd) { bd = k; best = c; } a = b; }
+            }
+            return best;
+        }
         Vector3 WristOf(int s) { var h = s == 0 ? R : L; return h.t.position + h.t.rotation * new Vector3(0, 0, -0.6f * HAND); }
         /// 어깨 관절. 손을 들거나 뻗으면 어깨뼈가 조금 따라감
         Vector3 Shoulder(int s) { var a = m.torso.TransformPoint(new Vector3(s == 0 ? 0.6f : -0.6f, 0.545f, 0.01f)); var d = WristOf(s) - a; return a + d.normalized * Mathf.Min(d.magnitude * 0.07f, 1.9f); }

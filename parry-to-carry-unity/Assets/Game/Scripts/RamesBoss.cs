@@ -53,7 +53,7 @@ namespace Ptc
         // ───────── 맞는 자리: 기절해 엎어졌을 때의 얼굴, 그리고 땅에 박힌 주먹. 그 밖에는 닿지 않음
 
         bool head, bounced; public override bool OutOfReach => parked;
-        void Park() { parked = true; stuck = false; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
+        void Park() { parked = true; if (stuck) radius -= THICK; stuck = false; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
         void At(Vector3 c) { parked = false; transform.position = new Vector3(c.x, 0f, c.z); cc.enabled = true; }
         public override void TakeDamage(int dmg, Vector3 dir, bool big) { if (parked && !direct) return; base.TakeDamage(dmg, dir, big); knock = Vector3.zero; if (head && big && god) god.jolt = Mathf.Max(god.jolt, 0.45f); }
         bool direct; void Hit(int dmg) { direct = true; Direct(dmg); direct = false; }
@@ -69,12 +69,16 @@ namespace Ptc
             var h = god.HeadC; Sfx.Play("smash", 0.32f); Sfx.Play("break", 0.45f, -5f); M.AddShake(1f); M.FovKick(0.8f); CartoonFx.FoeCrack(h + Vector3.back * 5f, 8f, 4f); Fx.Ring(h + Vector3.up * 0.2f, DUST, 13f, true);
             for (int i = 0; i < 14; i++) { float a = (i / 13f - 0.5f) * 230f; var c = h + Quaternion.Euler(0, 180f + a, 0) * Vector3.forward * (8.5f + i % 3); CartoonFx.Smoke(c + Vector3.up * 0.5f, 2.6f, DUST, DUST_D); } Fx.Burst(h + Vector3.up * 2f + Vector3.back * 6f, GOLD, 26, 13f, 0.2f, 1f);
         }
-        /// 얼굴 앞에 맞는 자리를 둠(플레이어를 따라 좌우로). 얼굴 속으로는 못 들어가게 밀어냄
+        /// 엎어진 몸에서 플레이어와 가장 가까운 겉면(얼굴 · 두 팔 · 손)에 맞는 자리를 둠. 보이는 몸 어디를 때려도 맞음. 얼굴 속으로는 못 들어가게 밀어냄
         void Lie(float dt)
         {
-            var h = god.HeadC; var p = M.player; var o = p.transform.position - h; float dx = Mathf.Clamp(o.x, -5f, 5f), z = h.z - 6.2f * Mathf.Sqrt(1f - dx * dx / 72f) + 0.5f; head = true; parked = false; Teleport(new Vector3(h.x + dx, 0f, z)); FaceTo(p.transform.position, dt, 20f);
+            var h = god.HeadC; var p = M.player; var o = p.transform.position - h; float dx = Mathf.Clamp(o.x, -5f, 5f), z = h.z - 6.2f * Mathf.Sqrt(1f - dx * dx / 72f) + 0.5f; head = true; parked = false; var pp = G.Flat(p.transform.position); var at = new Vector3(h.x + dx, 0f, z); var arm = god.NearArm(pp); Teleport((arm - pp).sqrMagnitude < (at - pp).sqrMagnitude ? new Vector3(arm.x, 0f, arm.z) : at); FaceTo(p.transform.position, dt, 20f);
             var q = new Vector3(o.x, 0f, Mathf.Min(o.z, -1f)); float f = Mathf.Sqrt(q.x * q.x / 74f + q.z * q.z / 52f); if (f < 1f) p.Nudge((q / Mathf.Max(f, 0.15f) - q) * Mathf.Min(1f, dt * 9f)); else if (o.z > -3f && Mathf.Abs(o.x) < 15f) p.Nudge(Vector3.back * dt * 9f);
         }
+
+        /// 태엽 정지 중에도 맞는 자리는 플레이어를 따라감. 굳은 자리에 두면 멈춘 순간 서 있던 곳에서만 맞음(사용자 2026-12-27)
+        protected override void FrozenSpot(float dt) { if (!god || dead) return; if (god.Lying && stun > 0f) Lie(dt); else if (stuck) Spot(stuckAt, stuckDir); }
+        Vector3 stuckAt, stuckDir;
 
         protected override void Ghost() { }
         protected override void Die() { bool fell = god; base.Die(); if (fell) { SetGlow("", 0f); god.Fall(); M.LookUp(2.6f, god.HeadC + Vector3.up * 4f); M.AddShake(1f); } }
@@ -134,7 +138,7 @@ namespace Ptc
         }
         /// 큰 베기를 차징 패링(유수검은 회피패링)으로 받아 내면 튕긴 대검이 플레이어 옆 땅에 박혀 t초 동안 때릴 수 있음(사용자 2026-12-27).
         /// 평소에는 닿을 데가 없어서 회전베기로 태엽 정지를 모으거나 유수에 들어갈 틈이 없었음. 패턴의 마지막 베기는 바로 기절하므로 해당 없음.
-        bool stuck; public bool SwordStuck => stuck;
+        bool stuck; public bool SwordStuck => stuck; const float THICK = 0.8f;   // 칼날이 두꺼워서 겉면까지 맞게 넓힘
         IEnumerator Stick(float t = 2f)
         {
             var p = M.player; if (!hitOk || !(p.lastParryCharged || p.lastParryEvade)) yield break;
@@ -143,7 +147,7 @@ namespace Ptc
             float psi = god.PsiTo(at, g), d = Mathf.Max(G.Flat(at - god.World(g)).magnitude, 9f), eps = -Mathf.Atan2(g.y - EnemyModels.BladeEdge(d) - 1.2f, d) * Mathf.Rad2Deg - 3.5f;
             var h = new RamesGod.Hold(g.x, g.y, g.z, psi, eps, 180f); var from = god.cur; Body(20f, 0f, -8f, 5f); Sfx.Play("swoosh", 0.4f, -2f);
             const float DROP = 0.24f; for (float tt = 0f; tt < DROP; tt += dtA) { float u = tt / DROP; god.Drive(RamesGod.Hold.Arc(from, h, G.Smooth(u), u * u, 14f)); yield return null; }
-            god.Drive(h); stuck = true; var f0 = G.Flat(god.World(g)); var dir = (G.Flat(at) - f0).normalized; Spot(f0, dir); var c0 = transform.position;
+            god.Drive(h); stuck = true; radius += THICK; var f0 = G.Flat(god.World(g)); var dir = (G.Flat(at) - f0).normalized; stuckAt = f0; stuckDir = dir; Spot(f0, dir); var c0 = transform.position;
             Sfx.Play("smash", 0.42f); Sfx.Play("break", 0.5f, -7f); M.AddShake(0.7f); M.FovKick(0.4f); for (int i = -2; i < 4; i++) { var c = c0 + dir * i * 2.6f; if (!M.D.IsFloor(c)) continue; CartoonFx.Smoke(c + Vector3.up * 0.3f, 1.9f, DUST, DUST_D); if (i % 2 == 0) CartoonFx.FoeCrack(c, 4.2f, t); Fx.Burst(c + Vector3.up * 0.3f, GOLD, 6, 9f, 0.14f, 0.7f); }
             if (M.botOn) Debug.Log($"PTC_BOSS stuck pat={pat} t={t:0.0}");
             state = "recover"; hitLeft = NONE;

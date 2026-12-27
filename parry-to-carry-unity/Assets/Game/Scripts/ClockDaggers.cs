@@ -12,7 +12,7 @@ namespace Ptc
         const float R = 3f, GAP = 0.03f, FLIGHT = 0.07f;
         static readonly float[] ROWS = { 0.08f, 0.45f, 0.85f, 1.2f };   // 피날레 반구의 줄 높이(라디안)
 
-        class Blade { public Transform tr; public Vector3 dir, from; public float born, r; public int set; public bool shown; }
+        class Blade { public Transform tr; public Vector3 dir, from, at; public float born, r; public int set; public bool shown; }
         readonly List<Blade> blades = new List<Blade>();
         Enemy target;
         Material mat;
@@ -43,7 +43,7 @@ namespace Ptc
                 d.localScale = Vector3.zero;
                 blades.Add(new Blade
                 {
-                    tr = d, set = sets, born = t + GAP * j, r = R + target.radius + Random.Range(-0.35f, 0.55f),
+                    tr = d, set = sets, at = aim, born = t + GAP * j, r = R + target.radius + Random.Range(-0.35f, 0.55f),
                     dir = new Vector3(Mathf.Cos(e) * Mathf.Cos(a), Mathf.Sin(e), Mathf.Cos(e) * Mathf.Sin(a)),
                 });
             }
@@ -62,6 +62,7 @@ namespace Ptc
             foreach (var b in blades)
             {
                 if (!b.tr) continue;
+                var aim = target is RamesBoss ? b.at : this.aim;   // 라메스는 맞는 자리가 플레이어를 따라다녀서, 단검은 벤 곳에 그대로 남음
                 float go = fireT < 0f ? float.PositiveInfinity : fireT;
                 if (t < b.born && t < go) continue;
                 if (!b.shown) { b.shown = true; Sfx.Play("shing", 1.1f + 0.05f * (b.set % 6), -13f); }
