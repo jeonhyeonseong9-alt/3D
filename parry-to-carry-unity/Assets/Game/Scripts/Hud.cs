@@ -277,6 +277,7 @@ namespace Ptc
             foreach (var g in gone) bars.Remove(g);
 
             UpdateRipple(p, rd);
+            UpdateFlowTime(p);
             UpdateMap();
 
             // 대미지 숫자: 커지며 나타났다가 위로 떠오르며 사라짐
@@ -297,6 +298,36 @@ namespace Ptc
                 pp.t.color = new Color(pp.c.r, pp.c.g, pp.c.b, a);
             }
         }
+
+        RectTransform flowBar; Image flowFill; TMPro.TextMeshProUGUI flowWhat, flowSec;
+
+        /// 유수가 끝나기까지 남은 시간: 발밑의 물빛 유리 막대. 왼쪽 = 지금 이어야 할 행동, 오른쪽 = 초. 0.5초 남으면 붉어지며 깜빡임.
+        void UpdateFlowTime(Player p)
+        {
+            var lp = Vector2.zero;
+            bool on = Flow.On && Flow.on && p.hp > 0 && !m.Picking && ToScreen(p.transform.position, out lp);
+            if (!flowBar)
+            {
+                if (!on) return;
+                flowBar = Rect("flowTime", worldLayer, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(220, 28));
+                flowFill = GlassBar(flowBar, 0, 0, 220, 28, FlowFx.WATER);
+                flowWhat = UiArt.At(UiArt.Text(flowBar, "", UiArt.DISP, 25, Color.white, TMPro.TextAlignmentOptions.Right, 4f), 0f, 0.5f, -58, 0, 100, 34);
+                flowSec = UiArt.At(UiArt.Text(flowBar, "", UiArt.DISP, 25, Color.white, TMPro.TextAlignmentOptions.Left, 4f), 1f, 0.5f, 58, 0, 100, 34);
+            }
+            if (flowBar.gameObject.activeSelf != on) flowBar.gameObject.SetActive(on);
+            if (!on) return;
+            float k = Flow.LimitK(p), left = k * (Flow.slash ? Flow.ATTACK_WAIT : Flow.DODGE_WAIT);
+            bool hurry = left < 0.5f; float beat = hurry ? 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 26f) : 0f;
+            flowBar.anchoredPosition = lp + new Vector2(0f, -44f);
+            flowBar.localScale = Vector3.one * (1f + 0.06f * beat);
+            flowFill.fillAmount = Mathf.Lerp(0.05f, 0.95f, k);
+            flowFill.color = hurry ? Color.Lerp(G.C("ff5a4d"), G.C("ffd0a0"), beat) : FlowFx.WATER;
+            string what = p.FlowSwing ? "" : Flow.slash ? "공격" : "회피";
+            if (flowWhat.text != what) flowWhat.text = what;
+            int tenth = Mathf.CeilToInt(left * 10f);
+            if (flowTenth != tenth) { flowTenth = tenth; flowSec.text = $"{tenth / 10}.{tenth % 10}"; }
+        }
+        int flowTenth = -1;
 
         /// 유수검 파문: 플레이어 바로 옆에 물방울 3칸(유수 중이거나 파문이 있을 때). 3칸이 다 차면 하얗게 빛남.
         void UpdateRipple(Player p, float rd)

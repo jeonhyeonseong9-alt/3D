@@ -178,7 +178,7 @@ namespace Ptc
         public float ParryWindow => PARRY_ACTIVE;
         public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
         public bool ChargedActive => cwinT > 0f;
-        public bool Iframes => dodgeT > 0f || invuln > 0f || (biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f);   // 물기 돌진 중에도 무적
+        public bool Iframes => dodgeT > 0f || SwingEvade || invuln > 0f || (biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f);   // 물기 돌진 중에도 무적
         public int DmgNormal() => G.Roll(DMG_NORMAL) + Blood.BonusDmg;   // 혈인 피로 물든 9번째부터 +1씩
         public int DmgBig() => G.Roll(DMG_BIG) + Blood.BonusDmg;
         public int DmgSpin() => G.Roll(DMG_SPIN) + Blood.BonusDmg;
@@ -784,7 +784,7 @@ namespace Ptc
 
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
-            if ((dodgeT > 0f && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
+            if (((dodgeT > 0f || SwingEvade) && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
             int guard = Clock.Guard(this);   // 태엽 방어: 다 모은 차징이 풀리며 1칸 덜 아픔
             if (guard > 0 && dmg <= guard)

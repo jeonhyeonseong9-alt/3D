@@ -22,12 +22,15 @@ namespace Ptc
         /// 유수공격을 휘둘렀고 아직 닿기 전
         public bool FlowSwing => atkT >= 0f && atkHitT > 0f && atkKind >= K_SLASH;
 
+        /// 유수검: 평타 · 흘려베기를 누른 순간부터 칼이 다 지나갈 때까지 회피와 같은 판정(평타 0.3초 = 회피 길이)
+        public bool SwingEvade => Flow.On && atkT >= 0f && atkT < ATK_SWEEP_END && atkKind != K_STAB;
+
         /// 공격이 닿았는지 볼 때 쓰는 자리. 회피패링 중이면 회피를 시작한 자리가 더 가까울 때 그 자리로 봄
         /// (제자리에 있었으면 맞았을 공격을 회피로 받아 낸 것).
         public Vector3 ParrySpot(Vector3 src)
         {
             var now = transform.position;
-            if (!Flow.Evading(this)) return now;
+            if (!Flow.Evading(this) || dodgeT <= 0f) return now;
             return (dodgeFrom - src).sqrMagnitude < (now - src).sqrMagnitude ? dodgeFrom : now;
         }
 
