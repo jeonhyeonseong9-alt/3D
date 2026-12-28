@@ -11,10 +11,10 @@ namespace Ptc
         const float LIFE = 3f, TICK = 0.5f, DMG = 2f; const int MAX = 6;
         static readonly List<RuneBurn> all = new List<RuneBurn>();
         static readonly Dictionary<Enemy, float> next = new Dictionary<Enemy, float>();
-        static readonly Color A = G.C("ff9a3d"), CHAR = G.C("f08a24");   // 적의 바닥 신호(밝은 빨강 · 노랑)와 헷갈리지 않게 안쪽은 탁한 주황
+        static readonly Color A = G.C("ff9a3d");
         static int layer;
         static GameMain M => GameMain.I;
-        float r, k, left; Material floor, edge;
+        float r, k, left; Material floor;
 
         public static void ClearAll() { foreach (var b in all.ToArray()) if (b) Destroy(b.gameObject); all.Clear(); next.Clear(); }
 
@@ -27,13 +27,11 @@ namespace Ptc
             n.Pad();
         }
 
-        /// 납작한 장판: 그을린 바닥 + 가는 주황 테. 움직임은 천천히 밝아졌다 어두워지는 것뿐(사용자: 불꽃은 어지러움)
+        /// 납작한 장판(PtcBurn 셰이더): 불길 무늬가 바깥으로 천천히 번짐. 솟는 불꽃은 어지러워서 안 씀(사용자 2026-12-28)
         void Pad()
         {
-            float y = 0.03f + 0.002f * (++layer % 6);
-            floor = Toon.Unshaded(G.A(CHAR, 0f)); edge = Toon.Unshaded(G.A(A, 0f));
-            Toon.AddMat(transform, Toon.Cyl(r, r, 0.004f, 48), floor, new Vector3(0, y, 0), false);
-            Toon.AddMat(transform, Toon.Torus(r - 0.11f, r, 56, 4), edge, new Vector3(0, y, 0), false).transform.localScale = new Vector3(1f, 0.15f, 1f);
+            floor = new Material(Toon.BurnShader); floor.SetFloat("_R", r); floor.SetFloat("_Seed", Random.Range(0f, 50f)); floor.SetFloat("_Life", 0f);
+            Toon.AddMat(transform, Toon.Cyl(1f, 1f, 0.004f, 40), floor, new Vector3(0, 0.03f + 0.002f * (++layer % 6), 0), false).transform.localScale = new Vector3(r * 1.12f, 1f, r * 1.12f);
         }
 
         void Update()
@@ -41,8 +39,7 @@ namespace Ptc
             float dt = Time.deltaTime; if (dt <= 0f) return;
             left -= dt; if (left <= 0f || M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
             float s = Mathf.Clamp01((LIFE - left) * 8f) * Mathf.Clamp01(left * 2.5f);
-            transform.localScale = new Vector3(0.6f + 0.4f * s, 1f, 0.6f + 0.4f * s); float glow = 0.75f + 0.15f * Mathf.Sin(Time.time * 3f);
-            floor.SetColor("_BaseColor", G.A(CHAR, 0.5f * s)); edge.SetColor("_BaseColor", G.A(A, glow * s));
+            floor.SetFloat("_Life", s);
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead || e is BigFoe g && g.OutOfReach || G.Flat(e.transform.position - transform.position).magnitude > r + e.radius * 0.5f) continue;
@@ -55,6 +52,6 @@ namespace Ptc
             }
         }
 
-        void OnDestroy() { all.Remove(this); if (floor) Destroy(floor); if (edge) Destroy(edge); }
+        void OnDestroy() { all.Remove(this); if (floor) Destroy(floor); }
     }
 }

@@ -29,6 +29,7 @@ namespace Ptc
         public static Shader WordShader => _word ? _word : (_word = Load("Ptc/ComicWord"));
 
         static Shader _echoWall;
+        static Shader _burn; public static Shader BurnShader => _burn ? _burn : (_burn = Load("Ptc/Burn"));   // 룬 바닥 불
         public static Shader EchoWallShader => _echoWall ? _echoWall : (_echoWall = Load("Ptc/EchoWall"));
 
         static Shader Load(string n)

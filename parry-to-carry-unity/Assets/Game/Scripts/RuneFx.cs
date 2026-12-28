@@ -64,27 +64,11 @@ namespace Ptc
         /// 번개: 꺾인 줄기 + 바닥 별
         static void BoltFx(Vector3 g, float k, bool air)
         {
-            float h = (air ? 5f : 7f) * Mathf.Sqrt(k); var a = g + new Vector3(Random.Range(-0.8f, 0.8f), h, Random.Range(-0.8f, 0.8f)); const int N = 5;
-            for (int i = 1; i <= N; i++)
-            {
-                float u = i / (float)N; var o = Random.insideUnitSphere * 0.55f * Mathf.Sqrt(k) * (1f - u); o.y *= 0.4f;
-                var b = Vector3.Lerp(g + Vector3.up * h, g, u) + o;
-                CartoonFx.BoltSeg(a, b + (b - a).normalized * 0.12f, 0.46f * Mathf.Sqrt(k), B1, B2); a = b;
-            }
-            CartoonFx.Star(g + Vector3.up * 0.25f, 1.1f * k, 0.24f, 8, Fx.C_WHITE, B1, B2, 1);
-            if (!air) { CartoonFx.GroundRing(g, B1, (k > 1.3f ? 1.3f : 0.9f) * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
-            Fx.Burst(g + Vector3.up * 0.3f, B1, 6, 6f, 0.05f, 0.3f);
+            RuneBolt.Spawn(g, (air ? 6f : 8.5f) * Mathf.Sqrt(k), 0.95f * Mathf.Pow(k, 0.8f));
+            if (!CartoonFx.CueNear(g, 2.2f)) { CartoonFx.Star(g + Vector3.up * 0.45f, 1.9f * k, 0.28f, 10, Fx.C_WHITE, B1, B2, 1); CartoonFx.Halo(g + Vector3.up * 0.45f, 2f * k, 0.3f, Fx.C_WHITE, B1, B2, 0, 0.02f); }   // 공격 신호가 떠 있으면 줄기만
+            if (!air) { CartoonFx.GroundRing(g, B1, 1.5f * k); CartoonFx.Crack(g, 1.3f * k, 0.6f); }
+            Fx.Burst(g + Vector3.up * 0.3f, B1, 12, 8f, 0.06f, 0.35f);
             Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? 1f : k < 0.7f ? -6f : -2f);
-        }
-    }
-
-    public partial class CartoonFx
-    {
-        /// 번개 한 마디
-        internal static void BoltSeg(Vector3 a, Vector3 b, float halfW, Color main, Color deep)
-        {
-            var it = Draw(STREAK, a, halfW, 0.3f, Fx.C_WHITE, main, deep, 2);
-            StreakTo(it, a, b, halfW, 0f); it.held = 0f;
         }
     }
 

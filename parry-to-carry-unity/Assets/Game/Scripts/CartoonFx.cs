@@ -491,9 +491,14 @@ namespace Ptc
             Foe(RING, pos, 2.4f, 0.5f, Fx.C_WHITE, main, deep, 0, 0.12f);
         }
 
+        static Vector3 cueA, cueB; static float cueTA = -9f, cueTB = -9f;   // 가장 최근 신호 둘
+        /// 이 자리에 신호가 떠 있는지(플레이어 이펙트가 신호 위에 겹치지 않게)
+        public static bool CueNear(Vector3 at, float r) => Time.time - cueTA < 0.5f && G.Flat(cueA - at).magnitude < r || Time.time - cueTB < 0.5f && G.Flat(cueB - at).magnitude < r;
+
         /// 신호 섬광: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색) 뒤로 같은 색 빛이 번짐. 어두운 색은 섞지 않음(사용자 2026-12-23: 더 밝게)
         public static void Cue(Vector3 pos, Color c, float k)
         {
+            cueB = cueA; cueTB = cueTA; cueA = pos; cueTA = Time.time;
             var hi = Color.Lerp(c, Color.white, 0.35f) * 1.35f; var mid = c * 1.3f;
             k *= 1.3f;
             Fx.Flare(pos, c, 3.4f * k);   // 번지는 빛 + 둘레를 비추는 조명
