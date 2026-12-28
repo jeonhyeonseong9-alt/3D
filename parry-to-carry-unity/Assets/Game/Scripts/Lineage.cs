@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Ptc
 {
     /// 계열 · 각인 · 공명(기획서 「계열과 각인」).
-    /// 판을 시작할 때 계열 4개 중 하나를 고르면 그 계열의 기본 규칙이 켜짐. 1-1~2-5(보스 층 제외) 상자는 35% 확률로
+    /// 판을 시작할 때 계열 하나를(지금은 메아리 · 태엽 · 유수검, 혈인은 뺌) 고르면 그 계열의 기본 규칙이 켜짐. 1-1~2-5(보스 층 제외) 상자는 35% 확률로
     /// 회복 물약 대신 그 계열의 각인 카드 3장 중 1장. 각인 3개를 모으면 공명이 열림. 쓰러지면 계열 · 각인 모두 잃음.
     /// 계열마다 규칙은 따로: 메아리 Echo.cs · 혈인 Blood.cs / BloodFrenzy.cs · 태엽 Clock.cs · 유수검 Flow.cs.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
@@ -14,8 +14,9 @@ namespace Ptc
         public class Engr { public string name, desc; }
 
         public const string ECHO = "echo", BLOOD = "blood", CLOCK = "clock", FLOW = "flow";
-        public static readonly string[] ORDER = { ECHO, BLOOD, CLOCK, FLOW };
-        /// 출발 카드의 다섯째 「기본 검」: 계열 없이 시작(GameMain.lineage = null). 카드 문양 · 봇 설정(botLineage)에만 쓰는 이름.
+        /// 출발 카드에 나오는 계열. 혈인은 밸런스가 애매해 뺌(사용자 2026-12-28). 다시 넣으려면 여기에 BLOOD만 더하면 카드 · 시험 설정이 함께 돌아옴.
+        public static readonly string[] ORDER = { ECHO, CLOCK, FLOW };
+        /// 출발 카드의 마지막 「기본 검」: 계열 없이 시작(GameMain.lineage = null). 카드 문양 · 봇 설정(botLineage)에만 쓰는 이름.
         public const string BASIC = "basic";
 
         // 메아리 각인

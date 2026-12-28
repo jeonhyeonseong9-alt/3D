@@ -3,13 +3,13 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 빌드 시험판 전용(PTC_BUILDTEST로 빌드할 때만 들어감): 봇이 보스방에서 혈인 → 태엽 → 유수검을 15초씩 돌림.
+    /// 빌드 시험판 전용(PTC_BUILDTEST로 빌드할 때만 들어감): 봇이 보스방에서 메아리 → 태엽 → 유수검을 15초씩 돌림.
     static class BuildSelfTest
     {
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Begin()
         {
-            var lin = new[] { Lineage.BLOOD, Lineage.CLOCK, Lineage.FLOW };
+            var lin = new[] { Lineage.ECHO, Lineage.CLOCK, Lineage.FLOW };
             for (int i = 0; i < lin.Length; i++)
             {
                 string id = lin[i];

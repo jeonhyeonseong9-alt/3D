@@ -54,7 +54,7 @@ namespace Ptc
             if (heavy) M.stats["heavy_parry"]++;
             Face(from);
             CartoonFx.wet = true;   // 패링 섬광도 물빛으로
-            try { M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy); }
+            try { M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy, true); }
             finally { CartoonFx.wet = false; }
         }
 

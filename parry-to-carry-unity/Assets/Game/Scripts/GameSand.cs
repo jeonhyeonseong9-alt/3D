@@ -141,10 +141,10 @@ namespace Ptc
         // ───────── 파란 신호
 
         /// 파란 공격이 닿는 순간: 다 모은 차징을 쥐고 있었으면 true. 끝나면 쥐고 있던 차징을 거둬, 손을 떼도 패링이 저절로 나가지 않게 함
-        public bool BlueHit(Vector3 from, bool last)
+        public bool BlueHit(Vector3 from, bool last, bool count = true)
         {
             var p = player; bool ok = p.ChargeHeld || p.ChargedActive;
-            if (ok) p.BlockBlue(from);
+            if (ok) p.BlockBlue(from, count);
             if (last) { blueOn = false; p.DropCharge(); }
             return ok;
         }

@@ -178,7 +178,8 @@ namespace Ptc
         public float ParryWindow => PARRY_ACTIVE;
         public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
         public bool ChargedActive => cwinT > 0f;
-        public bool Iframes => dodgeT > 0f || SwingEvade || invuln > 0f || (biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f);   // 물기 돌진 중에도 무적
+        bool BiteDash => biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f;   // 물기 돌진 중에도 회피처럼 무적(무시하는 공격은 그대로 맞음)
+        public bool Iframes => dodgeT > 0f || SwingEvade || invuln > 0f || BiteDash;
         public int DmgNormal() => G.Roll(DMG_NORMAL);
         public int DmgBig() => G.Roll(DMG_BIG);
         public int DmgSpin() => G.Roll(DMG_SPIN);
@@ -787,7 +788,7 @@ namespace Ptc
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
             if (dodgeT > 0f && !ignoreDodge) Flow.Dodged(this);
-            if (((dodgeT > 0f || SwingEvade) && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
+            if (((dodgeT > 0f || SwingEvade || BiteDash) && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
             if (ShieldBlock()) return true;
             int guard = Clock.Guard(this);   // 태엽 방어: 다 모은 차징이 풀리며 1칸 덜 아픔
             if (guard > 0 && dmg <= guard)
@@ -872,12 +873,13 @@ namespace Ptc
         public bool ChargeHeld => chargeT >= 0f && charged && staggerT <= 0f;
 
         /// 파란 단검 하나를 막아 냄: 그쪽으로 칼을 돌려 튕김(기는 그대로 유지)
-        public void BlockBlue(Vector3 from)
+        /// count = 막은 횟수에 셀지(버티기의 마지막 확인은 새로 막은 것이 아니라 안 셈)
+        public void BlockBlue(Vector3 from, bool count = true)
         {
             Face(from);
             squash = 0.08f;
             SetBladeGlow(SPIN_COL, 6f);
-            M.stats["blue_block"]++;
+            if (count) M.stats["blue_block"]++;
         }
 
         /// 난타에 맞음: 하트 1개, 무적 시간 없음(다음 타도 패링해야 함)

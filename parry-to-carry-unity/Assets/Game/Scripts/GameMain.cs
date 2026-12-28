@@ -233,11 +233,14 @@ namespace Ptc
                     step = d => { int f = Mathf.Clamp(SubOf(pickFloor) + d, 1, FLOORS_PER_STAGE); pickFloor = (StageOf(pickFloor) - 1) * FLOORS_PER_STAGE + f; } },
                 new RelicPick.Stepper { row = 1, label = "각인", value = () => pickEngr >= Lineage.RES_NEED ? $"{pickEngr} 공명" : pickEngr.ToString(),
                     step = d => pickEngr = Mathf.Clamp(pickEngr + d, 0, Lineage.ENGR_PER) },
+            };
+            if (System.Array.IndexOf(Lineage.ORDER, Lineage.BLOOD) >= 0) steps.AddRange(new[]   // 혈인을 고를 수 있을 때만
+            {
                 new RelicPick.Stepper { row = 1, label = "피로 물든", value = () => pickUses >= Blood.AWAKE_USES ? $"{pickUses} 각성" : $"{pickUses}번",
                     step = d => pickUses = Mathf.Clamp(pickUses + d, 0, Blood.USES_MAX) },
                 new RelicPick.Stepper { row = 1, label = "혈인 스택", value = () => $"{pickStacks}/{Blood.STACK_MAX}",
                     step = d => pickStacks = Mathf.Clamp(pickStacks + d, 0, Blood.STACK_MAX - 1) },
-            };
+            });
             pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
             {
                 if (pickFloor != floor) { floor = pickFloor; EnterFloor(); }   // 출발 층을 바꿨으면 그 층에서 시작
@@ -1018,10 +1021,11 @@ namespace Ptc
 
         // ───────── 사건
 
-        public void OnParry(Vector3 pos, bool charged)
+        /// charged = 차징 패링 손맛(연출). evade = 유수검 회피패링이라 실제로 차징한 것은 아님(차징 패링 횟수에 안 셈)
+        public void OnParry(Vector3 pos, bool charged, bool evade = false)
         {
             stats["parry"]++;
-            if (charged) stats["parry_charged"]++;
+            if (charged && !evade) stats["parry_charged"]++;
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
             // 혈인 피로 물든 뒤에는 플레이어 이펙트가 검붉은색(Blood.Tint). 적 신호 색은 그대로.
             CartoonFx.Parry(pos, charged);   // 패링 = 노랑 별 · 분홍 고리, 차징 = 회전베기와 같은 하늘 · 보라 · 분홍

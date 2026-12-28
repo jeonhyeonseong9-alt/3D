@@ -57,7 +57,7 @@ namespace Ptc
                 while (n < 30 && left < HOLD - n * 0.1f) { n++; var at = p.Chest + Vector3.up * 0.75f + Random.insideUnitSphere * 0.3f; if (p.ChargeHeld || p.ChargedActive) { p.BlockBlue(edge); M.OnRainBlock(at, n, 30); } else if (p.Hurt(edge, 1, true)) lost = true; }
                 yield return null;
             }
-            bool held = M.BlueHit(edge, true); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); if (held) { M.Hitstop(0.14f); M.AddShake(1f); Fx.Ring(p.transform.position + Vector3.up * 0.2f, Player.SPIN_COL, 7f, true); }   // 밀어내며 튕겨 냄
+            bool held = M.BlueHit(edge, true, false); ClearSigns(); SetGlow("", 0f); if (M.botOn) Debug.Log($"PTC_BLUE {(held && !lost ? "ok" : "fail")}"); Clang(1f); if (held) { M.Hitstop(0.14f); M.AddShake(1f); Fx.Ring(p.transform.position + Vector3.up * 0.2f, Player.SPIN_COL, 7f, true); }   // 밀어내며 튕겨 냄
             if (wall) wall.localScale = Vector3.one; god.Aim(new RamesGod.Hold(5f, 18f, -8f, -4f, 88f, 180f), 9f); Body(-15f, 0f, -6f, -3f); hurtMark = M.stats["hurt"]; yield return Ringed(Hold(0.8f));
             // 5. 마지막 한 번
             god.swordTo = 1.25f; Sfx.Play("charge", 0.4f); yield return Ringed(Cut("duelEnd", "down", 1.9f, 0.32f)); bool win = hitOk; Rift(); Dark(0f); Fall(wall); if (M.botOn) Debug.Log($"PTC_DUEL {(win ? "win" : "lose")}"); Debug.Assert(finalDone);
