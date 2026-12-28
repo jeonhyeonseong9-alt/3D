@@ -159,17 +159,6 @@ namespace Ptc
             pops.Add(new Pop { r = t.rectTransform, t = t, world = world, k = k, c = c });
         }
 
-        public void ShowDead(GameMain gm)
-        {
-            deadGroup.alpha = 0f;
-            deadGroup.gameObject.SetActive(true);
-            deadStats.text = $"{GameMain.FloorName(gm.floor)}까지 내려감   ·   처치 {gm.stats["kills"]}   ·   패링 {gm.stats["parry"]}" + (Progress.runXp > 0 ? $"   ·   숙련도 +{Progress.runXp}" : "");
-            againText.text = gm.testRun ? "다시 시작" : "마을로";
-            Tw.Run(this, 0.6f, k => deadGroup.alpha = k, null, 0.5f, true);
-        }
-
-        public void HideDead() { deadGroup.gameObject.SetActive(false); }
-
         // ───────── 매 프레임
 
         bool ToScreen(Vector3 world, out Vector2 local)

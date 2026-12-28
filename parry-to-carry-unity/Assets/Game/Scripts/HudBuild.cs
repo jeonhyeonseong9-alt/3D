@@ -14,7 +14,7 @@ namespace Ptc
         readonly List<Image> stam = new List<Image>();
         readonly List<Image> relicSlots = new List<Image>(), relicIcons = new List<Image>();
         Image parryFill, flash, slowVeil, fade;
-        TextMeshProUGUI floorText, leftText, linName, linNote, stackLabel, clickHint, bannerMain, bannerSub, deadStats, bossName, bossStun;
+        TextMeshProUGUI floorText, leftText, linName, linNote, stackLabel, clickHint, bannerMain, bannerSub, bossName, bossStun;
         Image linIcon;
         readonly Image[] gems = new Image[3], gemFills = new Image[3];
         readonly float[] gemPop = new float[3];
@@ -282,29 +282,6 @@ namespace Ptc
                 Themed(() => d.color = UiArt.T.acc);
             }
             finRoot.gameObject.SetActive(false);
-        }
-
-        // ───────── 쓰러짐
-
-        TextMeshProUGUI againText;
-
-        void BuildDead()
-        {
-            var dead = Img("dead", root, new Color(0.04f, 0.03f, 0.07f, 0.72f));
-            Stretch(dead.rectTransform);
-            deadGroup = dead.gameObject.AddComponent<CanvasGroup>();
-            var plate = UiArt.At(UiArt.Img(dead.transform, null, Color.white, true), 0.5f, 0.5f, 0, 0, 760, 380);
-            Themed(() => plate.sprite = UiArt.Plate(UiArt.T));
-            var top = UiArt.At(UiArt.Img(plate.transform, UiArt.Diamond, Color.white), 0.5f, 1, 0, -7, 52, 52);
-            Themed(() => top.color = UiArt.T.acc);
-            UiArt.At(UiArt.Text(plate.transform, "쓰러졌다", UiArt.DISP, 88, G.C("ff7a86"), TextAlignmentOptions.Center, 9f), 0.5f, 0.5f, 0, 78, 700, 110);
-            Rule(plate.transform, 0.5f, 0.5f, 0, 8, 520);
-            deadStats = UiArt.At(UiArt.Text(plate.transform, "", UiArt.BOLD, 26, Color.white, TextAlignmentOptions.Center), 0.5f, 0.5f, 0, -38, 700, 40);
-            Themed(() => deadStats.color = UiArt.T.tx);
-            var row = Rect("again", plate.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -108), new Vector2(190, 50));
-            float x = KeyCap(row, "R", 0f, 0f, 24f);
-            againText = UiArt.At(UiArt.Text(row, "마을로", UiArt.BOLD, 28, UiArt.GOLD, TextAlignmentOptions.Left), 0, 0.5f, x + 84, 0, 140, 44);
-            HideDead();
         }
 
         // ───────── 적 머리 위 체력 막대

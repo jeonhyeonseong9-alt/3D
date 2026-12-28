@@ -33,12 +33,12 @@ namespace Ptc
 
         void Make(Level level)
         {
-            var c = level.D.Center(Dungeon.Center(level.D.rooms[0].rect));
+            var c = level.TownC;
             shade = Toon.Mat(G.C("2b2350"), true, 0f, 0.012f); mats.Add(shade);
             var ids = new List<string> { Lineage.BASIC }; ids.AddRange(Lineage.ORDER);
-            var spots = new[] { new Vector3(-6.6f, 0, 2.2f), new Vector3(-3.9f, 0, 5.2f), new Vector3(3.9f, 0, 5.2f), new Vector3(6.6f, 0, 2.2f), new Vector3(-6.6f, 0, -1.4f) };
+            var spots = new[] { new Vector3(-9.6f, 0, 6.4f), new Vector3(-6.2f, 0, 9.6f), new Vector3(6.2f, 0, 9.6f), new Vector3(9.6f, 0, 6.4f), new Vector3(-11.6f, 0, 2.6f) };
             for (int i = 0; i < ids.Count && i < spots.Length; i++) stands.Add(MakeStand(ids[i], c + spots[i]));
-            MakeTest(c + new Vector3(7f, 0, -3.8f));
+            MakeTest(c + new Vector3(-7.8f, 0, -10.2f));
             panel = LobbyPanel.Create();
             Refresh();
             foreach (var s in stands)   // 새로 열린 검: 그림자가 깨지며 빛남

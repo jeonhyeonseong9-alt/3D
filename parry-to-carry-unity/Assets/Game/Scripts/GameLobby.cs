@@ -8,6 +8,8 @@ namespace Ptc
     {
         public Lobby lobby;
         public bool testRun;   // 시험용 출발: 퀘스트 · 숙련도를 기록하지 않음
+        float runAt;           // 이 판을 시작한 때
+        public float RunTime => Time.time - runAt;
         int floorHurt;         // 이 층에 들어올 때까지 맞은 횟수(무피해 층 퀘스트)
 
         public bool InLobby => state == "lobby";
@@ -22,7 +24,7 @@ namespace Ptc
             Clock.ResetRun();
             Flow.ResetRun();
             Rune.ResetRun();
-            Progress.runXp = 0; floorHurt = 0; templeAt = Random.Range(0, 4);
+            Progress.ResetRun(); runAt = Time.time; floorHurt = 0; templeAt = Random.Range(0, 4);
             player.ApplyLineageLook(null);
             CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
             slotsOpen = 0;
@@ -45,7 +47,7 @@ namespace Ptc
             Physics.SyncTransforms();
             player.Teleport(level.startPos);
             player.inputEnabled = true; moving = false;
-            camYaw = 0f; camPitch = -0.2f; domePan = 0f; hallPan = false;
+            camYaw = 0f; camPitch = -0.2f; domePan = DOME_PAN; hallPan = false;   // 꽃나무와 하늘을 올려다보다가 마을로 내려옴
             camRig.position = player.transform.position + Vector3.up * 1.1f;
             prepDone = true;
             state = "lobby";
@@ -53,8 +55,23 @@ namespace Ptc
             introT = 0f;
             lobby = Lobby.Build(this, level);
             TakeSword(Progress.D.sword, true);
+            var life = level.GetComponent<TownLife>();
+            if (life) Tw.Run(life, 0.01f, null, () =>   // 돌진이 빛나며 돌아옴
+            {
+                var at = level.startPos; life.Arrive();
+                Fx.Ring(at + Vector3.up * 0.12f, G.C("9fe4ff"), 4.2f, true);
+                Fx.Burst(at + Vector3.up * 1.2f, G.C("ffb3c6"), 34, 5f, 0.09f); Sfx.Play("bell", 0.8f, -7f);
+            }, 0.25f, true);
             level.OpenGate();
             if (!botOn) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        }
+
+        /// 정산창에서 마을로: 어두워졌다가 꽃나무 아래에서 눈을 뜸
+        public void GoTown()
+        {
+            if (moving) return;
+            moving = true;
+            hud.Fade(1f, 0.35f, () => { EnterLobby(); hud.Fade(0f, 0.8f, null); });
         }
 
         /// 로비에서 검을 듦
@@ -139,10 +156,10 @@ namespace Ptc
         /// 층을 다 정리했을 때의 기록
         void CountFloor()
         {
-            Progress.AddXp(XpFor());
+            Progress.AddXp(Progress.XP_FLOOR);
+            if (IsDuelFloor) Progress.AddXp(StageOf(floor) == 2 && IsBossFloor ? Progress.XP_LAST : Progress.XP_BOSS);
             if (stats["hurt"] == floorHurt) Progress.Add(Progress.CLEAN);
             Progress.Save();
         }
-        int XpFor() => Progress.XP_FLOOR + (IsDuelFloor ? StageOf(floor) == 2 && IsBossFloor ? Progress.XP_LAST : Progress.XP_BOSS : 0);
     }
 }

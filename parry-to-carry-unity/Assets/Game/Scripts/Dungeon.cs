@@ -211,19 +211,23 @@ namespace Ptc
             origin = new Vector2(-gw * C * 0.5f, -gh * C * 0.5f);
         }
 
-        /// 로비: 준비방 없이 둥근 마을 광장 하나(26 × 22m, 겉모습은 MapTown)
+        /// 로비: 준비방 없이 마을(102 × 62m 안에 광장 · 거리 · 다리 · 스폰 언덕, 겉모습은 MapTown)
+        public Vector2Int hub;   // 마을 가운데(분수) 칸
         public void GenerateLobby()
         {
             fields.Clear(); rooms.Clear(); links.Clear(); rewardRoom = -1; chestRect = new RectInt(); chestCorr.Clear(); prepRect = new RectInt();
-            const int W = 13, H = 11;
-            Alloc(W, H); shape = "lobby";
+            const int W = 51, H = 31; Alloc(W, H); shape = "lobby"; hub = new Vector2Int(26, 12);
+            // 마을 가운데(분수)에서 잰 미터. +z = 북쪽
+            bool In(float x, float z) => x * x + z * z < 14.6f * 14.6f                                  // 분수 광장
+                || Mathf.Abs(x) <= 4f && z >= -20f && z <= 22f                                          // 남북 큰길
+                || Mathf.Abs(x) <= 2f && z >= -30f && z <= -20f                                         // 돌다리
+                || Mathf.Abs(x) <= 36f && Mathf.Abs(z) <= 4f                                            // 동서 거리
+                || Mathf.Abs(x) >= 38f && Mathf.Abs(x) <= 50f && Mathf.Abs(z) <= 8f                     // 서쪽 시장 · 동쪽 뜰
+                || x * x + (z + 34f) * (z + 34f) < 6.4f * 6.4f;                                         // 스폰 언덕
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
-            {
-                if (Mathf.Min(x, W - 1 - x) + Mathf.Min(y, H - 1 - y) < 4) continue;   // 모서리를 크게 깎아 둥글게
-                cells[(y + 1) * gw + x + 1] = 1; roomOf[(y + 1) * gw + x + 1] = 0;
-            }
+                if (In((x + 1 - hub.x) * C, (hub.y - y - 1) * C)) { cells[(y + 1) * gw + x + 1] = 1; roomOf[(y + 1) * gw + x + 1] = 0; }
             rooms.Add(new Room { id = 0, rect = new RectInt(1, 1, W, H), shape = "lobby" }); startRoom = exitRoom = 0;
-            PickSpawnAndGate(); doorCell = new Vector2Int(-1, -1); startCell = spawnCell + new Vector2Int(0, -1);
+            PickSpawnAndGate(); doorCell = new Vector2Int(-1, -1); startCell = hub + new Vector2Int(0, 17);
         }
 
         void GenArena()

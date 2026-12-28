@@ -41,7 +41,10 @@ namespace Ptc
         const string KEY = "ptc.progress";
         static Data _d;
         static bool noSave;
-        public static int runXp;   // 이번 판에 얻은 숙련도(쓰러짐 창)
+        /// 이번 판에 얻은 것(정산창): 숙련도 합계 · 처치 · 층 · 보스 몫, 새로 연 검
+        public static int runXp, runKill, runFloor, runBoss;
+        public static readonly List<string> runOpen = new List<string>();
+        public static void ResetRun() { runXp = runKill = runFloor = runBoss = 0; runOpen.Clear(); }
         static GameMain M => GameMain.I;
 
         public static Data D
@@ -77,7 +80,7 @@ namespace Ptc
 
         static bool Recording { get { if (M.botOn) noSave = true; return !M.testRun && M.state != "lobby"; } }
 
-        /// 판에서 일어난 일을 하나 셈. 퀘스트가 끝나면 그 자리에서 알림
+        /// 판에서 일어난 일을 하나 셈. 퀘스트가 끝나면 검이 열리고 정산창에 보임
         public static void Add(string id, int n = 1)
         {
             if (!Recording) return;
@@ -88,9 +91,7 @@ namespace Ptc
                 bool ok = true;
                 foreach (var g in q.goals) if (Of(g.id) < g.need) ok = false;
                 if (!ok) continue;
-                D.open.Add(lin); Save();
-                var li = Lineage.LIST[lin];
-                Note($"퀘스트 완료 · {li.name}", "마을에서 새 검을 들 수 있습니다", li.color);
+                D.open.Add(lin); runOpen.Add(lin); Save();   // 알림은 정산창에서
                 if (M.botOn) Debug.Log("PTC_PROGRESS open " + lin);
             }
         }
@@ -98,22 +99,20 @@ namespace Ptc
         // ───────── 숙련도
 
         public static Mastery Of(string lin, bool make) { foreach (var m in D.mastery) if (m.id == lin) return m; var n = new Mastery { id = lin }; if (make) D.mastery.Add(n); return n; }
-        public static int Level(string lin) { int xp = Of(lin, false).xp, l = 0; foreach (var need in LEVELS) if (xp >= need) l++; return l; }
+        public static int LevelAt(int xp) { int l = 0; foreach (var need in LEVELS) if (xp >= need) l++; return l; }
+        public static int Level(string lin) => LevelAt(Of(lin, false).xp);
         public static List<string> Engr(string lin) => Of(lin, false).engr;
         /// 아직 고르지 않은 각인 수
         public static int Pending(string lin) => Lineage.Of(lin) == null ? 0 : Mathf.Max(Mathf.Min(Level(lin), Lineage.LIST[lin].engr.Length) - Engr(lin).Count, 0);
 
-        /// 지금 든 계열로 싸운 만큼. 져도 남음
+        /// 지금 든 계열로 싸운 만큼. 져도 남음. 싸우는 동안에는 알리지 않고 정산창에서 보여 줌
         public static void AddXp(int n)
         {
-            if (M.lineage == null || !Recording) return;
+            if (M.lineage == null || !Recording || n <= 0) return;
             int was = Level(M.lineage);
             Of(M.lineage, true).xp += n; runXp += n;
-            int now = Level(M.lineage);
-            if (now == was) return;
-            var li = Lineage.LIST[M.lineage];
-            Note($"{li.name} 숙련도 {now}", "마을에서 각인 하나를 고를 수 있습니다", li.color);
-            if (M.botOn) Debug.Log($"PTC_PROGRESS mastery {M.lineage} {now}");
+            if (n == XP_KILL) runKill += n; else if (n == XP_FLOOR) runFloor += n; else runBoss += n;
+            if (M.botOn && Level(M.lineage) != was) Debug.Log($"PTC_PROGRESS mastery {M.lineage} {Level(M.lineage)}");
         }
 
         public static void Learn(string lin, string engr)
@@ -122,8 +121,5 @@ namespace Ptc
             if (!m.engr.Contains(engr)) m.engr.Add(engr);
             Save();
         }
-
-        /// 「방 정리!」 같은 알림과 겹치지 않게 조금 뒤에
-        static void Note(string head, string sub, Color c) => Tw.Run(M, 0.01f, null, () => { M.hud.Banner(head, sub, c, 2.2f); Sfx.Play("bell", 1.2f, -3f); }, 1.9f, true);
     }
 }

@@ -824,7 +824,7 @@ namespace Ptc
                 camYaw += d.x * 0.0035f * Settings.sens;
                 camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, 0.5f);
             }
-            if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") { if (testRun) StartRun(); else EnterLobby(); }
+            if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") { if (testRun) StartRun(); else GoTown(); }
             if (kb != null && kb.tabKey.wasPressedThisFrame && Rune.On && state != "dead")
             {
                 if (Rune.CanEdit) runeEdit.Open();
