@@ -10,6 +10,8 @@ namespace Ptc
     {
         public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(17, 21);
         public const float LINK_K = 0.7f, RE_K = 1.6f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 재패링 · 돌아오며 때림 · 닿지 않는 거신
+        const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
+        const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
         const float RANGE = 13f, BLAST_R = 1.5f, BOLT_R = 1.2f, CATCH_R = 2.3f, CUE_T = 0.45f;
         static readonly Color MINT = G.C("5ff0c4"), MINT_D = G.C("16a08c");
 
@@ -19,6 +21,8 @@ namespace Ptc
         List<Rune.Step> steps; int at; Rune.Step St => steps[at];
         bool fire, back, linked, lead;
         float coef, size, spd, t, left, spin;
+        float hold, grow = 1f, sunk;   // 떠 있는 시간 · 칼로 빨려 드는 중
+        Vector3 offset;
         Vector3 dir; Enemy target; Transform ring; Material ringMat;
         readonly HashSet<Enemy> hitSet = new HashSet<Enemy>();
         CartoonFx.Item trail;
@@ -49,7 +53,7 @@ namespace Ptc
         }
 
         /// steps[i]를 쏨. on = 앞 공격이 맞은 적(null이면 플레이어가 직접 쏨)
-        public static void Launch(List<Rune.Step> steps, int i, Vector3 from, Enemy on, float power)
+        public static void Launch(List<Rune.Step> steps, int i, Vector3 from, Enemy on, float power, bool gather = false)
         {
             var st = steps[i]; int n = Rune.Count(st), ep = Rune.epoch; bool chained = on != null;
             float k = power * Rune.Coef(st);
@@ -62,7 +66,7 @@ namespace Ptc
                 var e = foes.Count > 0 ? foes[id % foes.Count] : null;
                 if (st.atk == Rune.BOLT)
                 {
-                    float w = (chained ? 0.1f : 0.05f) + 0.09f * id;
+                    float w = (chained ? 0.13f : gather ? GATHER + 0.13f : 0.05f) + 0.09f * id;
                     var spot = e ? Aim(e) : G.Flat(from) + (chained ? Quaternion.Euler(0, 120f * id, 0) * Vector3.forward * 0.8f : fwd * (2.5f + 1.2f * id));
                     Tw.Run(M, 0.01f, null, () => { if (Rune.epoch == ep) Strike(steps, i, e, e && !e.dead ? Aim(e) : spot, k); }, w);
                     continue;
@@ -75,22 +79,30 @@ namespace Ptc
                     pos = from + o * 2.2f + Vector3.up * 2.6f; d = (from - pos).normalized;
                 }
                 else { d = Quaternion.Euler(0, side * 24f, 0) * fwd; pos = from + Vector3.Cross(Vector3.up, fwd) * side * 0.45f; if (n == 1) d = (d + Vector3.up * 0.12f).normalized; }
-                void Go() { if (Rune.epoch == ep) Make(steps, i, pos, d, e, k, id == 0); }
-                float wait = chained ? 0.1f + 0.05f * id : 0.03f * id;
+                if (gather) pos = from + Vector3.up * (0.75f - 0.16f * Mathf.Abs(side)) + Vector3.Cross(Vector3.up, fwd) * (n == 1 ? 0.65f : side * 0.8f) - fwd * 0.7f;
+                void Go() { if (Rune.epoch == ep) Make(steps, i, pos, d, e, k, id == 0, gather ? GATHER + 0.045f * id : 0f); }
+                float wait = gather ? 0f : chained ? 0.13f + 0.05f * id : 0.03f * id;
                 if (wait <= 0f) Go(); else Tw.Run(M, 0.01f, null, Go, wait);
             }
         }
 
-        static void Make(List<Rune.Step> steps, int i, Vector3 pos, Vector3 d, Enemy e, float k, bool lead)
+        static void Make(List<Rune.Step> steps, int i, Vector3 pos, Vector3 d, Enemy e, float k, bool lead, float hold)
         {
             var s = new GameObject("rune").AddComponent<RuneShot>();
             s.steps = steps; s.at = i; s.coef = k; s.size = Rune.Size(steps[i]); s.fire = steps[i].atk == Rune.FIRE; s.dir = d; s.target = e; s.lead = lead;
             s.spd = s.fire ? 17f : 27f; s.left = RANGE;
             if (e && Far(e)) { s.spd = 46f; s.left = 90f; }
             s.transform.position = pos;
+            s.hold = hold; s.offset = pos - M.player.transform.position;
             s.Build(); all.Add(s);
             M.stats["rune_shot"]++;
-            if (lead || !s.fire) Sfx.Play(s.fire ? "rune_fire" : "shing", s.fire ? Random.Range(0.95f, 1.05f) / Mathf.Sqrt(s.size) : 1.25f / Mathf.Sqrt(s.size), s.fire ? -5f : -8f);
+            if (hold > 0f) { s.grow = hold; s.model.localScale = Vector3.zero; } else s.FireSound();
+        }
+
+        void FireSound()
+        {
+            var s = this;
+            if (lead || !s.fire) Sfx.Play(s.fire ? "rune_fire" : "shing", s.fire ? Random.Range(0.95f, 1.05f) / Mathf.Sqrt(s.size) : 1.25f / Mathf.Sqrt(s.size), s.fire ? -2f : -4f);
         }
 
         // ───────── 날아가기
@@ -100,8 +112,18 @@ namespace Ptc
             float dt = Time.deltaTime;
             if (dt <= 0f || M == null) return;
             if (M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
-            t += dt;
             var a = transform.position;
+            if (sunk > 0f) { Sink(dt); return; }
+            if (hold > 0f)   // 어깨 위에 떠서 부풀었다가 적을 겨누고 튀어 나감
+            {
+                hold -= dt; float g = Mathf.Clamp01(1f - hold / grow);
+                transform.position = M.player.transform.position + offset;
+                if (target != null && !target.dead) dir = Vector3.Slerp(dir, (Aim(target) - a).normalized, g).normalized;
+                Look(dt); model.localScale = Vector3.one * size * G.EaseOutBack(g);
+                if (hold <= 0f) { FireSound(); CartoonFx.Halo(a, 0.9f * size, 0.2f, Fx.C_WHITE, fire ? F1 : S1, fire ? F2 : S2, 0); }
+                return;
+            }
+            t += dt;
             if (back) { Return(a, dt); return; }
             if (target != null && target.dead) target = null;
             if (target != null && (fire || !hitSet.Contains(target)))
@@ -125,7 +147,7 @@ namespace Ptc
                 if (e == null || e.dead || hitSet.Contains(e) || !Touch(e, a, b)) continue;
                 if (fire) { Boom(b, e); Turn(); return; }
                 hitSet.Add(e);
-                if (Hit(e, DMG_SWORD, coef, Rune.LIST[Rune.SWORD].color)) { Pierce(e); Link(e, Aim(e)); }
+                if (Hit(e, DMG_SWORD, coef, Rune.LIST[Rune.SWORD].color, dir)) { Pierce(e, size * Weak(coef)); Feel(Aim(e), coef); Link(e, Aim(e)); }
                 left = Mathf.Min(left, 4.5f);   // 꿰뚫고 조금 더
             }
             if (left <= 0f) { if (fire && !St.back) Boom(b, null); Turn(); }
@@ -175,7 +197,7 @@ namespace Ptc
             {
                 if (e == null || e.dead || hitSet.Contains(e) || !Touch(e, a, b)) continue;
                 hitSet.Add(e);
-                if (Hit(e, fire ? DMG_FIRE : DMG_SWORD, coef * BACK_K, MINT)) CartoonFx.Star(Aim(e), 0.9f, 0.24f, 7, Fx.C_WHITE, MINT, MINT_D, 1);
+                if (Hit(e, fire ? DMG_FIRE : DMG_SWORD, coef * BACK_K, MINT, dir)) { CartoonFx.Star(Aim(e), 1.2f, 0.26f, 8, Fx.C_WHITE, MINT, MINT_D, 1); Feel(Aim(e), coef * BACK_K); }
             }
         }
 
@@ -183,14 +205,20 @@ namespace Ptc
         void Caught(Player p)
         {
             p.RuneCaught(); M.stats["rune_re"]++; Rune.firedAt = Time.unscaledTime;
-            var at0 = p.Chest + G.Flat(transform.position - p.Chest).normalized * 0.7f;
-            Sfx.Play("clash", 1.35f, -5f); Sfx.Play("glint", 1.5f, -9f);
-            CartoonFx.Star(at0, 1.5f, 0.3f, 9, Fx.C_WHITE, MINT, MINT_D, 1); CartoonFx.Halo(at0, 1.9f, 0.36f, Fx.C_WHITE, MINT, MINT_D, 0, 0.03f);
-            Fx.Ring(p.transform.position + Vector3.up * 0.1f, MINT, 2.6f, true);
-            M.AddShake(0.3f); M.Hitstop(0.05f);
             if (M.botOn) Debug.Log("PTC_RUNE re-parry");
-            if (at + 1 < steps.Count) Launch(steps, at + 1, at0, null, coef * RE_K);
-            Destroy(gameObject);
+            if (at + 1 < steps.Count) RuneCatch.Add(p, steps, at + 1, coef * RE_K, p.Chest + G.Flat(transform.position - p.Chest).normalized * 0.7f);
+            sunk = 1f; if (ring) Destroy(ring.gameObject);
+        }
+
+        /// 받아친 공격이 작아지며 칼끝으로 빨려 듦
+        void Sink(float dt)
+        {
+            sunk -= dt / (RuneCatch.GATHER * 0.55f);
+            if (sunk <= 0f) { Destroy(gameObject); return; }
+            var to = RuneCatch.Point(M.player) - transform.position;
+            transform.position += to * (1f - sunk) * (1f - sunk);
+            if (to.sqrMagnitude > 0.001f) dir = to.normalized;
+            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, 1f, sunk);
         }
 
         /// 약한 공격(검격 룬)은 모습도 작게: 자주 터져서 적의 공격 신호를 가리지 않도록
@@ -205,10 +233,10 @@ namespace Ptc
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead || e != direct && (Far(e) || (e.AimPoint - c).magnitude > r + e.radius)) continue;
-                if (Hit(e, DMG_FIRE, coef, Rune.LIST[Rune.FIRE].color) && (first == null || e == direct)) first = e;
+                if (Hit(e, DMG_FIRE, coef, Rune.LIST[Rune.FIRE].color, e == direct ? dir : e.AimPoint - c) && (first == null || e == direct)) first = e;
             }
             BoomFx(c, (direct && Far(direct) ? size * 3.2f : size) * Weak(coef));
-            if (first) Link(first, Aim(first));
+            if (first) { Feel(Aim(first), coef); Link(first, Aim(first)); }
         }
 
         static void Strike(List<Rune.Step> steps, int i, Enemy e, Vector3 pos, float k)
@@ -219,25 +247,36 @@ namespace Ptc
             foreach (var x in M.enemies.ToArray())
             {
                 if (x == null || x.dead || x != e && (Far(x) || G.Flat(x.transform.position - g).magnitude > BOLT_R * sz + x.radius)) continue;
-                if (Hit(x, DMG_BOLT, k, Rune.LIST[Rune.BOLT].color) && (first == null || x == e)) first = x;
+                if (Hit(x, DMG_BOLT, k, Rune.LIST[Rune.BOLT].color, x.transform.position - M.player.transform.position) && (first == null || x == e)) first = x;
             }
             BoltFx(far ? pos : g + Vector3.up * 0.1f, sz * (far ? 3f : 1f) * Weak(k), far);
+            if (first) Feel(Aim(first), k);
             if (first && steps[i].link == Rune.ON_HIT && i + 1 < steps.Count) Launch(steps, i + 1, Aim(first), first, k * LINK_K);
         }
 
-        /// 룬 피해가 들어가는 유일한 곳. 적을 밀거나 공격을 끊지 않고, 보스를 쓰러뜨리지는 못함(마무리는 직접). 실제로 깎였으면 true
-        static bool Hit(Enemy e, Vector2Int dmg, float k, Color c)
+        /// 룬 피해가 들어가는 유일한 곳. 보스를 쓰러뜨리지는 못함(마무리는 직접). 실제로 깎였으면 true
+        static bool Hit(Enemy e, Vector2Int dmg, float k, Color c, Vector3 push)
         {
             int h = e.hp, d = Mathf.Max(1, Mathf.RoundToInt(G.Roll(dmg) * k * (Far(e) ? GOD_K : 1f)));
-            var at = Aim(e);
-            Enemy.Quiet = true;
-            try { if (e is BigFoe b) b.RuneHurt(d); else e.TakeDamage(d, Vector3.forward, false); }
-            finally { Enemy.Quiet = false; }
+            var at = Aim(e); bool strong = k > STRONG;
+            e.RuneHurt(d, G.Flat(push).normalized * (strong ? 7f : Mathf.Lerp(1f, 4f, Mathf.InverseLerp(0.1f, 1f, k))), strong);
             int real = h - Mathf.Max(e.hp, 0);
             if (real <= 0) return false;
             M.stats["rune_hit"]++; M.stats["rune_dmg"] += real;
-            M.hud.PopText(at + Vector3.up * (0.7f + Random.value * 0.6f) + Random.insideUnitSphere * 0.35f, d.ToString(), Color.Lerp(c, Color.white, 0.25f), d >= 20 ? 0.75f : 0.55f);
+            M.hud.PopText(at + Vector3.up * (0.7f + Random.value * 0.6f) + Random.insideUnitSphere * 0.35f, d.ToString(), Color.Lerp(c, Color.white, 0.25f), strong ? 1f : d >= 14 ? 0.75f : 0.55f);
             return true;
+        }
+
+        /// 맞은 손맛: 멈칫 · 흔들림 · 줌 · 맞는 소리. 한 번 터질 때 한 번이고, 0.3초 안에 이어지는 것들은 짧게(번개 9번에 게임이 늘어지지 않게)
+        static float feelAt = -9f;
+        static void Feel(Vector3 at, float k)
+        {
+            bool strong = k > STRONG, chain = Time.realtimeSinceStartup - feelAt < 0.3f; float w = Mathf.InverseLerp(0.1f, 1f, k);
+            if (!chain || strong) feelAt = Time.realtimeSinceStartup;
+            Sfx.Play("hit_enemy", Random.Range(0.9f, 1.1f) * (strong ? 0.72f : Mathf.Lerp(1.25f, 0.95f, w)), Mathf.Lerp(-7f, 0f, w));
+            if (M.boss != null && M.boss.InBarrage) return;
+            if (strong) { Sfx.Play("smash", 1.2f, -5f); M.HitFeel(0.5f, 0.13f); Fx.ImpactLines(at, new Color(1f, 0.97f, 0.88f, 0.9f), 2f); }
+            else M.HitFeel(Mathf.Lerp(0.05f, 0.32f, w) * (chain ? 0.5f : 1f), Mathf.Lerp(0f, 0.09f, w) * (chain ? 0.35f : 1f));
         }
 
         void OnDestroy() { all.Remove(this); if (trail != null) CartoonFx.Drop(trail); if (ring) Destroy(ring.gameObject); if (ringMat) Destroy(ringMat); }

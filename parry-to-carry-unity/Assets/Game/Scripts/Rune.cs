@@ -77,7 +77,7 @@ namespace Ptc
             AutoArrange();
         }
 
-        public static void Clear() { epoch++; RuneShot.ClearAll(); }
+        public static void Clear() { epoch++; RuneShot.ClearAll(); RuneCatch.Clear(); }
 
         /// 전투 밖(준비방 · 다 잡은 뒤 · 아무도 나를 못 본 때)에서만 바꿀 수 있음
         public static bool CanEdit
@@ -204,14 +204,14 @@ namespace Ptc
             if (M.boss != null && !M.boss.dead && M.boss.ArmorNow == "hyper") return;   // 보스 무적 연출(단검비 · 결투): 피해 없이 신호만 가리므로 안 나감
             if (press == lastPress) return;
             lastPress = press;
-            Cast(p, charged ? 1.8f : 1f, p.Chest + p.Forward * 0.8f);
+            Cast(p, charged ? 1.8f : 1f, p.Chest + p.Forward * 0.8f, true);
         }
 
-        static void Cast(Player p, float power, Vector3 from)
+        static void Cast(Player p, float power, Vector3 from, bool gather = false)
         {
             M.stats["rune_cast"]++; firedAt = Time.unscaledTime;
-            if (now.trigger != SWING) RuneShot.CastFx(from, LIST[now.steps[0].atk].color);
-            RuneShot.Launch(now.steps, 0, from, null, power);
+            if (gather) RuneShot.CastFx(p.Chest + Vector3.up * 0.75f - p.Forward * 0.7f, LIST[now.steps[0].atk].color);
+            RuneShot.Launch(now.steps, 0, from, null, power, gather);
             if (M.botOn) Debug.Log($"PTC_RUNE cast {now.trigger} {string.Join(",", System.Array.FindAll(line, x => x != null))}");
         }
     }

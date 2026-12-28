@@ -122,6 +122,19 @@ namespace Ptc
             if (hp <= 0) Die();
         }
 
+        /// 룬에 맞음(피해는 Quiet로 들어와 다른 효과를 다시 켜지 않음): 번쩍이고 밀리며, 센 룬이면 강화 평타처럼 공격이 끊김(2.5초에 한 번)
+        public virtual void RuneHurt(int dmg, Vector3 push, bool strong)
+        {
+            int h = hp;
+            Quiet = true;
+            try { TakeDamage(dmg, Vector3.forward, false); } finally { Quiet = false; }
+            if (dead || hp >= h) return;
+            flash = 1f;
+            if (ArmorNow == "super") return;
+            knock = push;
+            if (strong && flinchT <= 0f) { Interrupt(0.6f); flinchT = FLINCH_IMMUNE; }
+        }
+
         /// 공격을 끊고 잠깐 멈춤(하위 클래스에서 상태 정리). 토큰도 돌려줌.
         public virtual void Interrupt(float tt)
         {

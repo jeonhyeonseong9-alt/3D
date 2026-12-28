@@ -27,7 +27,16 @@ namespace Ptc
         public virtual float MarkSize => 1.9f;
         public virtual bool EasyMark => false;           // 평타로도 터짐
         public virtual void Echoed(float k) { }          // 울림이 새겨지거나 터질 때 몸이 움찔
-        public virtual void RuneHurt(int dmg) => TakeDamage(dmg, Vector3.forward, false);   // 룬 피해(Enemy.Quiet로 들어옴)
+        /// 보스: 번쩍이고 조금만 밀림(강화 평타처럼 공격은 안 끊김)
+        public override void RuneHurt(int dmg, Vector3 push, bool strong)
+        {
+            int h = hp;
+            Quiet = true;
+            try { TakeDamage(dmg, Vector3.forward, false); } finally { Quiet = false; }
+            if (dead || hp >= h) return;
+            Flash();
+            if (ArmorNow == "") knock = push * 0.3f;
+        }
         public virtual void FinisherHit(float g) { }
         public virtual void FinalBlow() { }
         public virtual void GetUp() { }

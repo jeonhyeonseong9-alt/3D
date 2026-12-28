@@ -44,11 +44,12 @@ namespace Ptc
             Fx.Burst(at, c, 8, 6f, 0.06f, 0.3f);
         }
 
-        static void Pierce(Enemy e)
+        static void Pierce(Enemy e, float k)
         {
             var at = Aim(e);
-            CartoonFx.Cut(at, Random.Range(-0.5f, 0.5f), Far(e) ? 6f : 1.9f, 0.22f, Fx.C_WHITE, S1, S2);
-            Sfx.Play("slash", 1.35f, -7f); M.AddShake(0.08f);
+            CartoonFx.Cut(at, Random.Range(-0.5f, 0.5f), (Far(e) ? 7f : 2.7f) * k, 0.26f, Fx.C_WHITE, S1, S2);
+            CartoonFx.Star(at, (Far(e) ? 3f : 1.1f) * k, 0.24f, 8, Fx.C_WHITE, S1, S2, 1); Fx.Burst(at, S1, 7, 8f, 0.05f, 0.35f);
+            Sfx.Play("slash", 1.2f, -2f);
         }
 
         static void BoomFx(Vector3 c, float k)
@@ -57,8 +58,7 @@ namespace Ptc
             CartoonFx.Halo(c, 1.6f * k, 0.32f, Fx.C_WHITE, Fx.C_YELLOW, F1, 1, 0.03f);
             CartoonFx.Smoke(c, 0.7f * k, Fx.C_WHITE, G.C("ffc9b0"));
             Fx.Burst(c, F1, 8, 6f * Mathf.Sqrt(k), 0.07f, 0.4f);
-            Sfx.Play("rune_boom", Random.Range(0.94f, 1.08f) / Mathf.Sqrt(k), k > 1.3f ? -2f : -5f);
-            M.AddShake(k > 1.3f ? 0.3f : 0.14f);
+            Sfx.Play("rune_boom", Random.Range(0.94f, 1.08f) / Mathf.Sqrt(k), k > 1.3f ? 2f : k < 0.7f ? -6f : 0f);
         }
 
         /// 번개: 꺾인 줄기 + 바닥 별
@@ -74,8 +74,7 @@ namespace Ptc
             CartoonFx.Star(g + Vector3.up * 0.25f, 1.1f * k, 0.24f, 8, Fx.C_WHITE, B1, B2, 1);
             if (!air) { CartoonFx.GroundRing(g, B1, 1.3f * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
             Fx.Burst(g + Vector3.up * 0.3f, B1, 6, 6f, 0.05f, 0.3f);
-            Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? -2f : -6f);
-            M.AddShake(k > 1.3f ? 0.3f : 0.1f);
+            Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? 1f : k < 0.7f ? -6f : -2f);
         }
     }
 
@@ -95,6 +94,8 @@ namespace Ptc
         {
             lib["rune_fire"] = Make("rune_fire", 0.4f, t => { float k = t / _dur; return Lowpass(Noise(), 0.1f + 0.25f * (1f - k)) * Mathf.Sin(Mathf.PI * Mathf.Pow(k, 0.6f)) * 1.3f + Mathf.Sin(TAU * (190f - 120f * t) * t) * Mathf.Exp(-t * 11f) * 0.4f; });
             lib["rune_boom"] = Make("rune_boom", 0.45f, t => (float)System.Math.Tanh((Mathf.Sin(TAU * (105f - 70f * t) * t) * Mathf.Exp(-t * 9f) + Lowpass(Noise(), 0.28f) * Mathf.Exp(-t * 13f) * 1.4f) * 1.5f) * 0.8f);
+            lib["rune_gather"] = Make("rune_gather", 0.42f, t => { float k = t / _dur; return (Mathf.Sin(TAU * (260f + 520f * k * k) * t) * 0.35f + Mathf.Sin(TAU * (391f + 780f * k * k) * t) * 0.2f + Lowpass(Noise(), 0.06f + 0.4f * k) * 0.7f) * k * Mathf.Clamp01((1f - k) * 14f); });
+            lib["rune_burst"] = Make("rune_burst", 0.6f, t => (float)System.Math.Tanh((Mathf.Sin(TAU * (92f - 48f * t) * t) * Mathf.Exp(-t * 6f) * 1.3f + Lowpass(Noise(), 0.35f) * Mathf.Exp(-t * 16f) * 1.6f + (Mathf.Sin(TAU * 1180f * t) + Mathf.Sin(TAU * 1770f * t) * 0.6f) * Mathf.Exp(-t * 9f) * 0.22f) * 1.6f) * 0.85f);
             lib["rune_zap"] = Make("rune_zap", 0.38f, t =>
             {
                 float n = Noise(), hp = n - Lowpass(n, 0.35f), gate = Mathf.Sin(TAU * 47f * t + 5f * Mathf.Sin(TAU * 19f * t)) > -0.2f ? 1f : 0.25f;
