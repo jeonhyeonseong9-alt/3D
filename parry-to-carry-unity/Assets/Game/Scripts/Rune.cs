@@ -195,7 +195,7 @@ namespace Ptc
         // ───────── 발동
 
         /// 직접 휘두른 평타(강화 평타 포함)가 맞음. 여럿을 맞혀도 한 번
-        public static void OnSwing(Player p) { if (On && now.Works && now.trigger == SWING) Cast(p, 0.2f, p.Chest + p.Forward * 0.8f); }
+        public static void OnSwing(Player p) { if (On && now.Works && now.trigger == SWING) Cast(p, 0.2f, RuneShot.Nest(p)); }
 
         public static void OnParry(Player p, bool charged)
         {
@@ -204,13 +204,13 @@ namespace Ptc
             if (M.boss != null && !M.boss.dead && M.boss.ArmorNow == "hyper") return;   // 보스 무적 연출(단검비 · 결투): 피해 없이 신호만 가리므로 안 나감
             if (press == lastPress) return;
             lastPress = press;
-            Cast(p, charged ? 1.8f : 1f, p.Chest + p.Forward * 0.8f, true);
+            Cast(p, charged ? 1.8f : 1f, RuneShot.Nest(p), true);
         }
 
         static void Cast(Player p, float power, Vector3 from, bool gather = false)
         {
             M.stats["rune_cast"]++; firedAt = Time.unscaledTime;
-            if (gather) RuneShot.CastFx(p.Chest + Vector3.up * 0.75f - p.Forward * 0.7f, LIST[now.steps[0].atk].color);
+            if (gather) RuneShot.CastFx(from, LIST[now.steps[0].atk].color);
             RuneShot.Launch(now.steps, 0, from, null, power, gather);
             if (M.botOn) Debug.Log($"PTC_RUNE cast {now.trigger} {string.Join(",", System.Array.FindAll(line, x => x != null))}");
         }

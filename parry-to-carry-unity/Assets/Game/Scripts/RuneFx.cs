@@ -35,7 +35,7 @@ namespace Ptc
         void LateUpdate()
         {
             if (Time.deltaTime <= 0f) return;
-            CartoonFx.FlyTrail(ref trail, transform.position, dir, (fire ? 1.3f : 2.1f) * Mathf.Sqrt(size), (fire ? 0.24f : 0.15f) * size, back ? MINT : fire ? F1 : S1, back ? MINT_D : fire ? F2 : S2);
+            CartoonFx.FlyTrail(ref trail, transform.position, dir, (back ? 2.6f : fire ? 1.3f : 2.1f) * Mathf.Sqrt(size), (back ? 0.36f : fire ? 0.24f : 0.15f) * size, back ? MINT : fire ? F1 : S1, back ? MINT_D : fire ? F2 : S2);
         }
 
         public static void CastFx(Vector3 at, Color c)

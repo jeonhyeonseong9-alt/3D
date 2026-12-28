@@ -69,7 +69,7 @@ namespace Ptc
             Sfx.Play("slash_big", 1.15f, -1f); Sfx.Play("rune_burst", 1f, 2f);
             M.HitFeel(0.45f, 0.05f);
             int ep = Rune.epoch;
-            foreach (var o in load) Tw.Run(M, 0.01f, null, () => { if (Rune.epoch == ep) RuneShot.Launch(o.steps, o.at, p.Chest + f * 0.8f, null, o.k); }, 0.09f);   // 휘두른 칼 다음 박자에 꽂힘
+            foreach (var o in load) Tw.Run(M, 0.01f, null, () => { if (Rune.epoch == ep) RuneShot.Launch(o.steps, o.at, RuneShot.Nest(p), null, o.k); }, 0.09f);   // 휘두른 칼 다음 박자에 운반체 자리에서 나감
             Destroy(gameObject);
         }
 

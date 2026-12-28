@@ -12,7 +12,7 @@ namespace Ptc
         public const float LINK_K = 0.7f, RE_K = 1.6f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 재패링 · 돌아오며 때림 · 닿지 않는 거신
         const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
-        const float RANGE = 13f, BLAST_R = 1.5f, BOLT_R = 1.2f, CATCH_R = 2.3f, CUE_T = 0.45f;
+        const float RANGE = 13f, BLAST_R = 1.5f, BOLT_R = 1.2f;
         static readonly Color MINT = G.C("5ff0c4"), MINT_D = G.C("16a08c");
 
         static readonly List<RuneShot> all = new List<RuneShot>();
@@ -21,6 +21,9 @@ namespace Ptc
         List<Rune.Step> steps; int at; Rune.Step St => steps[at];
         bool fire, back, linked, lead;
         float coef, size, spd, t, left, spin;
+        const float RISE = 0.4f, FLY = Enemy.FLARE_LEAD, CATCH_T = 0.14f, BACK_SIZE = 1.9f;   // 귀환: 떠오름 → 신호 → 0.5초 뒤 도착. 도착 0.14초 전부터 받을 수 있음
+        static int flip;
+        float wait, wait0 = 1f, fly, side = 1f; bool cued; Vector3 p0, top;
         float hold, grow = 1f, sunk;   // 떠 있는 시간 · 칼로 빨려 드는 중
         Vector3 offset;
         Vector3 dir; Enemy target; Transform ring; Material ringMat;
@@ -33,7 +36,7 @@ namespace Ptc
         public static float Arriving(Player p)
         {
             float best = 99f;
-            foreach (var s in all) if (s && s.back && s.St.link == Rune.ON_RE) best = Mathf.Min(best, Mathf.Max(Vector3.Distance(s.transform.position, p.Chest) - 0.6f, 0f) / s.spd);
+            foreach (var s in all) if (s && s.back && s.sunk <= 0f && s.St.link == Rune.ON_RE) best = Mathf.Min(best, Mathf.Max(s.wait + FLY - s.fly, 0f));
             return best;
         }
 
@@ -51,6 +54,9 @@ namespace Ptc
             l.Sort((a, b) => G.Flat(a.transform.position - from).sqrMagnitude.CompareTo(G.Flat(b.transform.position - from).sqrMagnitude));
             return l;
         }
+
+        /// 룬이 나가는 자리: 플레이어 오른쪽 옆에 떠 있을 운반체의 자리(사용자 2026-12-28). 운반체가 생기면 여기만 그 위치로 바꾸면 됨
+        public static Vector3 Nest(Player p) => p.transform.position + Vector3.up * 1.55f + Vector3.Cross(Vector3.up, p.Forward) * 1.05f - p.Forward * 0.15f;
 
         /// steps[i]를 쏨. on = 앞 공격이 맞은 적(null이면 플레이어가 직접 쏨)
         public static void Launch(List<Rune.Step> steps, int i, Vector3 from, Enemy on, float power, bool gather = false)
@@ -79,7 +85,7 @@ namespace Ptc
                     pos = from + o * 2.2f + Vector3.up * 2.6f; d = (from - pos).normalized;
                 }
                 else { d = Quaternion.Euler(0, side * 24f, 0) * fwd; pos = from + Vector3.Cross(Vector3.up, fwd) * side * 0.45f; if (n == 1) d = (d + Vector3.up * 0.12f).normalized; }
-                if (gather) pos = from + Vector3.up * (0.75f - 0.16f * Mathf.Abs(side)) + Vector3.Cross(Vector3.up, fwd) * (n == 1 ? 0.65f : side * 0.8f) - fwd * 0.7f;
+                if (gather && n > 1) pos = from + Quaternion.AngleAxis(360f * id / n + 90f, fwd) * Vector3.Cross(Vector3.up, fwd) * 0.38f;   // 운반체 자리 둘레에 모여 뜸
                 void Go() { if (Rune.epoch == ep) Make(steps, i, pos, d, e, k, id == 0, gather ? GATHER + 0.045f * id : 0f); }
                 float wait = gather ? 0f : chained ? 0.13f + 0.05f * id : 0.03f * id;
                 if (wait <= 0f) Go(); else Tw.Run(M, 0.01f, null, Go, wait);
@@ -93,7 +99,7 @@ namespace Ptc
             s.spd = s.fire ? 17f : 27f; s.left = RANGE;
             if (e && Far(e)) { s.spd = 46f; s.left = 90f; }
             s.transform.position = pos;
-            s.hold = hold; s.offset = pos - M.player.transform.position;
+            s.hold = hold; s.offset = pos - M.player.transform.position; s.side = lead || ++flip % 2 == 0 ? 1f : -1f;
             s.Build(); all.Add(s);
             M.stats["rune_shot"]++;
             if (hold > 0f) { s.grow = hold; s.model.localScale = Vector3.zero; } else s.FireSound();
@@ -166,39 +172,62 @@ namespace Ptc
         {
             if (!St.back) { Destroy(gameObject); return; }
             back = true; t = 0f; hitSet.Clear();
-            spd = Mathf.Max(15f, Vector3.Distance(transform.position, M.player.Chest) / 0.85f);
+            cued = St.link == Rune.ON_RE; wait = wait0 = cued ? RISE : 0.12f; fly = 0f;
+            p0 = transform.position; top = target && Far(target) ? p0 : new Vector3(p0.x, Mathf.Max(p0.y + 0.9f, 2.3f), p0.z);
             Recolor();
             if (lead && St.link == Rune.ON_RE)
             {
                 ringMat = Toon.Unshaded(G.A(MINT, 0f));
-                ring = Toon.AddMat(null, Toon.Torus(0.93f, 1f, 48, 6), ringMat, Vector3.zero, false).transform;
+                ring = Toon.AddMat(null, Toon.Torus(0.86f, 1f, 48, 6), ringMat, Vector3.zero, false).transform;
             }
         }
 
         void Return(Vector3 a, float dt)
         {
-            var p = M.player; var to = p.Chest - a; float d = to.magnitude, eta = Mathf.Max(d - 0.6f, 0f) / spd;
-            if (St.link == Rune.ON_RE)
+            var p = M.player;
+            float left = wait + FLY - fly;   // 닿기까지 남은 시간
+            if (ring)
             {
-                if (ring)
-                {
-                    float k = Mathf.Clamp01(1f - eta / CUE_T);
-                    ring.position = p.transform.position + Vector3.up * 0.09f;
-                    ring.localScale = new Vector3(1f, 0.4f, 1f) * Mathf.Lerp(3f, 0.9f, k);
-                    ringMat.SetColor("_BaseColor", G.A(MINT, eta < CUE_T ? 0.95f : 0f));
-                }
-                if (d < CATCH_R && (p.ParryActive || p.ChargedActive)) { Caught(p); return; }
+                float q = Mathf.Clamp01(1f - left / FLY);
+                ring.position = p.transform.position + Vector3.up * 0.09f;
+                ring.localScale = new Vector3(1f, 0.4f, 1f) * Mathf.Lerp(3.2f, 0.8f, q);
+                ringMat.SetColor("_BaseColor", G.A(MINT, wait <= 0f ? 1f : 0f));
             }
-            if (d < 0.6f || t > 3f) { Fx.Burst(a, MINT, 5, 3f, 0.05f, 0.25f); Destroy(gameObject); return; }
-            dir = to / d;
-            var b = a + dir * Mathf.Min(spd * dt, d);
+            Vector3 b;
+            if (wait > 0f)   // 적의 머리 위로 떠올라 민트색으로 부풂
+            {
+                wait -= dt; float g = Mathf.Clamp01(1f - wait / wait0);
+                b = Vector3.Lerp(p0, top, 1f - (1f - g) * (1f - g)); model.localScale = Vector3.one * size * Mathf.Lerp(1f, BACK_SIZE, g);
+                dir = Vector3.Slerp(dir, (p.Chest - b).normalized, g).normalized;
+                if (wait <= 0f && cued && lead) { CartoonFx.Cue(b, MINT, Far(target) ? 3f : 1f); Sfx.Play("glint", 1.28f, 2f); }   // 적의 공격과 같은 0.5초 전 신호
+            }
+            else   // 옆으로 휘어 들어와 플레이어 몸에 가리지 않음
+            {
+                fly += dt; float u = Mathf.Clamp01(fly / FLY);
+                var r = M.cam.transform.right; var end = p.Chest + r * side * 0.55f + Vector3.up * 0.15f; var mid = Vector3.Lerp(top, end, 0.55f) + r * side * 2.3f + Vector3.up * 0.9f;
+                b = Vector3.Lerp(Vector3.Lerp(top, mid, u), Vector3.Lerp(mid, end, u), u);
+                if ((b - a).sqrMagnitude > 1e-5f) dir = (b - a).normalized;
+                if (cued && left < CATCH_T && (p.ParryActive || p.ChargedActive)) { Caught(p); return; }
+                if (left <= (cued ? -0.06f : 0f)) { Fx.Burst(a, MINT, 8, 4f, 0.05f, 0.3f); Destroy(gameObject); return; }
+            }
             transform.position = b; Look(dt);
             foreach (var e in M.enemies.ToArray())
             {
-                if (e == null || e.dead || hitSet.Contains(e) || !Touch(e, a, b)) continue;
+                if (e == null || e.dead || hitSet.Contains(e) || !Pass(e, a, b)) continue;
                 hitSet.Add(e);
-                if (Hit(e, fire ? DMG_FIRE : DMG_SWORD, coef * BACK_K, MINT, dir)) { CartoonFx.Star(Aim(e), 1.2f, 0.26f, 8, Fx.C_WHITE, MINT, MINT_D, 1); Feel(Aim(e), coef * BACK_K); }
+                if (!Hit(e, fire ? DMG_FIRE : DMG_SWORD, coef * BACK_K, MINT, dir)) continue;
+                CartoonFx.Star(Aim(e), 1.2f, 0.26f, 8, Fx.C_WHITE, MINT, MINT_D, 1);
+                if (wait > 0f) Feel(Aim(e), coef * BACK_K); else Sfx.Play("hit_enemy", 1.15f, -5f);   // 날아오는 중에는 멈칫이 없음(패링 박자가 흔들리지 않게)
             }
+        }
+
+        /// 돌아오는 길은 머리 위라서 바닥에 비친 자리로 맞음을 봄
+        bool Pass(Enemy e, Vector3 a, Vector3 b)
+        {
+            if (Far(e)) return e == target;
+            var c = G.Flat(e.transform.position); a = G.Flat(a); b = G.Flat(b); var ab = b - a;
+            float u = Mathf.Clamp01(Vector3.Dot(c - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-4f));
+            return (c - (a + ab * u)).magnitude < 0.4f * size + e.radius;
         }
 
         /// 돌아온 공격을 다시 패링: 뒤 연결만 엶. 강화 평타 · 회전베기 · 유물 보상은 없음
@@ -218,7 +247,7 @@ namespace Ptc
             var to = RuneCatch.Point(M.player) - transform.position;
             transform.position += to * (1f - sunk) * (1f - sunk);
             if (to.sqrMagnitude > 0.001f) dir = to.normalized;
-            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, 1f, sunk);
+            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, BACK_SIZE, sunk);
         }
 
         /// 약한 공격(검격 룬)은 모습도 작게: 자주 터져서 적의 공격 신호를 가리지 않도록
