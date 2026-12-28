@@ -39,7 +39,7 @@ namespace Ptc
         public const int BOSS_EVERY = 6;
 
         /// 녹타의 공격 패턴. 가장 덜 쓴 패턴을 우선 골라 골고루 쓰고, 같은 패턴은 MAX_REPEAT번까지만 연속으로 씀.
-        static readonly string[] PATTERNS = { "offbeat", "short", "dash_stab", "stab", "spin", "charge", "throw", "rain" };
+        static readonly string[] PATTERNS = { "offbeat", "short", "dash_stab", "stab", "spin", "charge", "throw" };   // 그림자 단검비는 각성할 때 한 번만(사용자 2026-12-28)
         static readonly HashSet<string> MELEE_PATS = new HashSet<string> { "offbeat", "short", "dash_stab", "stab", "spin" };
         const int MAX_REPEAT = 2;
 
