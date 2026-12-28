@@ -10,8 +10,10 @@ namespace Ptc
         const float ATK_ANIM = 0.5f, ATK_WIND = 0.11f, ATK_SWEEP_END = 0.3f, ATK_HIT_T = 0.2f, ATK_CHAIN = 0.32f;
         static readonly Vector3 WIND_SWORD = new Vector3(-0.3f, 0f, -1.05f);
         static readonly Vector3 SWEEP_SWORD = new Vector3(-Mathf.PI / 2 + 0.12f, 0f, -Mathf.PI / 2);
-        public const float PARRY_STARTUP = 0.12f, PARRY_ACTIVE = 0.3f;
-        public const float CHARGE_T = 0.6f, HOLD_POSE_T = 0.15f, CHARGE_WIN = 0.3f, SPIN_R = 3.0f;
+        public const float PARRY_STARTUP = 0.08f, PARRY_ACTIVE = 0.36f;   // 0.12 · 0.3에서 넉넉하게(사용자 2026-12-29)
+        /// 엇박 보정(양옆에서 조금 어긋난 신호): 받아 낸 뒤 GRACE초는 판정이 이어지고, LINK초 안에 다시 누르면 시전 없이 바로 판정
+        public const float PARRY_GRACE = 0.2f, PARRY_LINK = 0.6f;
+        public const float CHARGE_T = 0.6f, HOLD_POSE_T = 0.15f, CHARGE_WIN = 0.36f, SPIN_R = 3.0f;
         public static readonly Vector2Int DMG_NORMAL = new Vector2Int(8, 12), DMG_BIG = new Vector2Int(17, 23), DMG_SPIN = new Vector2Int(28, 36);
         public static readonly Color SPIN_COL = G.C("7af0ff");
         public const float PARRY_RECOVER = 0.35f, PARRY_BUFFER = 0.35f;
@@ -176,7 +178,11 @@ namespace Ptc
         }
 
         public float ParryWindow => PARRY_ACTIVE;
-        public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow;
+        float sinceParry = 9f;   // 마지막으로 받아 낸 뒤 지난 시간
+        bool Linked => sinceParry < PARRY_LINK;
+        /// 아직 버튼을 떼지 않은 짧은 누름: 떼기 전에 공격이 닿아도 패링으로 침(누른 순간부터 판정)
+        bool TapActive => chargeT >= (Linked ? 0f : PARRY_STARTUP) && chargeT < PARRY_STARTUP + ParryWindow && !parryOnly && !finisher && parryCd <= 0f && staggerT <= 0f && dodgeT <= 0f;
+        public bool ParryActive => parryOn && parryT >= PARRY_STARTUP && parryT < PARRY_STARTUP + ParryWindow || sinceParry < PARRY_GRACE;
         public bool ChargedActive => cwinT > 0f;
         bool BiteDash => biteT >= 0f && biteT < BITE_START + BITE_DASH + 0.05f;   // 물기 돌진 중에도 회피처럼 무적(무시하는 공격은 그대로 맞음)
         public bool Iframes => dodgeT > 0f || SwingEvade || invuln > 0f || BiteDash;
@@ -203,7 +209,7 @@ namespace Ptc
         public void ResetState()
         {
             hp = MAX_HP; stamina = STAMINA_MAX;
-            EndTrail(); atkT = -1f; atkHitT = -1f; atkBuffer = 0f; parryOn = false; parryCd = 0f; parryBuffer = 0f;
+            EndTrail(); atkT = -1f; atkHitT = -1f; atkBuffer = 0f; parryOn = false; parryCd = 0f; parryBuffer = 0f; sinceParry = 9f;
             chargeT = -1f; charged = false; cwinT = 0f; spinReady = false; dodgeT = 0f; invuln = 0f; staggerT = 0f;
             push = Vector3.zero; hv = Vector3.zero; lastPush = Vector3.zero;
             SetEmpowered(false);
@@ -293,6 +299,7 @@ namespace Ptc
             stamina = Flow.on ? Mathf.Min(stamina, StamMax) : Mathf.Min(stamina + dt / (Flow.On ? Flow.REGEN : STAMINA_REGEN), StamMax);   // 유수검: 1칸에 2초, 유수 중에는 저절로 안 참
             atkCd = Mathf.Max(atkCd - dt, 0f);
             parryCd = Mathf.Max(parryCd - dt, 0f);
+            sinceParry += dt;
             invuln = Mathf.Max(invuln - dt, 0f);
             staggerT = Mathf.Max(staggerT - dt, 0f);
             dodgeRec = Mathf.Max(dodgeRec - dt, 0f);
@@ -647,7 +654,7 @@ namespace Ptc
             parryOn = true;
             Rune.press++;
             parryHit = false;
-            parryT = Mathf.Min(pre, PARRY_STARTUP);
+            parryT = Linked ? PARRY_STARTUP : Mathf.Min(pre, PARRY_STARTUP);
             cwinT = 0f;
             CancelAttack();
             var th = M.NearestThreat(Chest, 8f);
@@ -765,8 +772,11 @@ namespace Ptc
             if (Flow.TryEvade(this, from, heavy)) return true;   // 유수검 회피패링
             bool ch = ChargedActive;
             if (heavy && !(ch && M.HasRelic(Relics.CRIT_SHIELD))) return false;   // 노란 강공격은 회심의 방패 + 차징 패링으로만
-            if (!(ParryActive || ch)) return false;
-            parryHit = true;
+            bool open = ParryActive || ch;
+            if (!open && !TapActive) return false;
+            if (!open) { EndCharge(); Rune.press++; CancelAttack(); parryOn = true; parryT = PARRY_STARTUP; }   // 누르고 있던 짧은 누름이 그대로 패링이 됨
+            bool again = parryBuffer > 0f && !ch;   // 첫 공격이 닿기 전에 미리 눌러 둔 두 번째 패링
+            parryHit = true; sinceParry = 0f;
             if (heavy) M.stats["heavy_parry"]++;
             parryCd = 0f;
             lastParryCharged = ch; lastParryEvade = false;
@@ -787,6 +797,7 @@ namespace Ptc
             Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
             Clock.OnParry(this, ch);   // 태엽 되감기
             Rune.OnParry(this, ch);   // 룬 줄 시작
+            if (again) { parryBuffer = 0f; parryOn = true; parryT = PARRY_STARTUP; Rune.press++; }   // 미뤄 두지 않고 판정을 바로 새로 엶
             return true;
         }
 
@@ -814,7 +825,7 @@ namespace Ptc
             squash = 0.25f;
             staggerT = 0.18f + dmg * 0.05f;
             CancelAttack();
-            parryOn = false;
+            parryOn = false; sinceParry = 9f;
             EndCharge();
             cwinT = 0f;
             Pose(REST_SWING, REST_SWORD, 0.1f);
