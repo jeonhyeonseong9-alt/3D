@@ -28,12 +28,12 @@ namespace Ptc
             { FOCUS, new Info { kind = Kind.Trigger, name = "집중", color = G.C("ffd45c"), desc = "차징 패링에 성공하면 줄이 시작됩니다. 위력 180%." } },
             { MULTI, new Info { kind = Kind.Mod, name = "다중", color = G.C("b99cff"), desc = "바로 뒤 공격이 3개로 늘어납니다. 하나의 위력은 절반입니다. 두 개를 이으면 5개." } },
             { BIG, new Info { kind = Kind.Mod, name = "거대화", color = G.C("b99cff"), desc = "바로 뒤 공격이 커지고 위력이 1.5배가 됩니다." } },
-            { BACK, new Info { kind = Kind.Mod, name = "귀환", color = G.C("b99cff"), desc = "바로 뒤 공격이 나에게 돌아오며 지나는 적을 한 번 더 때립니다. 화염구와 비검에만 붙습니다." } },
+            { BACK, new Info { kind = Kind.Mod, name = "귀환", color = G.C("b99cff"), desc = "바로 뒤 공격이 운반체로 돌아오며 지나는 적을 한 번 더 때립니다. 화염구와 비검에만 붙습니다." } },
             { FIRE, new Info { kind = Kind.Attack, name = "화염구", color = G.C("ff9350"), desc = "적을 따라가 크게 터지는 불덩이. 바닥에 3초 동안 불이 남아 무리를 태웁니다." } },
             { SWORD, new Info { kind = Kind.Attack, name = "비검", color = G.C("dfe4ff"), desc = "빠르게 날아가 적을 꿰뚫고 지나가는 칼." } },
             { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적 하나에게 바로 떨어지는 번개. 하나만 맞지만 가장 셉니다. 거대화하면 둘레의 적도 절반 위력으로 맞습니다." } },
             { ON_HIT, new Info { kind = Kind.Link, name = "적중 시", color = G.C("7fe8c0"), desc = "앞 공격이 맞을 때마다 뒤 공격이 이어집니다. 공격 하나에 한 번씩." } },
-            { ON_RE, new Info { kind = Kind.Link, name = "재패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격을 패링하면 뒤 공격이 1.6배로 터지고, 받은 공격은 더 크게 되날아갔다가 또 돌아옵니다. 두 번까지 이어지고 마지막은 2배입니다. 앞 공격에 귀환이 있어야 합니다." } },
+            { ON_RE, new Info { kind = Kind.Link, name = "다음 패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격이 운반체에 담깁니다. 다음에 적의 공격을 패링하면 담긴 공격과 뒤 공격이 함께 1.3배로 터집니다. 앞 공격에 귀환이 있어야 합니다." } },
         };
 
         /// 줄의 공격 하나. link = 이 공격 뒤의 연결("" = 끝)
@@ -77,7 +77,7 @@ namespace Ptc
             AutoArrange();
         }
 
-        public static void Clear() { epoch++; RuneShot.ClearAll(); RuneCatch.Clear(); RuneBurn.ClearAll(); }
+        public static void Clear() { epoch++; RuneShot.ClearAll(); Carrier.Drop(); RuneBurn.ClearAll(); }
 
         /// 전투 밖(준비방 · 다 잡은 뒤 · 아무도 나를 못 본 때)에서만 바꿀 수 있음
         public static bool CanEdit
@@ -95,7 +95,7 @@ namespace Ptc
 
         // ───────── 줄 읽기
 
-        public static void Refresh() => now = Parse(line);
+        public static void Refresh() { now = Parse(line); Carrier.Drop(); }   // 줄이 바뀌면 담긴 것도 버림
 
         public static Parsed Parse(string[] ln)
         {
@@ -124,10 +124,10 @@ namespace Ptc
                 {
                     if (!needLink) { Bad($"「{nm}」 앞에 공격이 있어야 합니다"); return r; }
                     var prev = r.steps[r.steps.Count - 1];
-                    if (id == ON_RE && !prev.back) { Bad("「재패링 시」는 앞 공격에 귀환이 있어야 합니다"); return r; }
+                    if (id == ON_RE && !prev.back) { Bad("「다음 패링 시」는 앞 공격에 귀환이 있어야 합니다"); return r; }
                     prev.link = id; needLink = false; st = new Step(); pend.Add(i); continue;
                 }
-                if (needLink) { Bad($"「{nm}」 앞에 연결 룬(적중 시 · 재패링 시)이 필요합니다"); return r; }
+                if (needLink) { Bad($"「{nm}」 앞에 연결 룬(적중 시 · 다음 패링 시)이 필요합니다"); return r; }
                 pend.Add(i);
                 if (k == Kind.Mod) { if (id == MULTI) st.multi++; else if (id == BIG) st.big++; else st.back = true; continue; }
                 if (id == BOLT && st.back) { Bad("낙뢰는 날아가지 않아 귀환을 붙일 수 없습니다"); return r; }
@@ -151,7 +151,7 @@ namespace Ptc
                 s += " " + (a.big > 0 ? "거대한 " : "") + LIST[a.atk].name + $" {Count(a)}{(a.atk == BOLT ? "번" : a.atk == FIRE ? "발" : "자루")}";
                 if (a.back) s += "(돌아옴)";
                 if (i == r.steps.Count - 1) break;
-                s += a.link == ON_RE ? ",  돌아온 것을 다시 패링하면" : ",  맞을 때마다";
+                s += a.link == ON_RE ? ",  담겼다가 다음 패링에" : ",  맞을 때마다";
             }
             return s;
         }
@@ -199,9 +199,11 @@ namespace Ptc
 
         public static void OnParry(Player p, bool charged)
         {
-            if (!On || !now.Works || now.trigger != (charged ? FOCUS : PARRY)) return;
+            if (!On || !now.Works) return;
             if (p.parryOnly || p.finisher || M.boss != null && M.boss.InBarrage) return;   // 난타 중에는 박자만
             if (M.boss != null && !M.boss.dead && M.boss.ArmorNow == "hyper") return;   // 보스 무적 연출(단검비 · 결투): 피해 없이 신호만 가리므로 안 나감
+            Carrier.Release(p);
+            if (now.trigger != (charged ? FOCUS : PARRY)) return;
             if (press == lastPress) return;
             lastPress = press;
             Cast(p, charged ? 1.8f : 1f, RuneShot.Nest(p), true);

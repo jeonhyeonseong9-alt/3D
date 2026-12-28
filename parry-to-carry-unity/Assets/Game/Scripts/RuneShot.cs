@@ -10,10 +10,9 @@ namespace Ptc
     {
         public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(30, 36);   // 화염구 = 무리(넓은 폭발 + 바닥 불), 낙뢰 = 하나를 세게(사용자 2026-12-28)
         public const float LINK_K = 0.7f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 돌아오며 때림 · 닿지 않는 거신
-        /// 주고받기(사용자 2026-12-28): 귀환 공격을 받아칠 때마다 뒤 룬이 이 위력으로 터지고, 공은 더 크고 세게 되날아감. 마지막 번째는 되날리지 않고 크게 터짐
-        public const int RALLY = 2;   // 세 번은 너무 많음(사용자)
-        public static float RallyK(int n) => n <= 1 ? 1.6f : 2f;
-        const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
+        /// 운반체에 담긴 공격을 다음 패링에 터뜨릴 때: 뒤 룬의 위력 · 다시 나가는 담긴 공격의 위력
+        public const float RE_K = 1.3f, BALL_K = 0.8f, HOLD_MAX = 1.5f;
+        const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 담겼다 터진 것)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
         const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f, BOLT_R = 1.3f, SPLASH = 0.5f;   // BOLT_R · SPLASH = 거대화한 낙뢰의 둘레(크기를 곱함) · 둘레 적이 받는 위력
         static readonly Color MINT = G.C("5ff0c4"), MINT_D = G.C("16a08c");
@@ -23,26 +22,17 @@ namespace Ptc
 
         List<Rune.Step> steps; int at; Rune.Step St => steps[at];
         bool fire, back, linked, lead;
-        float coef, root, size, spd, t, left, spin; int rally;   // root = 되날리기 전의 위력 · rally = 지금까지 받아친 횟수
-        const float RISE = 0.4f, FLY = Enemy.FLARE_LEAD, CATCH_T = 0.14f, BACK_SIZE = 1.9f, BACK_MAX = 3.4f;   // 귀환: 떠오름 → 신호 → 0.5초 뒤 도착. 도착 0.14초 전부터 받을 수 있음
+        float coef, size, spd, t, left, spin; bool last;   // last = 담겼다가 나간 공격(다시 돌아오지 않음)
+        const float RISE = 0.12f, FLY = 0.42f;   // 귀환: 맞은 자리에서 살짝 떠올라 운반체로. 신호도 타이밍도 없음(사용자 2026-12-28 「귀환 패링에 신경 쓰느라 집중이 안 됨」)
         static int flip;
-        float BackK => Mathf.Max(1f, Mathf.Min(BACK_SIZE, BACK_MAX / size));   // 거대화한 것은 이미 커서 덜 부풂(플레이어를 덮지 않게)
-        float wait, wait0 = 1f, fly, side = 1f; bool cued; Vector3 p0, top;
-        float hold, grow = 1f, sunk;   // 떠 있는 시간 · 칼로 빨려 드는 중
+        float wait, fly, side = 1f; Vector3 p0, top;
+        float hold, grow = 1f;   // 떠 있는 시간
         Vector3 offset;
-        Vector3 dir; Enemy target; Transform ring; Material ringMat;
+        Vector3 dir; Enemy target; 
         readonly HashSet<Enemy> hitSet = new HashSet<Enemy>();
         CartoonFx.Item trail;
 
         public static void ClearAll() { foreach (var s in all.ToArray()) if (s) Destroy(s.gameObject); all.Clear(); }
-
-        /// 돌아오는 공격이 닿기까지 남은 시간(봇)
-        public static float Arriving(Player p)
-        {
-            float best = 99f;
-            foreach (var s in all) if (s && s.back && s.sunk <= 0f && s.St.link == Rune.ON_RE) best = Mathf.Min(best, Mathf.Max(s.wait + FLY - s.fly, 0f));
-            return best;
-        }
 
         // ───────── 쏘기
 
@@ -99,7 +89,7 @@ namespace Ptc
         static void Make(List<Rune.Step> steps, int i, Vector3 pos, Vector3 d, Enemy e, float k, bool lead, float hold)
         {
             var s = new GameObject("rune").AddComponent<RuneShot>();
-            s.steps = steps; s.at = i; s.coef = s.root = k; s.size = Rune.Size(steps[i]); s.fire = steps[i].atk == Rune.FIRE; s.dir = d; s.target = e; s.lead = lead;
+            s.steps = steps; s.at = i; s.coef = k; s.size = Rune.Size(steps[i]); s.fire = steps[i].atk == Rune.FIRE; s.dir = d; s.target = e; s.lead = lead;
             s.spd = s.fire ? 17f : 27f; s.left = RANGE;
             if (e && Far(e)) { s.spd = 46f; s.left = 90f; }
             s.transform.position = pos;
@@ -109,13 +99,12 @@ namespace Ptc
             if (hold > 0f) { s.grow = hold; s.model.localScale = Vector3.zero; } else s.FireSound();
         }
 
-        /// 받아친 공격을 칼로 쳐서 되날림(n = 받아친 횟수). 노리던 적이 없으면 가까운 적, 아무도 없으면 끝
-        public static void Again(List<Rune.Step> steps, int i, Vector3 from, float root, int n, Enemy e)
+        /// 운반체에 담겼던 공격이 다시 나감. 노릴 적이 없으면 안 나감
+        public static void Again(List<Rune.Step> steps, int i, Vector3 from, float power)
         {
-            if (e == null || e.dead) { var l = Targets(M.player.transform.position, RANGE); if (l.Count == 0) return; e = l[0]; }
-            Make(steps, i, from, (Aim(e) - from).normalized, e, root, true, 0f);
-            var s = all[all.Count - 1]; s.rally = n; s.coef = root * (1f + 0.2f * n); s.spd *= 1f + 0.25f * n;
-            s.size = Mathf.Max(s.size, Mathf.Min(s.size * (1f + 0.3f * n), 3f)); s.model.localScale = Vector3.one * s.size;
+            var l = Targets(M.player.transform.position, RANGE); if (l.Count == 0) return;
+            Make(steps, i, from, (Aim(l[0]) - from).normalized, l[0], power, true, 0f);
+            var s = all[all.Count - 1]; s.last = true; s.spd *= 1.25f;
         }
 
         void FireSound()
@@ -132,7 +121,6 @@ namespace Ptc
             if (dt <= 0f || M == null) return;
             if (M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
             var a = transform.position;
-            if (sunk > 0f) { Sink(dt); return; }
             if (hold > 0f)   // 어깨 위에 떠서 부풀었다가 적을 겨누고 튀어 나감
             {
                 hold -= dt; float g = Mathf.Clamp01(1f - hold / grow);
@@ -183,45 +171,24 @@ namespace Ptc
         /// 나가는 길이 끝남: 귀환이면 돌아서고, 아니면 사라짐
         void Turn()
         {
-            if (!St.back || rally > 0 && Targets(M.player.transform.position, RANGE).Count == 0) { Destroy(gameObject); return; }
+            if (!St.back || last) { Destroy(gameObject); return; }
             back = true; t = 0f; hitSet.Clear();
-            cued = St.link == Rune.ON_RE; wait = wait0 = cued ? rally > 0 ? RISE * 0.7f : RISE : 0.12f; fly = 0f;
-            p0 = transform.position; top = target && Far(target) ? p0 : new Vector3(p0.x, Mathf.Max(p0.y + 0.9f, 2.3f), p0.z);
+            wait = RISE; fly = 0f;
+            p0 = transform.position; top = target && Far(target) ? p0 : p0 + Vector3.up * 0.5f;
             Recolor();
-            if (lead && St.link == Rune.ON_RE)
-            {
-                ringMat = Toon.Unshaded(G.A(MINT, 0f));
-                ring = Toon.AddMat(null, Toon.Torus(0.86f, 1f, 48, 6), ringMat, Vector3.zero, false).transform;
-            }
         }
 
         void Return(Vector3 a, float dt)
         {
-            var p = M.player;
-            float left = wait + FLY - fly;   // 닿기까지 남은 시간
-            if (ring)
+            var home = Nest(M.player); Vector3 b;
+            if (wait > 0f) { wait -= dt; b = Vector3.Lerp(p0, top, 1f - Mathf.Clamp01(wait / RISE)); dir = Vector3.Slerp(dir, (home - b).normalized, 0.5f).normalized; }
+            else   // 옆으로 살짝 휘어 운반체로. 가까워지면 작아져 플레이어와 적의 신호를 가리지 않음
             {
-                float q = Mathf.Clamp01(1f - left / FLY);
-                ring.position = p.transform.position + Vector3.up * 0.09f;
-                ring.localScale = new Vector3(1f, 0.4f, 1f) * Mathf.Lerp(3.2f, 0.8f, q);
-                ringMat.SetColor("_BaseColor", G.A(MINT, wait <= 0f ? 0.6f : 0f));
-            }
-            Vector3 b;
-            if (wait > 0f)   // 적의 머리 위로 떠올라 민트색으로 부풂
-            {
-                wait -= dt; float g = Mathf.Clamp01(1f - wait / wait0);
-                b = Vector3.Lerp(p0, top, 1f - (1f - g) * (1f - g)); model.localScale = Vector3.one * size * Mathf.Lerp(1f, BackK, g);
-                dir = Vector3.Slerp(dir, (p.Chest - b).normalized, g).normalized;
-                if (wait <= 0f && cued && lead) { CartoonFx.Cue(b, MINT, Far(target) ? 2.3f : 0.75f, true); Sfx.Play("glint", 1.28f, -1f); }   // 적의 공격과 같은 0.5초 전 신호. 적의 신호보다 한 단계 약하게(사용자 2026-12-28)
-            }
-            else   // 옆으로 휘어 들어와 플레이어 몸에 가리지 않음
-            {
-                fly += dt; float u = Mathf.Clamp01(fly / FLY);
-                var r = M.cam.transform.right; var end = p.Chest + r * side * 0.55f + Vector3.up * 0.15f; var mid = Vector3.Lerp(top, end, 0.55f) + r * side * 2.3f + Vector3.up * 0.9f;
-                b = Vector3.Lerp(Vector3.Lerp(top, mid, u), Vector3.Lerp(mid, end, u), u);
+                fly += dt; float u = Mathf.Clamp01(fly / FLY); var mid = Vector3.Lerp(top, home, 0.5f) + M.cam.transform.right * side * 1.2f + Vector3.up * 0.4f;
+                b = Vector3.Lerp(Vector3.Lerp(top, mid, u), Vector3.Lerp(mid, home, u), u);
                 if ((b - a).sqrMagnitude > 1e-5f) dir = (b - a).normalized;
-                if (cued && left < CATCH_T && (p.ParryActive || p.ChargedActive)) { Caught(p); return; }
-                if (left <= (cued ? -0.06f : 0f)) { Fx.Burst(a, MINT, 8, 4f, 0.05f, 0.3f); Destroy(gameObject); return; }
+                model.localScale = Vector3.one * Mathf.Lerp(size, 0.35f, u);
+                if (u >= 1f) { if (St.link == Rune.ON_RE && at + 1 < steps.Count) Carrier.Store(steps, at, coef, lead); Destroy(gameObject); return; }
             }
             transform.position = b; Look(dt);
             foreach (var e in M.enemies.ToArray())
@@ -230,7 +197,7 @@ namespace Ptc
                 hitSet.Add(e);
                 if (!Hit(e, fire ? DMG_FIRE : DMG_SWORD, coef * BACK_K, MINT, dir)) continue;
                 CartoonFx.Star(Aim(e), 1.2f, 0.26f, 8, Fx.C_WHITE, MINT, MINT_D, 1);
-                if (wait > 0f) Feel(Aim(e), coef * BACK_K); else Sfx.Play("hit_enemy", 1.15f, -5f);   // 날아오는 중에는 멈칫이 없음(패링 박자가 흔들리지 않게)
+                Sfx.Play("hit_enemy", 1.15f, -5f);
             }
         }
 
@@ -241,26 +208,6 @@ namespace Ptc
             var c = G.Flat(e.transform.position); a = G.Flat(a); b = G.Flat(b); var ab = b - a;
             float u = Mathf.Clamp01(Vector3.Dot(c - a, ab) / Mathf.Max(ab.sqrMagnitude, 1e-4f));
             return (c - (a + ab * u)).magnitude < 0.4f * size + e.radius;
-        }
-
-        /// 돌아온 공격을 다시 패링: 뒤 연결만 엶. 강화 평타 · 회전베기 · 유물 보상은 없음
-        void Caught(Player p)
-        {
-            p.RuneCaught(); M.stats["rune_re"]++; Rune.firedAt = Time.unscaledTime;
-            if (M.botOn) Debug.Log("PTC_RUNE re-parry");
-            if (at + 1 < steps.Count) RuneCatch.Add(p, steps, at + 1, root, rally + 1, target, p.Chest + G.Flat(transform.position - p.Chest).normalized * 0.7f);
-            sunk = 1f; if (ring) Destroy(ring.gameObject);
-        }
-
-        /// 받아친 공격이 작아지며 칼끝으로 빨려 듦
-        void Sink(float dt)
-        {
-            sunk -= dt / (RuneCatch.GATHER * 0.55f);
-            if (sunk <= 0f) { Destroy(gameObject); return; }
-            var to = RuneCatch.Point(M.player) - transform.position;
-            transform.position += to * (1f - sunk) * (1f - sunk);
-            if (to.sqrMagnitude > 0.001f) dir = to.normalized;
-            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, BackK, sunk);
         }
 
         /// 약한 공격(검격 룬)은 모습도 작게: 자주 터져서 적의 공격 신호를 가리지 않도록
@@ -320,6 +267,6 @@ namespace Ptc
             else M.HitFeel(Mathf.Lerp(0.05f, 0.32f, w) * (chain ? 0.5f : 1f), Mathf.Lerp(0f, 0.09f, w) * (chain ? 0.35f : 1f));
         }
 
-        void OnDestroy() { all.Remove(this); if (trail != null) CartoonFx.Drop(trail); if (ring) Destroy(ring.gameObject); if (ringMat) Destroy(ringMat); }
+        void OnDestroy() { all.Remove(this); if (trail != null) CartoonFx.Drop(trail); }
     }
 }

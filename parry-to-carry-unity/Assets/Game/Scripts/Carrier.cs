@@ -1,9 +1,10 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Ptc
 {
     /// 운반체 「오리진」: 플레이어 오른쪽 옆을 떠다니는 기계 구체. 룬은 여기서 나감(사용자 2026-12-28 「기계처럼, 구체형으로」).
-    /// 평소에는 살짝 늦게 따라오며 둥실거리고, 룬이 시작되면 껍데기가 벌어지며 공격 색으로 달아올랐다가 쏘면서 뒤로 튕김. 능력 · 강화는 아직 없음.
+    /// 평소에는 살짝 늦게 따라오며 둥실거리고, 룬이 시작되면 껍데기가 벌어지며 공격 색으로 달아올랐다가 쏘면서 뒤로 튕김. 돌아온 공격을 담아 두면 그 공격 색의 작은 구슬이 둘레를 돎(많이 담길수록 큼). 능력 · 강화는 아직 없음.
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class Carrier : MonoBehaviour
     {
@@ -19,6 +20,35 @@ namespace Ptc
 
         /// 떠 있을 자리
         public static Vector3 Spot(Player p) => p.transform.position + Vector3.up * 1.55f + Vector3.Cross(Vector3.up, p.Forward) * 1.05f - p.Forward * 0.15f;
+
+        // ───────── 담기(귀환 + 「다음 패링 시」, 사용자 2026-12-28)
+
+        static List<Rune.Step> held; static int heldAt; public static float Held { get; private set; }
+        Transform orb; float orbS, orbA;
+
+        /// 돌아온 공격 steps[at]을 담음. 여러 번 담으면 위력이 쌓임(HOLD_MAX까지. 한 번에 더 센 것은 그대로)
+        public static void Store(List<Rune.Step> steps, int at, float power, bool sound)
+        {
+            if (!I) return;
+            Held = steps == held && at == heldAt ? Mathf.Max(power, Mathf.Max(Held, Mathf.Min(Held + power, RuneShot.HOLD_MAX))) : power; held = steps; heldAt = at;
+            var c = Rune.LIST[steps[at].atk].color;
+            if (I.orb) Destroy(I.orb.gameObject);
+            I.orb = Toon.Add(I.transform, Toon.Sphere(0.1f, 12), c, Vector3.zero, true, 1.4f).transform; I.kick = Mathf.Max(I.kick, 0.35f); I.orbS *= 0.6f;
+            if (sound) Sfx.Play("rune_gather", 1.5f + 0.4f * Held, -9f);
+        }
+
+        public static void Drop() { held = null; Held = 0f; if (I && I.orb) Destroy(I.orb.gameObject); }
+
+        /// 적의 공격을 패링함: 담긴 공격이 뒤 룬과 함께 터짐
+        public static void Release(Player p)
+        {
+            if (!I || held == null) return;
+            var s = held; int i = heldAt, ep = Rune.epoch; float k = Held; var from = I.transform.position; var c = Rune.LIST[s[i + 1].atk].color; Drop();
+            M.stats["rune_re"]++; Rune.firedAt = Time.unscaledTime; if (M.botOn) Debug.Log("PTC_RUNE release " + k.ToString("0.00"));
+            RuneShot.CastFx(from, c); Fire(c, 0.13f); Sfx.Play("rune_burst", 1.15f, -5f + 4f * Mathf.Min(k, 1f));
+            RuneShot.Launch(s, i + 1, from, null, k * RuneShot.RE_K, true);
+            Tw.Run(M, 0.01f, null, () => { if (Rune.epoch == ep && I) RuneShot.Again(s, i, I.transform.position, k * RuneShot.BALL_K); }, 0.24f);
+        }
 
         /// 룬이 시작됨: wait초 달아올랐다가 쏨
         public static void Fire(Color c, float wait) { if (!I) return; I.tint = c; I.chargeT = 0f; I.chargeDur = Mathf.Max(wait, 0.01f); }
@@ -40,6 +70,12 @@ namespace Ptc
                 if (k >= 1f) { chargeT = -1f; kick = 1f; }
             }
             else now = Color.Lerp(now, SKY, G.Damp(3f, dt));
+            if (orb)
+            {
+                orbA += dt * 3.4f; orbS = Mathf.Lerp(orbS, 0.55f + 0.75f * Mathf.Clamp01(Held / RuneShot.HOLD_MAX), G.Damp(12f, dt));
+                orb.localPosition = new Vector3(Mathf.Cos(orbA) * 0.44f, 0.08f * Mathf.Sin(orbA * 2f), Mathf.Sin(orbA) * 0.44f); orb.localScale = Vector3.one * orbS;
+                if (orb.gameObject.activeSelf != on) orb.gameObject.SetActive(on);
+            }
             kick = Mathf.MoveTowards(kick, 0f, dt * 4.5f);
             open = Mathf.Lerp(open, Mathf.Max(wide, kick * 0.6f), G.Damp(26f, dt));
             top.localPosition = Vector3.up * 0.07f * open; bot.localPosition = Vector3.down * 0.07f * open;

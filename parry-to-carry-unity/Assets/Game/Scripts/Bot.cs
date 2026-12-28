@@ -121,7 +121,6 @@ namespace Ptc
             }
             I = this;
             if (BlueThink(M, p)) return;
-            if (Rune.On && !p.botHold && (threat == null || tRemain > 0.4f || tRemain < 0.25f && threat.Telegraphing) && RuneShot.Arriving(p) < 0.12f && (!p.parryOn || p.parryHit)) p.PressParry();   // 돌아오는 룬 공격. 적의 공격과 겹치면 한 번에 둘 다 받을 수 있을 때만
             if (BossSpecial(M, p)) return;
             if (human) HumanPress(M, p);
             if (SandThink(M, p, threat)) return;

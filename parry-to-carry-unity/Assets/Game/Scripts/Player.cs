@@ -790,7 +790,6 @@ namespace Ptc
         }
 
         /// 돌아온 룬 공격을 받아 냄: 헛친 패링으로 치지 않을 뿐, 강화 평타 같은 패링 보상은 없음
-        public void RuneCaught() { parryHit = true; parryCd = 0f; squash = 0.08f; }
 
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
