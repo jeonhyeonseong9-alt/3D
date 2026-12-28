@@ -206,7 +206,7 @@ namespace Ptc
             if (mid && (Sand && (st.id == "tomb" || st.id == "temple" || st.id == "cat" || st.id == "gold") || st.id == "crypt" || st.id == "arena" || st.id == "library" || st.id == "throne" || st.id == "moon")) Medallion(m, c, st.id == "arena" ? 5.2f : 2.7f, st, r);
             else if (mid && Sand) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "lotus" ? G.C("2f8f86") : G.C("b4532e"), r);
             else if (mid && (st.id == "prison" || st.id == "crystal" || st.id == "mushroom")) Rug(m, c, r.Range(-24f, 24f), 4.6f, 3f, st.id == "prison" ? G.C("5f5fdc") : st.id == "crystal" ? G.C("7a5ae2") : G.C("6c56de"), r);
-            int planksN = st.id == "arena" ? 3 : 2, done = 0; var used = new List<Vector3> { c };
+            int planksN = st.id == "arena" ? 3 : 2, done = D.shape == "lobby" ? 99 : 0; var used = new List<Vector3> { c };
             foreach (var q in cells)
             {
                 if (done >= planksN + 2) break; if (D.Openness(q) < 9 || !PropCell(q)) continue; var p = D.Center(q) + V(r.Range(-0.5f, 0.5f), 0, r.Range(-0.5f, 0.5f)); bool ok = true; foreach (var u in used) if ((u - p).magnitude < 4f) ok = false; if (!ok) continue; used.Add(p); done++;
@@ -312,7 +312,7 @@ namespace Ptc
                 float x = i == 0 ? -1.12f : 1.12f; var ey = Toon.AddMat(gt, Toon.Sphere(0.16f, 14), eyeMat, V(x * 0.96f, 3.7f, -0.76f), false); ey.transform.localScale = V(0.8f, 1.25f, 0.6f); gateExtra.Add(ey.gameObject);
                 var lid = new MapMesh { ink = 0.024f }; lid.col = s3; lid.Lathe(Vector3.zero, 16, new[] { 0.5f, 0f, 0.49f, 0.12f, 0.4f, 0.3f, 0.24f, 0.42f, 0.001f, 0.48f }, 0f, 0, 0.72f); var lt = new GameObject("lid").transform; lt.SetParent(gt, false); lt.localPosition = V(x, 3.62f, -0.56f); lt.localRotation = Quaternion.Euler(-38f, 0, 0); lid.Bake(lt, "lidMesh", pm, false, false); gateLids[i] = lt;
             }
-            var lab = Label3.Make("다음 층", G.C("f0eaff"), 58); lab.transform.SetParent(gt, false); lab.transform.localPosition = V(0, 2.3f, -0.9f); lab.transform.localRotation = Quaternion.Euler(0, 0, 2f); lab.NoDepthTest = false; lab.enabled = false;   // 간판 글자: 카메라를 따라 돌지 않음
+            var lab = Label3.Make(Town ? "던전" : "다음 층", G.C("f0eaff"), 58); lab.transform.SetParent(gt, false); lab.transform.localPosition = V(0, 2.3f, -0.9f); lab.transform.localRotation = Quaternion.Euler(0, 0, 2f); lab.NoDepthTest = false; lab.enabled = false;   // 간판 글자: 카메라를 따라 돌지 않음
             gateExtra.Add(lab.gameObject); gateExtra.Add(portal.gameObject);
             gateCol = Solid(face + V(0, 1.5f, -0.3f), V(3f, 3f, 0.3f), 0, "gateCol"); foreach (float x in new[] { -2f, 2f }) Solid(face + V(x, 1.5f, -0.55f), V(1.1f, 3f, 1.25f), BARS_LAYER, "gateJaw");
         }

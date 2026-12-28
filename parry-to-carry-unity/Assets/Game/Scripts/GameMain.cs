@@ -84,7 +84,7 @@ namespace Ptc
             runeEdit = RuneEditor.Create(this);
             gameObject.AddComponent<Bot>();
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ptcbot") >= 0) botOn = true;
-            StartRun();
+            EnterLobby();
         }
 
         // ───────── 환경
@@ -165,7 +165,7 @@ namespace Ptc
         public Dungeon D => level ? level.D : null;
         public bool prepDone;
         float introT;
-        bool moving;   // 층을 옮기는 중(화면 어두워짐)
+        bool moving; public bool Moving => moving;   // 층을 옮기는 중(화면 어두워짐)
 
         public static int StageOf(int f) => (f - 1) / FLOORS_PER_STAGE + 1;
         public static int SubOf(int f) => (f - 1) % FLOORS_PER_STAGE + 1;
@@ -184,38 +184,26 @@ namespace Ptc
         public bool pickAllRunes;   // 기본 검: 룬 11종을 두 개씩 들고 출발(시험용)
         public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
 
+        /// 시험용 출발: 층 · 계열 · 각인 · 룬을 마음대로 골라 바로 시작(로비의 시험용 책상 · 봇 시험). 기록하지 않음
         public void StartRun(int startFloor = -1)
-        { templeAt = Random.Range(0, 4);
+        {
             if (startFloor > 0) pickFloor = startFloor;
-            startFloor = pickFloor;
-            foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
-            equipped.Clear();   // 쓰러지면 유물을 모두 잃음
-            lineage = null; engr.Clear(); resCount = 0; engrFloor = -1; huddle = false;   // 계열 · 각인도 모두 잃음
-            Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
-            Clock.ResetRun();
-            Flow.ResetRun();
-            Rune.ResetRun();
-            player.ApplyLineageLook(null);
-            CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
-            slotsOpen = 0;
-            player.ResetState();
-            hud.HideDead();
-            floor = startFloor;
+            ResetRun();
+            testRun = true; moving = false;
+            floor = pickFloor;
             EnterFloor();
-            OpenLineagePick();   // 출발: 계열 고르기(고르는 동안 멈춤)
+            OpenLineagePick();   // 고르는 동안 멈춤
         }
 
         // ───────── 계열 · 각인 · 공명(기획서 「계열과 각인」, T-008)
 
         public string lineage;                              // 이번 판의 계열(Lineage.ECHO 등)
-        public readonly List<string> engr = new List<string>();   // 얻은 각인
+        public readonly List<string> engr = new List<string>();   // 켜진 각인(숙련도로 연 것)
         public int resCount;                                // 공명파: 지난 공명파 뒤 패링 수
-        int engrFloor = -1;                                 // 각인 카드가 나온 층(한 층에 한 번)
-        public const float ENGR_CHANCE = 0.35f;
         public bool HasEngr(string id) => engr.Contains(id);
         public bool Resonance => lineage != null && engr.Count >= Lineage.RES_NEED;
 
-        /// 출발: 계열 4개 중 하나, 또는 계열 없이 기본 검(사용자 2026-12-28)
+        /// 시험용 출발 카드: 계열 하나, 또는 계열 없이 기본 검
         void OpenLineagePick()
         {
             var cs = new List<RelicPick.CardInfo>();
@@ -246,87 +234,16 @@ namespace Ptc
                 new RelicPick.Stepper { row = 1, label = "혈인 스택", value = () => $"{pickStacks}/{Blood.STACK_MAX}",
                     step = d => pickStacks = Mathf.Clamp(pickStacks + d, 0, Blood.STACK_MAX - 1) },
             });
-            pick.OpenCards("계열을 고르세요", "고른 계열의 기본 규칙이 바로 켜집니다. 쓰러지면 처음부터 다시 고릅니다", cs, i =>
+            pick.OpenCards("시험용 출발", "잠긴 계열도 고를 수 있습니다  ·  퀘스트와 숙련도는 쌓이지 않습니다", cs, i =>
             {
                 if (pickFloor != floor) { floor = pickFloor; EnterFloor(); }   // 출발 층을 바꿨으면 그 층에서 시작
-                if (i >= Lineage.ORDER.Length)   // 기본 검: 계열 없음(각인 · 혈인 시험 설정은 무시)
-                {
-                    lineage = null;
-                    player.ApplyLineageLook(null);
-                    Rune.Begin(pickAllRunes);
-                    hud.Banner("기본 검", Rune.Tell(Rune.now), plain, 1.6f);
-                    if (!botOn) Tw.Run(this, 0.01f, null, () => runeEdit.Open(), 0f, true);   // 처음 한 번은 줄을 보여 줌
-                    if (botOn) Debug.Log("PTC_ENGR lineage=basic");
-                    return;
-                }
-                lineage = Lineage.ORDER[i];
-                var li = Lineage.LIST[lineage];
-                for (int n = 0; n < Mathf.Min(pickEngr, li.engr.Length); n++) if (!engr.Contains(li.engr[n])) engr.Add(li.engr[n]);   // 목록 앞에서부터
-                if (lineage == Lineage.BLOOD) { Blood.uses = pickUses; Blood.stacks = Blood.uses >= Blood.USES_MAX ? 0 : pickStacks; }
-                player.ApplyLineageLook(lineage);
-                if (lineage == Lineage.BLOOD) player.ApplyBloodLook(false);
-                hud.Banner(li.name, li.role, li.color, 1.2f);
-                if (botOn) Debug.Log($"PTC_ENGR lineage={lineage}");
+                string lin = i < Lineage.ORDER.Length ? Lineage.ORDER[i] : null;
+                Equip(lin, lin == null ? null : new List<string>(Lineage.LIST[lin].engr).GetRange(0, Mathf.Min(pickEngr, Lineage.LIST[lin].engr.Length)), pickAllRunes);   // 각인은 목록 앞에서부터
             }, steps);
             pick.botPrefer = botLineage == Lineage.BASIC ? Lineage.ORDER.Length : botLineage != null ? System.Array.IndexOf(Lineage.ORDER, botLineage) : -1;   // 봇 테스트: 고를 계열을 정할 수 있음
         }
 
-        static bool EngrFloorOk(int f) => StageOf(f) <= 2 && SubOf(f) < FLOORS_PER_STAGE;   // 1-1~2-5(보스 층 제외)
-
-        /// 이번 층 상자에서 각인 카드를 보여 줄지: 35%. 확정: 스테이지 1층(1-1 · 2-1)이거나, 남은 층 수(지금 층 포함) ≤ 남은 각인 수
-        bool EngrOffer(out bool forced)
-        {
-            forced = false;
-            var li = Lineage.Of(lineage);
-            if (li == null || li.engr.Length == 0 || !EngrFloorOk(floor) || engrFloor == floor) return false;
-            int left = li.engr.Length - engr.Count;
-            if (left <= 0) return false;
-            int floorsLeft = 0;
-            for (int f = floor; f < FLOORS_PER_STAGE * 2; f++) if (EngrFloorOk(f)) floorsLeft++;
-            forced = floorsLeft <= left || SubOf(floor) == 1;
-            return forced || Random.value < ENGR_CHANCE;
-        }
-
-        /// 각인 카드 3장(남은 각인이 3개보다 적으면 빈칸은 회복 카드, 확정 층에서는 남은 각인만)
-        void OpenEngrPick(bool forced)
-        {
-            engrFloor = floor;
-            var li = Lineage.LIST[lineage];
-            var pool = new List<string>();
-            foreach (var e in li.engr) if (!engr.Contains(e)) pool.Add(e);
-            for (int i = pool.Count - 1; i > 0; i--) { int j = Random.Range(0, i + 1); (pool[i], pool[j]) = (pool[j], pool[i]); }
-            var offer = pool.GetRange(0, Mathf.Min(3, pool.Count));
-            if (!forced) while (offer.Count < 3) offer.Add(Lineage.HEAL_CARD);
-            var cs = new List<RelicPick.CardInfo>();
-            foreach (var id in offer)
-            {
-                if (id == Lineage.HEAL_CARD) cs.Add(new RelicPick.CardInfo { kind = "회복", name = "하트 +1", emblem = "heal", color = G.C("ff7a9a"), desc = "잃은 하트를 한 칸 채웁니다." });
-                else cs.Add(new RelicPick.CardInfo { kind = $"{li.name} 각인", name = Lineage.ENGR[id].name, emblem = lineage, color = li.color, desc = Lineage.ENGR[id].desc });
-            }
-            int have = engr.Count;
-            string sub = $"각인 {have}/{li.engr.Length}  ·  {Lineage.RES_NEED}개를 모으면 「{li.resName}」 공명이 열립니다";
-            pick.OpenCards("각인 하나를 고르세요", sub, cs, i =>
-            {
-                var id = offer[i];
-                if (id == Lineage.HEAL_CARD)
-                {
-                    player.Heal(Player.HEART);
-                    Sfx.Play("heal");
-                    hud.Banner("회복", "하트 +1", G.C("ff7a9a"), 0.9f);
-                }
-                else
-                {
-                    engr.Add(id);
-                    stats["engr"]++;
-                    Sfx.Play("glint", 1.2f);
-                    if (engr.Count == Lineage.RES_NEED) { resCount = 0; hud.Banner($"공명 「{li.resName}」", li.resonance, li.color, 2.2f); Sfx.Play("bell", 1.1f, -3f); }
-                    else hud.Banner(Lineage.ENGR[id].name, $"{li.name} 각인 {engr.Count}/{li.engr.Length}", li.color, 1.2f);
-                }
-                if (botOn) Debug.Log($"PTC_ENGR floor={FloorName(floor)} forced={forced} offer={string.Join(",", offer)} pick={id} have={string.Join(",", engr)}");
-            });
-        }
-
-        /// 기본 검: 룬 3장 중 1장 + 하트 1칸. 고르고 나면(전투 밖이면) 편집창이 열림
+        /// 룬 3장 중 1장 + 하트 1칸. 고르고 나면(전투 밖이면) 편집창이 열림
         void OpenRunePick()
         {
             var offer = Rune.Offer();
@@ -343,7 +260,7 @@ namespace Ptc
             });
         }
 
-        // ───────── 상자: 회복 물약(하트 +2). 1-1~2-5(보스 층 제외)는 35% 확률로 대신 각인 카드 3장 중 1장(확정 규칙 포함).
+        // ───────── 상자: 룬 3장 중 1장 + 하트 1칸(어떤 검이든). 보스 층 상자는 회복 물약(하트 +2).
 
         void OpenChest()
         {
@@ -356,13 +273,6 @@ namespace Ptc
                 stats["chests"]++;
                 Fx.Burst(top, G.C("cfc6ff"), 24, 4f, 0.08f);
                 OpenRunePick();
-                return;
-            }
-            if (EngrOffer(out bool forced))
-            {
-                stats["chests"]++;
-                Fx.Burst(top, Lineage.ColorOf(lineage), 24, 4f, 0.08f);
-                OpenEngrPick(forced);
                 return;
             }
             player.Heal(2 * Player.HEART);
@@ -393,7 +303,8 @@ namespace Ptc
             hud.Banner($"{Relics.TYPE_NAME[Relics.TypeOf(id)]} 유물 · {Relics.NameOf(id)}", Relics.LIST[id].desc, col, 2.4f);
         }
 
-        void EnterFloor()
+        /// 앞 층(또는 로비)을 치움
+        void ClearFloor()
         {
             foreach (var e in enemies) if (e) Destroy(e.gameObject);
             enemies.Clear();
@@ -420,11 +331,18 @@ namespace Ptc
                 level.gameObject.SetActive(false); Destroy(level.gameObject);
                 Tw.Run(null, 0.05f, null, () => Resources.UnloadUnusedAssets(), 0f, true);   // 앞 층의 메시 · 재질을 비움(안 비우면 층마다 약 30MB씩 쌓임). 화면이 어두울 때라 멈칫이 안 보임
             }
-            var rng = new Rng(Random.Range(1, int.MaxValue));
-            var d = new Dungeon();
             boss = null;
             bossReward = false;
+        }
+
+        void EnterFloor()
+        {
+            ClearFloor();
+            floorHurt = stats["hurt"];
+            var rng = new Rng(Random.Range(1, int.MaxValue));
+            var d = new Dungeon();
             d.Generate(rng, !IsDuelFloor ? StageOf(floor) == 2 ? Dungeon.TEMPLES[(templeAt + SubOf(floor) - (SubOf(floor) > 3 ? 2 : 1)) % 4] : "" : StageOf(floor) == 2 ? (IsEliteFloor ? "hall" : "god") : "arena", RoomsFor(floor));
+            Level.Town = false;
             Level.Sand = StageOf(floor) >= 2;   // 2스테이지부터 모래빛 피라미드
             Level.Hall = StageOf(floor) == 2 && IsDuelFloor ? (IsEliteFloor ? 1 : 2) : 0;   // 세트 · 라메스의 신전 광장
             level = Level.Build(d, rng);
@@ -650,6 +568,7 @@ namespace Ptc
         public void OnBossDefeated(BigFoe b)
         {
             stats["bosses"]++;
+            Progress.Add(IsEliteFloor ? Progress.SET : StageOf(floor) == 1 ? Progress.NOKTA : Progress.RAMES);
             bossReward = true; blueOn = false;
             hud.Banner($"{b.Title} 격파!", "", b.TitleCol, 1.6f);
             if (botOn) Debug.Log($"PTC_BOSS defeated patterns={string.Join(",", b.patternLog)} heavy={b.heavyParried}");
@@ -709,6 +628,7 @@ namespace Ptc
 
         void RoomCleared()
         {
+            CountFloor();
             state = "cleared";
             level.OpenGate();
             if (player.Heal(Player.HEART)) Sfx.Play("heal", 1f, -4f);
@@ -747,6 +667,7 @@ namespace Ptc
             if (!Paused) UpdateFinisher(Mathf.Min(rd, 0.1f));
             if (level == null) return;
             if (introT > 0f) introT -= dt;
+            if (state == "lobby") { UpdateLobby(); return; }
             if (state == "play" || state == "cleared")
             {
                 enemies.RemoveAll(e => e == null);
@@ -903,7 +824,7 @@ namespace Ptc
                 camYaw += d.x * 0.0035f * Settings.sens;
                 camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, 0.5f);
             }
-            if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") StartRun();
+            if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") { if (testRun) StartRun(); else EnterLobby(); }
             if (kb != null && kb.tabKey.wasPressedThisFrame && Rune.On && state != "dead")
             {
                 if (Rune.CanEdit) runeEdit.Open();
@@ -1062,7 +983,8 @@ namespace Ptc
         public void OnParry(Vector3 pos, bool charged, bool evade = false)
         {
             stats["parry"]++;
-            if (charged && !evade) stats["parry_charged"]++;
+            Progress.Add(Progress.PARRY);
+            if (charged && !evade) { stats["parry_charged"]++; Progress.Add(Progress.CHARGED); }
             Sfx.Play("clash", Random.Range(0.96f, 1.06f), 1f);
             // 혈인 피로 물든 뒤에는 플레이어 이펙트가 검붉은색(Blood.Tint). 적 신호 색은 그대로.
             CartoonFx.Parry(pos, charged);   // 패링 = 노랑 별 · 분홍 고리, 차징 = 회전베기와 같은 하늘 · 보라 · 분홍
@@ -1106,6 +1028,7 @@ namespace Ptc
 
         void PlayerDied()
         {
+            Progress.Save();   // 져도 싸운 만큼 남음
             state = "dead";
             Clock.EndStop();
             Flow.EnterFloor();
@@ -1120,6 +1043,7 @@ namespace Ptc
         public void OnEnemyDown(Enemy g)
         {
             stats["kills"]++;
+            Progress.AddXp(Progress.XP_KILL);
             AddShake(0.25f);
         }
 

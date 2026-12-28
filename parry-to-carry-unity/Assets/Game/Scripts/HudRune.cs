@@ -3,7 +3,7 @@ using UnityEngine.UI;
 
 namespace Ptc
 {
-    /// 전투 화면의 룬 줄(오른쪽 위, 기본 검일 때만): 끼운 6칸을 작게. 줄이 시작되면 왼쪽부터 차례로 밝아짐.
+    /// 전투 화면의 룬 줄(오른쪽 위): 끼운 6칸을 작게. 줄이 시작되면 왼쪽부터 차례로 밝아짐.
     public partial class Hud
     {
         readonly RectTransform[] runeTiles = new RectTransform[Rune.SLOTS];

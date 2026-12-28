@@ -21,8 +21,8 @@ namespace Ptc
         }
         static readonly Color AMB_V = G.C("949ff8") * 0.66f, FOG_V = G.C("403a90"), AMB_S = G.C("e6c49a") * 0.58f, FOG_S = G.C("a67f50");
         static readonly Color AMB_H1 = G.C("e0ab98") * 0.55f, AMB_H2 = G.C("e2bd92") * 0.56f, FOG_H1 = G.C("6e3a34"), FOG_H2 = G.C("8f6234");
-        public static Color AMB => Hall == 1 ? AMB_H1 : Hall == 2 ? AMB_H2 : Sand ? AMB_S : AMB_V;
-        public static Color FOG => Hall == 1 ? FOG_H1 : Hall == 2 ? FOG_H2 : Sand ? FOG_S : FOG_V;
+        public static Color AMB => Town ? AMB_T : Hall == 1 ? AMB_H1 : Hall == 2 ? AMB_H2 : Sand ? AMB_S : AMB_V;
+        public static Color FOG => Town ? FOG_T : Hall == 1 ? FOG_H1 : Hall == 2 ? FOG_H2 : Sand ? FOG_S : FOG_V;
         const float BASE_Y = -1.35f, MIST_Y = -8.4f, DEEP_Y = -9f, CHAMFER = 1f, WALL_T = 0.9f, EDGE_T = 0.6f;
         // BASE_Y 기둥 · 석상의 밑돌이 놓이는 높이, MIST_Y 안개 바닥 층, DEEP_Y 안개에 잠긴 돌의 밑동 끝
         const int R_CORR = -1, R_PREP = -2, R_CHEST = -3, R_DOOR = -4;
@@ -59,6 +59,7 @@ namespace Ptc
         void BuildMap(Rng rng0)
         {
             var rng = new Rng(rng0.Randi());
+            if (Town) { BuildTown(rng); return; }
             planks = new MapMesh(); Use(0);
             Trace();
             MakeCtl();
@@ -270,7 +271,7 @@ namespace Ptc
             styles[R_CORR] = MapStyle.Get("bridge"); styles[R_PREP] = MapStyle.Get("prep"); styles[R_DOOR] = styles[R_PREP]; styles[R_CHEST] = MapStyle.Get("vault");
             var bag = new List<string>(Sand ? MapStyle.SAND_ROOMS : MapStyle.ROOMS); rng.Shuffle(bag);
             if (TestThemes != null) for (int i = TestThemes.Length - 1; i >= 0; i--) { bag.Remove(TestThemes[i]); bag.Insert(0, TestThemes[i]); }
-            for (int i = 0; i < D.rooms.Count; i++) styles[i] = MapStyle.Get(D.rooms[i].shape == "arena" ? "arena" : bag[i % bag.Count]);
+            for (int i = 0; i < D.rooms.Count; i++) styles[i] = MapStyle.Get(D.rooms[i].shape == "arena" ? "arena" : D.rooms[i].shape == "lobby" ? "throne" : bag[i % bag.Count]);
             foreach (var s in styles.Values)
             {
                 if (s.floorMat) continue;
@@ -941,7 +942,7 @@ namespace Ptc
         void MapTick(GameMain gm)
         {
             var c = gm.cam.transform; sky.position = c.position; var f = G.Flat(c.forward).normalized; var p = gm.player.transform.position; var head = p + UP * 1.1f; var to = c.position - head;
-            bool cut = CutWalls && (!D.IsFloor(c.position) || Region(D.CellOf(c.position)) != Region(D.CellOf(p)) || Physics.SphereCast(head, 0.35f, to.normalized, out _, to.magnitude, GameMain.WALL_MASK, QueryTriggerInteraction.Ignore)
+            bool cut = CutWalls && !Town && (!D.IsFloor(c.position) || Region(D.CellOf(c.position)) != Region(D.CellOf(p)) || Physics.SphereCast(head, 0.35f, to.normalized, out _, to.magnitude, GameMain.WALL_MASK, QueryTriggerInteraction.Ignore)
                 || Physics.Linecast(c.position, head, GameMain.WALL_MASK, QueryTriggerInteraction.Ignore) || PostBetween(p, c.position));   // 벽에 바짝 붙으면 공 모양 검사가 그 벽을 놓쳐서 반대쪽에서도 봄
             if (FoeHidden(gm, p, c.position, f)) cut |= CutWalls;
             if (cut) cutHold = 0.2f; else if ((cutHold -= Time.unscaledDeltaTime) > 0f) cut = CutWalls;   // 경계에서 깜빡이지 않게 잠깐 유지
@@ -966,7 +967,7 @@ namespace Ptc
             if (sun) { sun.intensity = Mathf.Lerp(sun.intensity, 0.4f, k); sun.color = Color.Lerp(G.C("fff0cf"), G.C("b9a8ff"), 0.8f * k); }
         }
         public void MoodTo(float e, float rd) { MoodTo(e); EclipseTo(rd); }
-        void MoodTo(float e) { Shader.SetGlobalFloat("_PtcMood", e); Shader.SetGlobalVector("_PtcLit", Vector4.Lerp(LIT, new Vector4(LIT.x + 0.22f, LIT.y * 1.1f, LIT.z, LIT.w), e)); if (sun) sun.intensity = Mathf.Lerp(SUN_I, 0.62f, e); }
+        void MoodTo(float e) { Shader.SetGlobalFloat("_PtcMood", e); var lit = LitNow; Shader.SetGlobalVector("_PtcLit", Vector4.Lerp(lit, new Vector4(lit.x + 0.22f, lit.y * 1.1f, lit.z, lit.w), e)); if (sun) sun.intensity = Mathf.Lerp(SUN_I, 0.62f, e); }
 
         public static Vector2 HAZE = new Vector2(10f, 0.042f);   // 먼 곳을 가리는 안개: 시작 거리(m) · 짙어지는 빠르기(20m 16%, 30m 51%, 40m 80%, 50m 94%)
         public static Vector4 TONE = new Vector4(1.5f, 0.43f, 0.76f, 0f);   // 지도 바탕색의 짙기 · 밝기

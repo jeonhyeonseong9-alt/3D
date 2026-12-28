@@ -125,16 +125,14 @@ namespace Ptc
         /// 함정 예고가 뜬 동안 새 공격 차례를 잠깐 미룸
         public void HoldTokens(float s) => tokenGap = Mathf.Max(tokenGap, Mathf.Min(s - 0.5f, 1.2f));
 
-        // ───────── 정예 세트의 보상: 각인 카드 확정(3장 중 1장). 물약은 출구 앞 상자에서.
+        // ───────── 정예 세트의 보상: 룬 카드(3장 중 1장). 물약은 출구 앞 상자에서.
 
         void EliteReward()
         {
-            engrFloor = floor;   // 상자를 먼저 열어도 각인이 두 번 나오지 않고 늘 물약
             Tw.Run(this, 0.01f, null, () =>
             {
                 if (state == "dead") return;
-                bossReward = false; if (Rune.On) { OpenRunePick(); return; } var li = Lineage.Of(lineage); if (li == null || engr.Count >= li.engr.Length) return;
-                OpenEngrPick(true);
+                bossReward = false; OpenRunePick();
             }, 1.8f, true);
         }
 

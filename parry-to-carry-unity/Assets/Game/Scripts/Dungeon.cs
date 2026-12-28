@@ -211,6 +211,21 @@ namespace Ptc
             origin = new Vector2(-gw * C * 0.5f, -gh * C * 0.5f);
         }
 
+        /// 로비: 준비방 없이 둥근 마을 광장 하나(26 × 22m, 겉모습은 MapTown)
+        public void GenerateLobby()
+        {
+            fields.Clear(); rooms.Clear(); links.Clear(); rewardRoom = -1; chestRect = new RectInt(); chestCorr.Clear(); prepRect = new RectInt();
+            const int W = 13, H = 11;
+            Alloc(W, H); shape = "lobby";
+            for (int y = 0; y < H; y++) for (int x = 0; x < W; x++)
+            {
+                if (Mathf.Min(x, W - 1 - x) + Mathf.Min(y, H - 1 - y) < 4) continue;   // 모서리를 크게 깎아 둥글게
+                cells[(y + 1) * gw + x + 1] = 1; roomOf[(y + 1) * gw + x + 1] = 0;
+            }
+            rooms.Add(new Room { id = 0, rect = new RectInt(1, 1, W, H), shape = "lobby" }); startRoom = exitRoom = 0;
+            PickSpawnAndGate(); doorCell = new Vector2Int(-1, -1); startCell = spawnCell + new Vector2Int(0, -1);
+        }
+
         void GenArena()
         {
             int W = 13, H = 15;

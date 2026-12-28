@@ -24,8 +24,8 @@ namespace Ptc
         public static readonly Dictionary<string, Info> LIST = new Dictionary<string, Info>
         {
             { SWING, new Info { kind = Kind.Trigger, name = "검격", color = G.C("ffd45c"), desc = "평타를 맞히면 줄이 시작됩니다. 자주 터지는 대신 위력은 20%입니다. 여럿을 맞혀도 한 번입니다." } },
-            { PARRY, new Info { kind = Kind.Trigger, name = "반격", color = G.C("ffd45c"), desc = "일반 패링에 성공하면 줄이 시작됩니다. 위력 100%." } },
-            { FOCUS, new Info { kind = Kind.Trigger, name = "집중", color = G.C("ffd45c"), desc = "차징 패링에 성공하면 줄이 시작됩니다. 위력 180%." } },
+            { PARRY, new Info { kind = Kind.Trigger, name = "반격", color = G.C("ffd45c"), desc = "일반 패링에 성공하면 줄이 시작됩니다. 위력 100%. 유수검은 회피로 받아 내면 시작됩니다." } },
+            { FOCUS, new Info { kind = Kind.Trigger, name = "집중", color = G.C("ffd45c"), desc = "차징 패링에 성공하면 줄이 시작됩니다. 위력 180%. 유수검은 파문찌르기를 맞히면 시작됩니다." } },
             { MULTI, new Info { kind = Kind.Mod, name = "다중", color = G.C("b99cff"), desc = "바로 뒤 공격이 3개로 늘어납니다. 하나의 위력은 절반입니다. 두 개를 이으면 5개." } },
             { BIG, new Info { kind = Kind.Mod, name = "거대화", color = G.C("b99cff"), desc = "바로 뒤 공격이 커지고 위력이 1.5배가 됩니다." } },
             { BACK, new Info { kind = Kind.Mod, name = "귀환", color = G.C("b99cff"), desc = "바로 뒤 공격이 운반체로 돌아오며 지나는 적을 한 번 더 때립니다. 화염구와 비검에만 붙습니다." } },
@@ -43,7 +43,7 @@ namespace Ptc
 
         static GameMain M => GameMain.I;
         static bool active;
-        public static bool On => active && M != null && M.lineage == null;
+        public static bool On => active && M != null;   // 어떤 검이든 룬을 씀(사용자 2026-12-28)
         public static readonly List<string> owned = new List<string>();   // 얻은 룬(같은 룬 2개까지)
         public static readonly string[] line = new string[SLOTS];          // 끼운 줄(null = 빈칸)
         public static Parsed now = new Parsed();
@@ -62,7 +62,7 @@ namespace Ptc
             Clear(); Carrier.Clear();
         }
 
-        /// 기본 검으로 출발. all = 시험용(11종 두 개씩), 아니면 반격 + 공격 하나 + 어울리는 변형 하나
+        /// 판을 시작할 때. all = 시험용(11종 두 개씩), 아니면 반격 + 공격 하나 + 어울리는 변형 하나
         public static void Begin(bool all)
         {
             ResetRun(); active = true; Carrier.Ensure();
@@ -144,7 +144,7 @@ namespace Ptc
         public static string Tell(Parsed r)
         {
             if (!r.Works) return "";
-            string s = r.trigger == SWING ? "평타를 맞히면" : r.trigger == PARRY ? "패링하면" : "차징 패링하면";
+            string s = r.trigger == SWING ? "평타를 맞히면" : r.trigger == PARRY ? (Flow.On ? "회피로 받아 내면" : "패링하면") : Flow.On ? "파문찌르기를 맞히면" : "차징 패링하면";
             for (int i = 0; i < r.steps.Count; i++)
             {
                 var a = r.steps[i];
@@ -208,6 +208,9 @@ namespace Ptc
             lastPress = press;
             Cast(p, charged ? 1.8f : 1f, RuneShot.Nest(p), true);
         }
+
+        /// 유수검: 차징 패링이 없는 대신 파문찌르기가 「집중」을 시작함
+        public static void OnStab(Player p) { if (On && now.Works && now.trigger == FOCUS) Cast(p, 1.8f, RuneShot.Nest(p), true); }
 
         static void Cast(Player p, float power, Vector3 from, bool gather = false)
         {

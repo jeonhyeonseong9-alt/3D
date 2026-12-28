@@ -103,7 +103,7 @@ namespace Ptc
             float by = y + 26f;
             Button(panel, "계속하기", IN, by, 204, true, Close);
             Button(panel, "기본값", IN + 222, by, 204, false, () => { Settings.ResetDefaults(); RefreshAll(); });
-            Button(panel, "1-1부터 다시", IN + 444, by, 204, false, () => { Close(); m.StartRun(1); });
+            Button(panel, "마을로", IN + 444, by, 204, false, () => { if (m.Picking || m.Moving) return; Close(); m.EnterLobby(); });
             var foot = UiArt.Put(UiArt.Text(panel, "Esc  닫기", UiArt.BOLD, 19, Color.white, TextAlignmentOptions.Center), 0, by + 82, PW, 30);
             Themed(() => foot.color = UiArt.T.dim);
             SetVisible(false);

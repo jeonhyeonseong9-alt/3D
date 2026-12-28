@@ -23,7 +23,7 @@ namespace Ptc
             if (lookOf == lin) return;
             lookOf = lin;
             if (bladeParts.Count == 0) foreach (Transform c in bladeRoot) bladeParts.Add(c.gameObject);
-            if (lookRoot) Destroy(lookRoot.gameObject);
+            if (lookRoot) { lookRoot.gameObject.SetActive(false); lookRoot.SetParent(null); Destroy(lookRoot.gameObject); }   // 바로 떼어 냄(같은 프레임에 검을 복사할 때 섞이지 않게)
             foreach (var m in lookMats) if (m) Destroy(m);
             lookMats.Clear(); lookRoot = null; lookTick = null; lookKick = 0f;
             foreach (var m in lookMeshes) if (m) Destroy(m);

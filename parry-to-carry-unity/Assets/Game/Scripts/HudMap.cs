@@ -116,7 +116,7 @@ namespace Ptc
 
         void UpdateMap()
         {
-            bool on = m.D != null && m.player.hp > 0 && !m.Picking;
+            bool on = m.D != null && m.player.hp > 0 && !m.Picking && !m.InLobby;
             if (mapBox.gameObject.activeSelf != on) mapBox.gameObject.SetActive(on);
             if (!on) return;
             bool redraw = false;

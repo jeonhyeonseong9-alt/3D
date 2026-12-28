@@ -135,6 +135,7 @@ namespace Ptc
                 linName.text = $"<color=#{hex}>{li.name}</color>  각인 {m.engr.Count}/{li.engr.Length}";
                 if (m.lineage == Lineage.ECHO && m.Resonance) { label = li.resName; have = m.resCount; max = Echo.RES_EVERY; if (m.boss != null && !m.boss.dead && m.boss.echoMark > 0) note = $"새긴 울림 {m.boss.echoMark}/{Echo.MARK_MAX}"; }
                 else if (m.Resonance) note = $"공명 {li.resName}";
+                if (Rune.CanEdit) note = "<color=#ffe08a>Tab</color>  룬 바꾸기" + (note != "" ? "   " + note : "");
                 if (m.lineage == Lineage.BLOOD)
                 {
                     label = "피로 물든"; have = Blood.Maxed ? Blood.STACK_MAX : Blood.stacks; max = Blood.STACK_MAX;
@@ -153,16 +154,17 @@ namespace Ptc
                     if (Flow.slash) note += "   <color=#e2fffb>흘려베기</color>";
                 }
             }
-            else if (Rune.On)
+            else if (Rune.On || m.InLobby)
             {
                 linIcon.enabled = true; linIcon.sprite = UiArt.Emblem(Lineage.BASIC);
-                linName.text = $"<color=#d8d0ff>기본 검</color>  룬 {Rune.owned.Count}";
+                linName.text = $"<color=#d8d0ff>기본 검</color>" + (Rune.On ? $"  룬 {Rune.owned.Count}" : "");
                 if (Rune.CanEdit) note = "<color=#ffe08a>Tab</color>  룬 바꾸기";
             }
             else linName.text = "";
             stackLabel.text = label;
             linNote.text = note.Trim();
-            linNote.rectTransform.anchoredPosition = new Vector2(linNote.rectTransform.anchoredPosition.x, max > 0 || Rune.On ? -204f : -152f);
+            linNote.rectTransform.anchoredPosition = new Vector2(linNote.rectTransform.anchoredPosition.x, max > 0 && Rune.On ? -248f : max > 0 || Rune.On ? -204f : -152f);
+            runeRow.anchoredPosition = new Vector2(runeRow.anchoredPosition.x, max > 0 ? -204f : -162f);   // 스택 보석이 있으면 그 아래로
             for (int i = 0; i < 3; i++)
             {
                 if (gems[i].gameObject.activeSelf != i < max) gems[i].gameObject.SetActive(i < max);
@@ -284,6 +286,8 @@ namespace Ptc
 
         // ───────── 쓰러짐
 
+        TextMeshProUGUI againText;
+
         void BuildDead()
         {
             var dead = Img("dead", root, new Color(0.04f, 0.03f, 0.07f, 0.72f));
@@ -299,7 +303,7 @@ namespace Ptc
             Themed(() => deadStats.color = UiArt.T.tx);
             var row = Rect("again", plate.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -108), new Vector2(190, 50));
             float x = KeyCap(row, "R", 0f, 0f, 24f);
-            UiArt.At(UiArt.Text(row, "다시 시작", UiArt.BOLD, 28, UiArt.GOLD, TextAlignmentOptions.Left), 0, 0.5f, x + 84, 0, 140, 44);
+            againText = UiArt.At(UiArt.Text(row, "마을로", UiArt.BOLD, 28, UiArt.GOLD, TextAlignmentOptions.Left), 0, 0.5f, x + 84, 0, 140, 44);
             HideDead();
         }
 

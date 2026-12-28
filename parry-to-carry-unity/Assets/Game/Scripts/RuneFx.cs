@@ -52,11 +52,15 @@ namespace Ptc
             Sfx.Play("slash", 1.2f, -2f);
         }
 
+        /// 계열 검은 자기 이펙트(충격파 · 정지 · 물)가 따로 있으니 룬 그림을 줄여 겹치지 않게(사용자 2026-12-28). 피해 · 범위 · 소리는 그대로
+        static float Calm => M.lineage != null ? 0.66f : 1f;
+
         static void BoomFx(Vector3 c, float k)
         {
-            CartoonFx.Star(c, 1.6f * k, 0.3f, 10, Fx.C_WHITE, F1, F2, 0);
-            CartoonFx.Halo(c, 2.3f * k, 0.32f, Fx.C_WHITE, Fx.C_YELLOW, F1, 1, 0.03f);
-            CartoonFx.Smoke(c, 0.7f * k, Fx.C_WHITE, G.C("ffc9b0"));
+            float s = k * Calm;
+            CartoonFx.Star(c, 1.6f * s, 0.3f, 10, Fx.C_WHITE, F1, F2, 0);
+            if (M.lineage == null) CartoonFx.Halo(c, 2.3f * s, 0.32f, Fx.C_WHITE, Fx.C_YELLOW, F1, 1, 0.03f);
+            CartoonFx.Smoke(c, 0.7f * s, Fx.C_WHITE, G.C("ffc9b0"));
             Fx.Burst(c, F1, 8, 6f * Mathf.Sqrt(k), 0.07f, 0.4f);
             Sfx.Play("rune_boom", Random.Range(0.94f, 1.08f) / Mathf.Sqrt(k), k > 1.3f ? 2f : k < 0.7f ? -6f : 0f);
         }
@@ -65,7 +69,7 @@ namespace Ptc
         static void BoltFx(Vector3 g, float k, bool air)
         {
             RuneBolt.Spawn(g, (air ? 5f : 6f) * Mathf.Sqrt(k), 0.42f * Mathf.Sqrt(k));
-            if (!CartoonFx.CueNear(g, 2.2f)) { CartoonFx.Star(g + Vector3.up * 0.45f, 1.3f * k, 0.26f, 10, Fx.C_WHITE, B1, B2, 1); CartoonFx.Halo(g + Vector3.up * 0.45f, 1.3f * k, 0.28f, Fx.C_WHITE, B1, B2, 0, 0.02f); }   // 공격 신호가 떠 있으면 줄기만
+            if (!CartoonFx.CueNear(g, 2.2f)) { CartoonFx.Star(g + Vector3.up * 0.45f, 1.3f * k * Calm, 0.26f, 10, Fx.C_WHITE, B1, B2, 1); if (M.lineage == null) CartoonFx.Halo(g + Vector3.up * 0.45f, 1.3f * k, 0.28f, Fx.C_WHITE, B1, B2, 0, 0.02f); }   // 공격 신호가 떠 있으면 줄기만
             if (!air) { CartoonFx.GroundRing(g, B1, 1.1f * k); CartoonFx.Crack(g, 0.9f * k, 0.6f); }
             Fx.Burst(g + Vector3.up * 0.3f, B1, 12, 8f, 0.06f, 0.35f);
             Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? 1f : k < 0.7f ? -6f : -2f);

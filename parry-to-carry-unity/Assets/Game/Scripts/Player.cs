@@ -495,6 +495,7 @@ namespace Ptc
         {
             atkRate = rate;
             if (atkKind < K_SLASH) FlowSwingStart();
+            if (Flow.On) Rune.press++;   // 유수검: 휘두르기 · 회피 한 번에 룬 줄도 한 번
             poseT = -1f;
             EndTrail();
             atkT0 = t0;
@@ -603,7 +604,7 @@ namespace Ptc
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (atkFast) M.stats["clock_fast"]++;
             if (hit && atkFast) M.HitFeel(atkLast ? 0.3f : 0.12f, atkLast ? 0.09f : 0.035f); else if (hit) M.OnPlayerHitEnemy(big);
-            if (hit) Rune.OnSwing(this);   // 기본 검: 룬 「검격」
+            if (hit) Rune.OnSwing(this);   // 룬 「검격」
             if (echo != null && echo.Count > 0) Echo.OnNormalHit(this, echo, fwd, reach);   // 메아리: 궤적이 한 번 더 터짐
         }
 
@@ -785,11 +786,9 @@ namespace Ptc
             M.OnParry(spark, ch);
             Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
             Clock.OnParry(this, ch);   // 태엽 되감기
-            Rune.OnParry(this, ch);   // 기본 검: 룬 줄 시작
+            Rune.OnParry(this, ch);   // 룬 줄 시작
             return true;
         }
-
-        /// 돌아온 룬 공격을 받아 냄: 헛친 패링으로 치지 않을 뿐, 강화 평타 같은 패링 보상은 없음
 
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {
@@ -829,6 +828,7 @@ namespace Ptc
             if (parryOnly || finisher || blownT >= 0f || (stamina < 1f && !free) || dodgeT > 0f || hp <= 0 || biteT >= 0f) return;
             if (FlowSwing) { dodgeBuf = 0.3f; dodgeBufDir = dir; return; }   // 유수공격이 닿기 직전: 맞고 나서 바로 구름
             if (!free) stamina -= 1f;
+            if (Flow.On) Rune.press++;
             dodgeFrom = transform.position;
             var d = dir;
             if (d.magnitude < 0.1f) d = -Forward;

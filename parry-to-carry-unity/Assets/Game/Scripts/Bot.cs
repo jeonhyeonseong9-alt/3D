@@ -74,6 +74,20 @@ namespace Ptc
             return false;
         }
 
+        /// 로비: 고른 검(잠겼으면 기본 검)의 받침대로 가서 들고 → 각인이 남았으면 고르고 → 북쪽 문으로
+        void LobbyWalk(Player p)
+        {
+            p.botMove = Vector2.zero; p.botHold = false;
+            if (M_.Paused || M_.Moving || M_.lobby == null) return;
+            string want = M_.botLineage != null && Progress.IsOpen(M_.botLineage) ? M_.botLineage : Progress.D.sword;
+            bool todo = Progress.D.sword != want || Progress.Pending(want) > 0;
+            var to = todo ? M_.lobby.StandAt(want) : M_.level.gatePos; var d = G.Flat(to - p.transform.position);
+            if (todo && d.magnitude < 2.2f) { M_.lobby.Use(want); return; }
+            var dir = M_.NavDir(p.transform.position, to);
+            p.botMove = new Vector2(dir.x, dir.z);
+        }
+        static GameMain M_ => GameMain.I;
+
         void Update()
         {
             var M = GameMain.I;
@@ -94,12 +108,13 @@ namespace Ptc
             {
                 p.botMove = Vector2.zero; p.botHold = false;
                 deadT += Time.unscaledDeltaTime;
-                if (deadT > 3f) { deadT = 0f; Debug.Log("PTC_BOT restart"); M.StartRun(); }
+                if (deadT > 3f) { deadT = 0f; Debug.Log("PTC_BOT restart"); if (M.testRun) M.StartRun(); else M.EnterLobby(); }
                 return;
             }
             deadT = 0f;
             if (M.level == null) return;
             var pp = p.transform.position;
+            if (M.InLobby) { LobbyWalk(p); return; }
             // 길 찾아 걷기: 준비방 → 문 밖, 적이 남았으면 가장 가까운 적, 다 잡았으면 출구
             Vector3? walkTo = null;
             if (!M.prepDone) walkTo = M.level.doorPos + Vector3.forward * 3f;

@@ -56,6 +56,7 @@ namespace Ptc
             CartoonFx.wet = true;   // 패링 섬광도 물빛으로
             try { M.OnParry(transform.position + Vector3.up * 0.95f + Forward * 0.55f, heavy, true); }
             finally { CartoonFx.wet = false; }
+            Rune.OnParry(this, false);   // 룬 「반격」 · 담긴 공격: 회피로 받아 낸 것도 패링
         }
 
         /// 흘려베기가 노릴 적: 보는 쪽 부채꼴 안에서 먼저 찾고, 없으면 바로 뒤에 붙은 가장 가까운 적
@@ -141,7 +142,7 @@ namespace Ptc
             }
             if (M.botOn) Debug.Log($"PTC_FLOW slash hit={hit} near={NearD():0.0} at={transform.position.ToString("0.0")}");
             Flow.OnHit(this, false, hit);
-            if (hit) M.HitFeel(0.2f, 0.06f);
+            if (hit) { M.HitFeel(0.2f, 0.06f); Rune.OnSwing(this); }
         }
 
         /// 가장 가까운 적까지의 거리(봇 기록용)
@@ -182,7 +183,7 @@ namespace Ptc
             Sfx.Play("smash", 1.3f, -2f);
             if (M.botOn) Debug.Log($"PTC_FLOW stab hit={hit} near={NearD():0.0}");
             Flow.OnHit(this, true, hit);
-            if (hit) M.OnPlayerHitEnemy(true);
+            if (hit) { M.OnPlayerHitEnemy(true); Rune.OnStab(this); }
         }
 
         /// 유수공격이 닿기 직전에 누른 회피 · 우클릭을 이어서 처리
