@@ -21,8 +21,9 @@ namespace Ptc
         List<Rune.Step> steps; int at; Rune.Step St => steps[at];
         bool fire, back, linked, lead;
         float coef, size, spd, t, left, spin;
-        const float RISE = 0.4f, FLY = Enemy.FLARE_LEAD, CATCH_T = 0.14f, BACK_SIZE = 1.9f;   // 귀환: 떠오름 → 신호 → 0.5초 뒤 도착. 도착 0.14초 전부터 받을 수 있음
+        const float RISE = 0.4f, FLY = Enemy.FLARE_LEAD, CATCH_T = 0.14f, BACK_SIZE = 1.9f, BACK_MAX = 3.4f;   // 귀환: 떠오름 → 신호 → 0.5초 뒤 도착. 도착 0.14초 전부터 받을 수 있음
         static int flip;
+        float BackK => Mathf.Max(1f, Mathf.Min(BACK_SIZE, BACK_MAX / size));   // 거대화한 것은 이미 커서 덜 부풂(플레이어를 덮지 않게)
         float wait, wait0 = 1f, fly, side = 1f; bool cued; Vector3 p0, top;
         float hold, grow = 1f, sunk;   // 떠 있는 시간 · 칼로 빨려 드는 중
         Vector3 offset;
@@ -63,7 +64,7 @@ namespace Ptc
         {
             var st = steps[i]; int n = Rune.Count(st), ep = Rune.epoch; bool chained = on != null;
             float k = power * Rune.Coef(st);
-            var foes = Targets(from, chained ? 7f : RANGE);
+            var foes = Targets(chained ? from : M.player.transform.position, chained ? 7f : RANGE);   // 옆 운반체 자리가 아니라 플레이어에게 가까운 적부터
             if (chained && !on.dead) { foes.Remove(on); foes.Insert(0, on); }
             var fwd = M.player.Forward;
             for (int j = 0; j < n; j++)
@@ -197,7 +198,7 @@ namespace Ptc
             if (wait > 0f)   // 적의 머리 위로 떠올라 민트색으로 부풂
             {
                 wait -= dt; float g = Mathf.Clamp01(1f - wait / wait0);
-                b = Vector3.Lerp(p0, top, 1f - (1f - g) * (1f - g)); model.localScale = Vector3.one * size * Mathf.Lerp(1f, BACK_SIZE, g);
+                b = Vector3.Lerp(p0, top, 1f - (1f - g) * (1f - g)); model.localScale = Vector3.one * size * Mathf.Lerp(1f, BackK, g);
                 dir = Vector3.Slerp(dir, (p.Chest - b).normalized, g).normalized;
                 if (wait <= 0f && cued && lead) { CartoonFx.Cue(b, MINT, Far(target) ? 3f : 1f); Sfx.Play("glint", 1.28f, 2f); }   // 적의 공격과 같은 0.5초 전 신호
             }
@@ -247,7 +248,7 @@ namespace Ptc
             var to = RuneCatch.Point(M.player) - transform.position;
             transform.position += to * (1f - sunk) * (1f - sunk);
             if (to.sqrMagnitude > 0.001f) dir = to.normalized;
-            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, BACK_SIZE, sunk);
+            Look(dt); model.localScale = Vector3.one * size * Mathf.Lerp(0.2f, BackK, sunk);
         }
 
         /// 약한 공격(검격 룬)은 모습도 작게: 자주 터져서 적의 공격 신호를 가리지 않도록

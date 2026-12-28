@@ -158,7 +158,7 @@ namespace Ptc
 
         public static int Count(Step s) => s.multi == 0 ? 1 : s.multi == 1 ? 3 : 5;
         public static float Coef(Step s) => (s.multi == 0 ? 1f : s.multi == 1 ? 0.5f : 0.38f) * (s.big == 0 ? 1f : s.big == 1 ? 1.5f : 2f);
-        public static float Size(Step s) => s.big == 0 ? 1f : s.big == 1 ? 1.7f : 2.2f;
+        public static float Size(Step s) => s.big == 0 ? 1f : s.big == 1 ? 2.5f : 3.3f;
 
         /// 가진 룬으로 쓸 만한 줄을 짜 줌(출발 때 · 봇 · 편집창 「추천」)
         public static void AutoArrange()
