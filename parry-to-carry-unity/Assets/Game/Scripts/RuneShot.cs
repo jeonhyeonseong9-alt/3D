@@ -9,7 +9,10 @@ namespace Ptc
     public partial class RuneShot : MonoBehaviour
     {
         public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(30, 36);   // 화염구 = 무리(넓은 폭발 + 바닥 불), 낙뢰 = 하나를 세게(사용자 2026-12-28)
-        public const float LINK_K = 0.7f, RE_K = 1.6f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 재패링 · 돌아오며 때림 · 닿지 않는 거신
+        public const float LINK_K = 0.7f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 돌아오며 때림 · 닿지 않는 거신
+        /// 주고받기(사용자 2026-12-28): 귀환 공격을 받아칠 때마다 뒤 룬이 이 위력으로 터지고, 공은 더 크고 세게 되날아감. 마지막 번째는 되날리지 않고 크게 터짐
+        public const int RALLY = 3;
+        public static float RallyK(int n) => n <= 1 ? 1.6f : n == 2 ? 1.8f : 2.4f;
         const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
         const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f, BOLT_R = 1.3f, SPLASH = 0.5f;   // BOLT_R · SPLASH = 거대화한 낙뢰의 둘레(크기를 곱함) · 둘레 적이 받는 위력
@@ -20,7 +23,7 @@ namespace Ptc
 
         List<Rune.Step> steps; int at; Rune.Step St => steps[at];
         bool fire, back, linked, lead;
-        float coef, size, spd, t, left, spin;
+        float coef, root, size, spd, t, left, spin; int rally;   // root = 되날리기 전의 위력 · rally = 지금까지 받아친 횟수
         const float RISE = 0.4f, FLY = Enemy.FLARE_LEAD, CATCH_T = 0.14f, BACK_SIZE = 1.9f, BACK_MAX = 3.4f;   // 귀환: 떠오름 → 신호 → 0.5초 뒤 도착. 도착 0.14초 전부터 받을 수 있음
         static int flip;
         float BackK => Mathf.Max(1f, Mathf.Min(BACK_SIZE, BACK_MAX / size));   // 거대화한 것은 이미 커서 덜 부풂(플레이어를 덮지 않게)
@@ -96,7 +99,7 @@ namespace Ptc
         static void Make(List<Rune.Step> steps, int i, Vector3 pos, Vector3 d, Enemy e, float k, bool lead, float hold)
         {
             var s = new GameObject("rune").AddComponent<RuneShot>();
-            s.steps = steps; s.at = i; s.coef = k; s.size = Rune.Size(steps[i]); s.fire = steps[i].atk == Rune.FIRE; s.dir = d; s.target = e; s.lead = lead;
+            s.steps = steps; s.at = i; s.coef = s.root = k; s.size = Rune.Size(steps[i]); s.fire = steps[i].atk == Rune.FIRE; s.dir = d; s.target = e; s.lead = lead;
             s.spd = s.fire ? 17f : 27f; s.left = RANGE;
             if (e && Far(e)) { s.spd = 46f; s.left = 90f; }
             s.transform.position = pos;
@@ -104,6 +107,15 @@ namespace Ptc
             s.Build(); all.Add(s);
             M.stats["rune_shot"]++;
             if (hold > 0f) { s.grow = hold; s.model.localScale = Vector3.zero; } else s.FireSound();
+        }
+
+        /// 받아친 공격을 칼로 쳐서 되날림(n = 받아친 횟수). 노리던 적이 없으면 가까운 적, 아무도 없으면 끝
+        public static void Again(List<Rune.Step> steps, int i, Vector3 from, float root, int n, Enemy e)
+        {
+            if (e == null || e.dead) { var l = Targets(M.player.transform.position, RANGE); if (l.Count == 0) return; e = l[0]; }
+            Make(steps, i, from, (Aim(e) - from).normalized, e, root, true, 0f);
+            var s = all[all.Count - 1]; s.rally = n; s.coef = root * (1f + 0.2f * n); s.spd *= 1f + 0.25f * n;
+            s.size = Mathf.Max(s.size, Mathf.Min(s.size * (1f + 0.3f * n), 3f)); s.model.localScale = Vector3.one * s.size;
         }
 
         void FireSound()
@@ -171,9 +183,9 @@ namespace Ptc
         /// 나가는 길이 끝남: 귀환이면 돌아서고, 아니면 사라짐
         void Turn()
         {
-            if (!St.back) { Destroy(gameObject); return; }
+            if (!St.back || rally > 0 && Targets(M.player.transform.position, RANGE).Count == 0) { Destroy(gameObject); return; }
             back = true; t = 0f; hitSet.Clear();
-            cued = St.link == Rune.ON_RE; wait = wait0 = cued ? RISE : 0.12f; fly = 0f;
+            cued = St.link == Rune.ON_RE; wait = wait0 = cued ? rally > 0 ? RISE * 0.7f : RISE : 0.12f; fly = 0f;
             p0 = transform.position; top = target && Far(target) ? p0 : new Vector3(p0.x, Mathf.Max(p0.y + 0.9f, 2.3f), p0.z);
             Recolor();
             if (lead && St.link == Rune.ON_RE)
@@ -236,7 +248,7 @@ namespace Ptc
         {
             p.RuneCaught(); M.stats["rune_re"]++; Rune.firedAt = Time.unscaledTime;
             if (M.botOn) Debug.Log("PTC_RUNE re-parry");
-            if (at + 1 < steps.Count) RuneCatch.Add(p, steps, at + 1, coef * RE_K, p.Chest + G.Flat(transform.position - p.Chest).normalized * 0.7f);
+            if (at + 1 < steps.Count) RuneCatch.Add(p, steps, at + 1, root, rally + 1, target, p.Chest + G.Flat(transform.position - p.Chest).normalized * 0.7f);
             sunk = 1f; if (ring) Destroy(ring.gameObject);
         }
 
