@@ -26,7 +26,7 @@ namespace Ptc
 
         void Jag()
         {
-            path.Clear(); float sw = w * 1.15f, side = Random.value < 0.5f ? -1f : 1f; var m = new Vector2[N];
+            path.Clear(); float sw = w * 1.3f, side = Random.value < 0.5f ? -1f : 1f; var m = new Vector2[N];
             for (int i = 0; i < N; i++)
             {
                 float u = i / (N - 1f);

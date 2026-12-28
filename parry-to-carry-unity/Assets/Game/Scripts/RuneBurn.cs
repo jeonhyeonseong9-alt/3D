@@ -27,7 +27,7 @@ namespace Ptc
             n.Pad();
         }
 
-        /// 납작한 장판(PtcBurn 셰이더): 불길 무늬가 바깥으로 천천히 번짐. 솟는 불꽃은 어지러워서 안 씀(사용자 2026-12-28)
+        /// 납작한 장판(PtcBurn 셰이더): 안은 비치고 둘레에만 불꽃 혀가 일렁임. 솟는 불꽃은 어지러워서 안 씀(사용자 2026-12-28)
         void Pad()
         {
             floor = new Material(Toon.BurnShader); floor.SetFloat("_R", r); floor.SetFloat("_Seed", Random.Range(0f, 50f)); floor.SetFloat("_Life", 0f);
