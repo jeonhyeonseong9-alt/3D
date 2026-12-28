@@ -11,9 +11,10 @@ namespace Ptc
         const float LIFE = 3f, TICK = 0.5f, DMG = 2f; const int MAX = 6;
         static readonly List<RuneBurn> all = new List<RuneBurn>();
         static readonly Dictionary<Enemy, float> next = new Dictionary<Enemy, float>();
-        static readonly Color A = G.C("ff9a3d"), B = G.C("ffd84a");
+        static readonly Color A = G.C("ff9a3d"), CHAR = G.C("f08a24");   // 적의 바닥 신호(밝은 빨강 · 노랑)와 헷갈리지 않게 안쪽은 탁한 주황
+        static int layer;
         static GameMain M => GameMain.I;
-        float r, k, left; readonly List<Transform> fl = new List<Transform>(); readonly List<float> size = new List<float>();
+        float r, k, left; Material floor, edge;
 
         public static void ClearAll() { foreach (var b in all.ToArray()) if (b) Destroy(b.gameObject); all.Clear(); next.Clear(); }
 
@@ -23,23 +24,25 @@ namespace Ptc
             foreach (var b in all) if (b && (b.transform.position - at).magnitude < Mathf.Max(b.r, radius) * 0.6f && b.r >= radius * 0.9f) { b.left = LIFE; b.k = Mathf.Max(b.k, coef); return; }
             if (all.Count >= MAX) { Destroy(all[0].gameObject); all.RemoveAt(0); }
             var n = new GameObject("runeburn").AddComponent<RuneBurn>(); n.transform.position = at; n.r = radius; n.k = coef; n.left = LIFE; all.Add(n);
-            int c = Mathf.Clamp(Mathf.RoundToInt(radius * 4.5f), 5, 16);
-            for (int i = 0; i < c; i++)
-            {
-                float a = i * 2.4f, d = radius * 0.9f * Mathf.Sqrt((i + 0.5f) / c), h = Random.Range(0.45f, 0.8f);
-                var f = Toon.Node(n.transform, "f", new Vector3(Mathf.Cos(a) * d, 0f, Mathf.Sin(a) * d)).transform;
-                Shade(Toon.Add(f, Toon.Cyl(0f, 0.19f, h, 5), A, new Vector3(0, h * 0.5f, 0), true, 1.1f)); Shade(Toon.Add(f, Toon.Cyl(0f, 0.11f, h * 0.55f, 5), B, new Vector3(0, h * 0.28f, -0.12f), false, 1.5f));
-                f.localScale = Vector3.zero; n.fl.Add(f); n.size.Add(Random.Range(0.8f, 1.25f));
-            }
+            n.Pad();
         }
-        static void Shade(MeshRenderer m) => m.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+        /// 납작한 장판: 그을린 바닥 + 가는 주황 테. 움직임은 천천히 밝아졌다 어두워지는 것뿐(사용자: 불꽃은 어지러움)
+        void Pad()
+        {
+            float y = 0.03f + 0.002f * (++layer % 6);
+            floor = Toon.Unshaded(G.A(CHAR, 0f)); edge = Toon.Unshaded(G.A(A, 0f));
+            Toon.AddMat(transform, Toon.Cyl(r, r, 0.004f, 48), floor, new Vector3(0, y, 0), false);
+            Toon.AddMat(transform, Toon.Torus(r - 0.11f, r, 56, 4), edge, new Vector3(0, y, 0), false).transform.localScale = new Vector3(1f, 0.15f, 1f);
+        }
 
         void Update()
         {
             float dt = Time.deltaTime; if (dt <= 0f) return;
             left -= dt; if (left <= 0f || M.state != "play" && M.state != "cleared") { Destroy(gameObject); return; }
             float s = Mathf.Clamp01((LIFE - left) * 8f) * Mathf.Clamp01(left * 2.5f);
-            for (int i = 0; i < fl.Count; i++) { float w = Mathf.Sin(Time.time * (11f + i % 4) + i * 1.9f); fl[i].localScale = new Vector3(1f - 0.12f * w, 1f + 0.28f * w, 1f - 0.12f * w) * size[i] * s; fl[i].localRotation = Quaternion.Euler(w * 7f, i * 70f, 0f); }
+            transform.localScale = new Vector3(0.6f + 0.4f * s, 1f, 0.6f + 0.4f * s); float glow = 0.75f + 0.15f * Mathf.Sin(Time.time * 3f);
+            floor.SetColor("_BaseColor", G.A(CHAR, 0.5f * s)); edge.SetColor("_BaseColor", G.A(A, glow * s));
             foreach (var e in M.enemies.ToArray())
             {
                 if (e == null || e.dead || e is BigFoe g && g.OutOfReach || G.Flat(e.transform.position - transform.position).magnitude > r + e.radius * 0.5f) continue;
@@ -52,6 +55,6 @@ namespace Ptc
             }
         }
 
-        void OnDestroy() => all.Remove(this);
+        void OnDestroy() { all.Remove(this); if (floor) Destroy(floor); if (edge) Destroy(edge); }
     }
 }

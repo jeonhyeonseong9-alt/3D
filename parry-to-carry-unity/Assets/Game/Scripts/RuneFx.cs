@@ -72,7 +72,7 @@ namespace Ptc
                 CartoonFx.BoltSeg(a, b + (b - a).normalized * 0.12f, 0.46f * Mathf.Sqrt(k), B1, B2); a = b;
             }
             CartoonFx.Star(g + Vector3.up * 0.25f, 1.1f * k, 0.24f, 8, Fx.C_WHITE, B1, B2, 1);
-            if (!air) { CartoonFx.GroundRing(g, B1, 0.9f * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
+            if (!air) { CartoonFx.GroundRing(g, B1, (k > 1.3f ? 1.3f : 0.9f) * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
             Fx.Burst(g + Vector3.up * 0.3f, B1, 6, 6f, 0.05f, 0.3f);
             Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? 1f : k < 0.7f ? -6f : -2f);
         }

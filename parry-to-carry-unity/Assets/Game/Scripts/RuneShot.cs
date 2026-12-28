@@ -12,7 +12,7 @@ namespace Ptc
         public const float LINK_K = 0.7f, RE_K = 1.6f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 재패링 · 돌아오며 때림 · 닿지 않는 거신
         const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
-        const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f;
+        const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f, BOLT_R = 1.3f, SPLASH = 0.5f;   // BOLT_R · SPLASH = 거대화한 낙뢰의 둘레(크기를 곱함) · 둘레 적이 받는 위력
         static readonly Color MINT = G.C("5ff0c4"), MINT_D = G.C("16a08c");
 
         static readonly List<RuneShot> all = new List<RuneShot>();
@@ -276,6 +276,8 @@ namespace Ptc
             var g = far ? pos : G.Flat(pos);
             M.stats["rune_shot"]++;
             if (e && !e.dead && Hit(e, DMG_BOLT, k, Rune.LIST[Rune.BOLT].color, e.transform.position - M.player.transform.position)) first = e;   // 노린 하나만
+            if (steps[i].big > 0 && !far) foreach (var x in M.enemies.ToArray())   // 거대화: 번개가 떨어진 둘레까지
+                if (x != null && !x.dead && x != e && !Far(x) && G.Flat(x.transform.position - g).magnitude < BOLT_R * sz + x.radius && Hit(x, DMG_BOLT, k * SPLASH, Rune.LIST[Rune.BOLT].color, x.transform.position - g) && first == null) first = x;
             BoltFx(far ? pos : g + Vector3.up * 0.1f, sz * (far ? 3f : 1f) * Weak(k), far);
             if (first) Feel(Aim(first), k);
             if (first && steps[i].link == Rune.ON_HIT && i + 1 < steps.Count) Launch(steps, i + 1, Aim(first), first, k * LINK_K);

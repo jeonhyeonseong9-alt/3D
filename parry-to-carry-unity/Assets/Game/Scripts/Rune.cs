@@ -31,7 +31,7 @@ namespace Ptc
             { BACK, new Info { kind = Kind.Mod, name = "귀환", color = G.C("b99cff"), desc = "바로 뒤 공격이 나에게 돌아오며 지나는 적을 한 번 더 때립니다. 화염구와 비검에만 붙습니다." } },
             { FIRE, new Info { kind = Kind.Attack, name = "화염구", color = G.C("ff9350"), desc = "적을 따라가 크게 터지는 불덩이. 바닥에 3초 동안 불이 남아 무리를 태웁니다." } },
             { SWORD, new Info { kind = Kind.Attack, name = "비검", color = G.C("dfe4ff"), desc = "빠르게 날아가 적을 꿰뚫고 지나가는 칼." } },
-            { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적 하나에게 바로 떨어지는 번개. 하나만 맞지만 가장 셉니다." } },
+            { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적 하나에게 바로 떨어지는 번개. 하나만 맞지만 가장 셉니다. 거대화하면 둘레의 적도 절반 위력으로 맞습니다." } },
             { ON_HIT, new Info { kind = Kind.Link, name = "적중 시", color = G.C("7fe8c0"), desc = "앞 공격이 맞을 때마다 뒤 공격이 이어집니다. 공격 하나에 한 번씩." } },
             { ON_RE, new Info { kind = Kind.Link, name = "재패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격을 다시 패링하면 뒤 공격이 1.6배로 터집니다. 앞 공격에 귀환이 있어야 합니다." } },
         };
@@ -158,7 +158,7 @@ namespace Ptc
 
         public static int Count(Step s) => s.multi == 0 ? 1 : s.multi == 1 ? 3 : 5;
         public static float Coef(Step s) => (s.multi == 0 ? 1f : s.multi == 1 ? 0.5f : 0.38f) * (s.big == 0 ? 1f : s.big == 1 ? 1.5f : 2f);
-        public static float Size(Step s) => s.big == 0 ? 1f : s.big == 1 ? 2.5f : 3.3f;
+        public static float Size(Step s) => s.big == 0 ? 1f : s.atk == BOLT ? (s.big == 1 ? 1.7f : 2.2f) : s.big == 1 ? 2.5f : 3.3f;   // 낙뢰는 화염구보다 덜 커짐(사용자 2026-12-28)
 
         /// 가진 룬으로 쓸 만한 줄을 짜 줌(출발 때 · 봇 · 편집창 「추천」)
         public static void AutoArrange()
