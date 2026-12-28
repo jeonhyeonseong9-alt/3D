@@ -36,6 +36,7 @@
 | T-014 | 기존 전투 판정 3건 재현 및 검토 | 대기 | Claude Code | [우선 검증 조건](CODE_PROPOSALS/T-014_combat-checks.md) · 혈인, 유수검, 라메스 · Unity 재현 전 |
 | T-015 | 패링 중심 룬 11종 시제품 설계 검토 | 대기 | ChatGPT · Claude Code | [조합과 검증 사례](CODE_PROPOSALS/T-015_rune-prototype.md) · T-014 선행 · 미구현 |
 | T-016 | 운반체 9종 영구 해금과 대장간 강화 설계 검토 | 대기 | ChatGPT · Claude Code | [오리진 10칸 · 특수형 8칸](CODE_PROPOSALS/T-016_carrier-unlocks.md) · T-015 후속 · 미구현 |
+| T-017 | 추가 기획 전체 검토 | 대기 | ChatGPT · Claude Code | [30층·룬·운반체·상점·대장간·로비](T-017_design-overview.md) · 통합 참고용 · 일괄 구현 요청 없음 |
 
 ## 작업 기록 규칙
 
