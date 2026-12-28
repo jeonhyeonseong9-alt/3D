@@ -29,9 +29,9 @@ namespace Ptc
             { MULTI, new Info { kind = Kind.Mod, name = "다중", color = G.C("b99cff"), desc = "바로 뒤 공격이 3개로 늘어납니다. 하나의 위력은 절반입니다. 두 개를 이으면 5개." } },
             { BIG, new Info { kind = Kind.Mod, name = "거대화", color = G.C("b99cff"), desc = "바로 뒤 공격이 커지고 위력이 1.5배가 됩니다." } },
             { BACK, new Info { kind = Kind.Mod, name = "귀환", color = G.C("b99cff"), desc = "바로 뒤 공격이 나에게 돌아오며 지나는 적을 한 번 더 때립니다. 화염구와 비검에만 붙습니다." } },
-            { FIRE, new Info { kind = Kind.Attack, name = "화염구", color = G.C("ff9350"), desc = "적을 따라가 터지는 불덩이. 둘레의 적도 함께 맞습니다." } },
+            { FIRE, new Info { kind = Kind.Attack, name = "화염구", color = G.C("ff9350"), desc = "적을 따라가 크게 터지는 불덩이. 바닥에 3초 동안 불이 남아 무리를 태웁니다." } },
             { SWORD, new Info { kind = Kind.Attack, name = "비검", color = G.C("dfe4ff"), desc = "빠르게 날아가 적을 꿰뚫고 지나가는 칼." } },
-            { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적의 머리 위로 바로 떨어지는 번개. 피할 수 없습니다." } },
+            { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적 하나에게 바로 떨어지는 번개. 하나만 맞지만 가장 셉니다." } },
             { ON_HIT, new Info { kind = Kind.Link, name = "적중 시", color = G.C("7fe8c0"), desc = "앞 공격이 맞을 때마다 뒤 공격이 이어집니다. 공격 하나에 한 번씩." } },
             { ON_RE, new Info { kind = Kind.Link, name = "재패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격을 다시 패링하면 뒤 공격이 1.6배로 터집니다. 앞 공격에 귀환이 있어야 합니다." } },
         };
@@ -59,13 +59,13 @@ namespace Ptc
             active = false; owned.Clear(); press = 0; lastPress = 0;
             for (int i = 0; i < SLOTS; i++) line[i] = null;
             now = new Parsed();
-            Clear();
+            Clear(); Carrier.Clear();
         }
 
         /// 기본 검으로 출발. all = 시험용(11종 두 개씩), 아니면 반격 + 공격 하나 + 어울리는 변형 하나
         public static void Begin(bool all)
         {
-            ResetRun(); active = true;
+            ResetRun(); active = true; Carrier.Ensure();
             foreach (var id in ORDER) UiArt.RuneIcon(id);   // 문양을 미리 그려 둠(상자를 열 때 멈칫하지 않게)
             string[] atk = { FIRE, SWORD, BOLT };
             if (all) foreach (var id in ORDER) for (int i = 0; i < MAX_SAME; i++) owned.Add(id);
@@ -77,7 +77,7 @@ namespace Ptc
             AutoArrange();
         }
 
-        public static void Clear() { epoch++; RuneShot.ClearAll(); RuneCatch.Clear(); }
+        public static void Clear() { epoch++; RuneShot.ClearAll(); RuneCatch.Clear(); RuneBurn.ClearAll(); }
 
         /// 전투 밖(준비방 · 다 잡은 뒤 · 아무도 나를 못 본 때)에서만 바꿀 수 있음
         public static bool CanEdit
@@ -211,6 +211,7 @@ namespace Ptc
         {
             M.stats["rune_cast"]++; firedAt = Time.unscaledTime;
             if (gather) RuneShot.CastFx(from, LIST[now.steps[0].atk].color);
+            Carrier.Fire(LIST[now.steps[0].atk].color, gather ? 0.13f : 0f);
             RuneShot.Launch(now.steps, 0, from, null, power, gather);
             if (M.botOn) Debug.Log($"PTC_RUNE cast {now.trigger} {string.Join(",", System.Array.FindAll(line, x => x != null))}");
         }

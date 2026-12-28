@@ -54,8 +54,8 @@ namespace Ptc
 
         static void BoomFx(Vector3 c, float k)
         {
-            CartoonFx.Star(c, 1.35f * k, 0.3f, 10, Fx.C_WHITE, F1, F2, 0);
-            CartoonFx.Halo(c, 1.6f * k, 0.32f, Fx.C_WHITE, Fx.C_YELLOW, F1, 1, 0.03f);
+            CartoonFx.Star(c, 1.6f * k, 0.3f, 10, Fx.C_WHITE, F1, F2, 0);
+            CartoonFx.Halo(c, 2.3f * k, 0.32f, Fx.C_WHITE, Fx.C_YELLOW, F1, 1, 0.03f);
             CartoonFx.Smoke(c, 0.7f * k, Fx.C_WHITE, G.C("ffc9b0"));
             Fx.Burst(c, F1, 8, 6f * Mathf.Sqrt(k), 0.07f, 0.4f);
             Sfx.Play("rune_boom", Random.Range(0.94f, 1.08f) / Mathf.Sqrt(k), k > 1.3f ? 2f : k < 0.7f ? -6f : 0f);
@@ -69,10 +69,10 @@ namespace Ptc
             {
                 float u = i / (float)N; var o = Random.insideUnitSphere * 0.55f * Mathf.Sqrt(k) * (1f - u); o.y *= 0.4f;
                 var b = Vector3.Lerp(g + Vector3.up * h, g, u) + o;
-                CartoonFx.BoltSeg(a, b + (b - a).normalized * 0.12f, 0.34f * Mathf.Sqrt(k), B1, B2); a = b;
+                CartoonFx.BoltSeg(a, b + (b - a).normalized * 0.12f, 0.46f * Mathf.Sqrt(k), B1, B2); a = b;
             }
             CartoonFx.Star(g + Vector3.up * 0.25f, 1.1f * k, 0.24f, 8, Fx.C_WHITE, B1, B2, 1);
-            if (!air) { CartoonFx.GroundRing(g, B1, 1.3f * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
+            if (!air) { CartoonFx.GroundRing(g, B1, 0.9f * k); if (k > 1.3f) CartoonFx.Crack(g, 1.4f * k, 0.6f); }
             Fx.Burst(g + Vector3.up * 0.3f, B1, 6, 6f, 0.05f, 0.3f);
             Sfx.Play("rune_zap", Random.Range(0.92f, 1.1f) / Mathf.Sqrt(k), k > 1.3f ? 1f : k < 0.7f ? -6f : -2f);
         }

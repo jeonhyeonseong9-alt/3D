@@ -68,6 +68,7 @@ namespace Ptc
             Fx.Burst(c, MINT, 20, 11f, 0.07f, 0.5f);
             Sfx.Play("slash_big", 1.15f, -1f); Sfx.Play("rune_burst", 1f, 2f);
             M.HitFeel(0.45f, 0.05f);
+            if (load.Count > 0) Carrier.Fire(Rune.LIST[load[0].steps[load[0].at].atk].color, 0.09f);
             int ep = Rune.epoch;
             foreach (var o in load) Tw.Run(M, 0.01f, null, () => { if (Rune.epoch == ep) RuneShot.Launch(o.steps, o.at, RuneShot.Nest(p), null, o.k); }, 0.09f);   // 휘두른 칼 다음 박자에 운반체 자리에서 나감
             Destroy(gameObject);

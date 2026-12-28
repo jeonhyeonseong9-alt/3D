@@ -8,11 +8,11 @@ namespace Ptc
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class RuneShot : MonoBehaviour
     {
-        public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(17, 21);
+        public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(30, 36);   // 화염구 = 무리(넓은 폭발 + 바닥 불), 낙뢰 = 하나를 세게(사용자 2026-12-28)
         public const float LINK_K = 0.7f, RE_K = 1.6f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 재패링 · 돌아오며 때림 · 닿지 않는 거신
         const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
-        const float RANGE = 13f, BLAST_R = 1.5f, BOLT_R = 1.2f;
+        const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f;
         static readonly Color MINT = G.C("5ff0c4"), MINT_D = G.C("16a08c");
 
         static readonly List<RuneShot> all = new List<RuneShot>();
@@ -56,8 +56,8 @@ namespace Ptc
             return l;
         }
 
-        /// 룬이 나가는 자리: 플레이어 오른쪽 옆에 떠 있을 운반체의 자리(사용자 2026-12-28). 운반체가 생기면 여기만 그 위치로 바꾸면 됨
-        public static Vector3 Nest(Player p) => p.transform.position + Vector3.up * 1.55f + Vector3.Cross(Vector3.up, p.Forward) * 1.05f - p.Forward * 0.15f;
+        /// 룬이 나가는 자리: 운반체(Carrier.cs)
+        public static Vector3 Nest(Player p) => Carrier.I ? Carrier.I.transform.position : Carrier.Spot(p);
 
         /// steps[i]를 쏨. on = 앞 공격이 맞은 적(null이면 플레이어가 직접 쏨)
         public static void Launch(List<Rune.Step> steps, int i, Vector3 from, Enemy on, float power, bool gather = false)
@@ -266,6 +266,7 @@ namespace Ptc
                 if (Hit(e, DMG_FIRE, coef, Rune.LIST[Rune.FIRE].color, e == direct ? dir : e.AimPoint - c) && (first == null || e == direct)) first = e;
             }
             BoomFx(c, (direct && Far(direct) ? size * 3.2f : size) * Weak(coef));
+            if (!(direct && Far(direct))) RuneBurn.Drop(c, BURN_R * Mathf.Sqrt(size), coef);
             if (first) { Feel(Aim(first), coef); Link(first, Aim(first)); }
         }
 
@@ -274,11 +275,7 @@ namespace Ptc
             float sz = Rune.Size(steps[i]); bool far = e && !e.dead && Far(e); Enemy first = null;
             var g = far ? pos : G.Flat(pos);
             M.stats["rune_shot"]++;
-            foreach (var x in M.enemies.ToArray())
-            {
-                if (x == null || x.dead || x != e && (Far(x) || G.Flat(x.transform.position - g).magnitude > BOLT_R * sz + x.radius)) continue;
-                if (Hit(x, DMG_BOLT, k, Rune.LIST[Rune.BOLT].color, x.transform.position - M.player.transform.position) && (first == null || x == e)) first = x;
-            }
+            if (e && !e.dead && Hit(e, DMG_BOLT, k, Rune.LIST[Rune.BOLT].color, e.transform.position - M.player.transform.position)) first = e;   // 노린 하나만
             BoltFx(far ? pos : g + Vector3.up * 0.1f, sz * (far ? 3f : 1f) * Weak(k), far);
             if (first) Feel(Aim(first), k);
             if (first && steps[i].link == Rune.ON_HIT && i + 1 < steps.Count) Launch(steps, i + 1, Aim(first), first, k * LINK_K);
