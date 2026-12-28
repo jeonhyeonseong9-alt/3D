@@ -496,15 +496,15 @@ namespace Ptc
         public static bool CueNear(Vector3 at, float r) => Time.time - cueTA < 0.5f && G.Flat(cueA - at).magnitude < r || Time.time - cueTB < 0.5f && G.Flat(cueB - at).magnitude < r;
 
         /// 신호 섬광: 잉크 테두리 네 갈래 빛 + 별 + 고리(신호 색) 뒤로 같은 색 빛이 번짐. 어두운 색은 섞지 않음(사용자 2026-12-23: 더 밝게)
-        public static void Cue(Vector3 pos, Color c, float k)
+        public static void Cue(Vector3 pos, Color c, float k, bool soft = false)
         {
             cueB = cueA; cueTB = cueTA; cueA = pos; cueTA = Time.time;
-            var hi = Color.Lerp(c, Color.white, 0.35f) * 1.35f; var mid = c * 1.3f;
+            var hi = Color.Lerp(c, Color.white, 0.35f) * 1.35f; var mid = c * 1.3f; float g = soft ? 0.72f : 1f; hi *= g; mid *= g;   // soft = 돌아오는 룬(적의 신호보다 덜 눈에 띄게)
             k *= 1.3f;
-            Fx.Flare(pos, c, 3.4f * k);   // 번지는 빛 + 둘레를 비추는 조명
+            Fx.Flare(pos, soft ? c * 0.5f : c, 3.4f * k);   // 번지는 빛 + 둘레를 비추는 조명
             Foe(RING, pos, 1.5f * k, 0.4f, Fx.C_WHITE, hi, mid, 598);
             Foe(IMPACT, pos, 0.95f * k, 0.36f, Fx.C_WHITE, hi, mid, 599).m.SetVector("_P", new Vector4(8, 0, 0, 0));
-            Foe(GLINT, pos, 2.2f * k, 0.46f, Fx.C_WHITE * 1.5f, Color.Lerp(c, Color.white, 0.6f) * 1.4f, mid, 600);
+            Foe(GLINT, pos, 2.2f * k, 0.46f, Fx.C_WHITE * (1.5f * g), Color.Lerp(c, Color.white, 0.6f) * (1.4f * g), mid, 600);
         }
 
         internal static Mesh Plane => Quad();

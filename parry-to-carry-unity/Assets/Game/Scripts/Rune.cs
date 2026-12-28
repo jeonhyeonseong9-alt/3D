@@ -33,7 +33,7 @@ namespace Ptc
             { SWORD, new Info { kind = Kind.Attack, name = "비검", color = G.C("dfe4ff"), desc = "빠르게 날아가 적을 꿰뚫고 지나가는 칼." } },
             { BOLT, new Info { kind = Kind.Attack, name = "낙뢰", color = G.C("7fe0ff"), desc = "적 하나에게 바로 떨어지는 번개. 하나만 맞지만 가장 셉니다. 거대화하면 둘레의 적도 절반 위력으로 맞습니다." } },
             { ON_HIT, new Info { kind = Kind.Link, name = "적중 시", color = G.C("7fe8c0"), desc = "앞 공격이 맞을 때마다 뒤 공격이 이어집니다. 공격 하나에 한 번씩." } },
-            { ON_RE, new Info { kind = Kind.Link, name = "재패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격을 패링하면 뒤 공격이 1.6배로 터지고, 받은 공격은 더 크게 되날아갔다가 또 돌아옵니다. 세 번까지 이어지고 마지막은 2.4배입니다. 앞 공격에 귀환이 있어야 합니다." } },
+            { ON_RE, new Info { kind = Kind.Link, name = "재패링 시", color = G.C("7fe8c0"), desc = "돌아온 공격을 패링하면 뒤 공격이 1.6배로 터지고, 받은 공격은 더 크게 되날아갔다가 또 돌아옵니다. 두 번까지 이어지고 마지막은 2배입니다. 앞 공격에 귀환이 있어야 합니다." } },
         };
 
         /// 줄의 공격 하나. link = 이 공격 뒤의 연결("" = 끝)

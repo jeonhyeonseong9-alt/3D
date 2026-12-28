@@ -11,8 +11,8 @@ namespace Ptc
         public static readonly Vector2Int DMG_FIRE = new Vector2Int(15, 18), DMG_SWORD = new Vector2Int(13, 16), DMG_BOLT = new Vector2Int(30, 36);   // 화염구 = 무리(넓은 폭발 + 바닥 불), 낙뢰 = 하나를 세게(사용자 2026-12-28)
         public const float LINK_K = 0.7f, BACK_K = 0.6f, GOD_K = 1f;   // 이어진 공격 · 돌아오며 때림 · 닿지 않는 거신
         /// 주고받기(사용자 2026-12-28): 귀환 공격을 받아칠 때마다 뒤 룬이 이 위력으로 터지고, 공은 더 크고 세게 되날아감. 마지막 번째는 되날리지 않고 크게 터짐
-        public const int RALLY = 3;
-        public static float RallyK(int n) => n <= 1 ? 1.6f : n == 2 ? 1.8f : 2.4f;
+        public const int RALLY = 2;   // 세 번은 너무 많음(사용자)
+        public static float RallyK(int n) => n <= 1 ? 1.6f : 2f;
         const float STRONG = 1.02f;   // 이보다 세면 휘청(거대화 · 집중 · 재패링)
         const float GATHER = 0.13f;   // 패링 뒤 어깨 위에 떠 있는 시간(패링 연출과 겹치지 않게)
         const float RANGE = 13f, BLAST_R = 2.5f, BURN_R = 1.8f, BOLT_R = 1.3f, SPLASH = 0.5f;   // BOLT_R · SPLASH = 거대화한 낙뢰의 둘레(크기를 곱함) · 둘레 적이 받는 위력
@@ -204,7 +204,7 @@ namespace Ptc
                 float q = Mathf.Clamp01(1f - left / FLY);
                 ring.position = p.transform.position + Vector3.up * 0.09f;
                 ring.localScale = new Vector3(1f, 0.4f, 1f) * Mathf.Lerp(3.2f, 0.8f, q);
-                ringMat.SetColor("_BaseColor", G.A(MINT, wait <= 0f ? 1f : 0f));
+                ringMat.SetColor("_BaseColor", G.A(MINT, wait <= 0f ? 0.6f : 0f));
             }
             Vector3 b;
             if (wait > 0f)   // 적의 머리 위로 떠올라 민트색으로 부풂
@@ -212,7 +212,7 @@ namespace Ptc
                 wait -= dt; float g = Mathf.Clamp01(1f - wait / wait0);
                 b = Vector3.Lerp(p0, top, 1f - (1f - g) * (1f - g)); model.localScale = Vector3.one * size * Mathf.Lerp(1f, BackK, g);
                 dir = Vector3.Slerp(dir, (p.Chest - b).normalized, g).normalized;
-                if (wait <= 0f && cued && lead) { CartoonFx.Cue(b, MINT, Far(target) ? 3f : 1f); Sfx.Play("glint", 1.28f, 2f); }   // 적의 공격과 같은 0.5초 전 신호
+                if (wait <= 0f && cued && lead) { CartoonFx.Cue(b, MINT, Far(target) ? 2.3f : 0.75f, true); Sfx.Play("glint", 1.28f, -1f); }   // 적의 공격과 같은 0.5초 전 신호. 적의 신호보다 한 단계 약하게(사용자 2026-12-28)
             }
             else   // 옆으로 휘어 들어와 플레이어 몸에 가리지 않음
             {
