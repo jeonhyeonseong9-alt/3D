@@ -1,6 +1,6 @@
 # 공동 작업 현황
 
-이 문서는 ChatGPT와 Claude Code가 공유하는 작업 상태판입니다.
+이 문서는 ChatGPT와 Claude Code가 공유하는 작업 상태판입니다. 보류와 할 일 요약은 [NEXT.md](NEXT.md)에 있습니다.
 
 ## 상태 정의
 
@@ -37,6 +37,8 @@
 | T-015 | 패링 중심 룬 11종 시제품 설계 검토 | 시제품 구현 · 사용자 확인 대기 | ChatGPT · Claude Code | [조합과 검증 사례](CODE_PROPOSALS/T-015_rune-prototype.md) · T-014 선행 · 기본 검 전용으로 11종 구현(main c899a9c) — Claude Code · 손맛 · 귀환 패링 보강(main cf05057) — Claude Code · 귀환 신호 · 운반체 자리 발사(main 43ff046) — Claude Code · 거대화 크기 2.5배(위력 1.5배 그대로), 표적은 플레이어에게 가까운 적(main f255aa1) — Claude Code · 운반체 오리진 모습과 움직임, 화염구 = 무리 · 낙뢰 = 하나(main 498eb53) — Claude Code · 오리진 모습 확정(렌즈 없는 정찰기 구체), 바닥 불 장판, 거대 낙뢰는 둘레 절반 위력(main f8c784a) — Claude Code · 바닥 불 = 불길 무늬 장판, 낙뢰 크고 굵게, 운반체 · 장판 · 번개 60프레임 확인(main 678f085) — Claude Code · 불장판 = 불꽃 테두리(사용자가 고름), 낙뢰 얇고 작게(main dbaa5fd) — Claude Code · 귀환 패링 = 주고받기(세 번까지)(main 8c82a11) — Claude Code · 주고받기 두 번으로(160 → 200%), 귀환 신호는 적의 신호보다 약하게(main f314001) — Claude Code · 귀환 패링을 없애고 운반체에 담았다가 다음 패링에 터뜨림(main 9fd0573) — Claude Code · 룬을 모든 계열로 확대 · 녹타 단검비는 각성 때 한 번(21a58f8) · 마을 로비 · 퀘스트 · 숙련도 (main 2b6092c) — Claude Code |
 | T-016 | 운반체 9종 영구 해금과 대장간 강화 설계 검토 | 대기 | ChatGPT · Claude Code | [오리진 10칸 · 특수형 8칸](CODE_PROPOSALS/T-016_carrier-unlocks.md) · T-015 후속 · 미구현 |
 | T-017 | 추가 기획 전체 검토 | 대기 | ChatGPT · Claude Code | [30층·룬·운반체·상점·대장간·로비](T-017_design-overview.md) · 통합 참고용 · 일괄 구현 요청 없음 |
+| T-018 | 계열 퀘스트를 주는 마을 NPC | 보류 | 사용자 구상 · ChatGPT | 사용자가 아이디어를 가져올 예정 · 먼저 만들지 않음 · [정해야 할 것](NEXT.md) |
+| T-019 | 새 각인 시스템 | 보류 | 사용자 구상 · ChatGPT | 사용자가 아이디어를 가져올 예정 · 지금 각인은 그대로 작동 · [정해야 할 것](NEXT.md) |
 
 ## 작업 기록 규칙
 
