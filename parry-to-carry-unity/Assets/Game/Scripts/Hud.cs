@@ -236,6 +236,7 @@ namespace Ptc
                 gemPop[i] = Mathf.Max(gemPop[i] - rd * 4f, 0f);
                 gems[i].rectTransform.localScale = Vector3.one * (1f + 0.4f * gemPop[i]);
             }
+            UpdateRunes();
             float seen = m.Picking ? 0f : 1f;   // 카드를 고르는 동안은 카드만 보이게
             vitals.alpha = info.alpha = seen; hintGroup.alpha = seen * 0.8f;
             clickHint.gameObject.SetActive(!m.botOn && !m.Paused && m.state != "dead" && Cursor.lockState != CursorLockMode.Locked);

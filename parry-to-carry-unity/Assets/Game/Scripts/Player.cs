@@ -603,6 +603,7 @@ namespace Ptc
             if (big) Echo.OnBigSlash(this);   // 메아리: 관통 검기
             if (atkFast) M.stats["clock_fast"]++;
             if (hit && atkFast) M.HitFeel(atkLast ? 0.3f : 0.12f, atkLast ? 0.09f : 0.035f); else if (hit) M.OnPlayerHitEnemy(big);
+            if (hit) Rune.OnSwing(this);   // 기본 검: 룬 「검격」
             if (echo != null && echo.Count > 0) Echo.OnNormalHit(this, echo, fwd, reach);   // 메아리: 궤적이 한 번 더 터짐
         }
 
@@ -643,6 +644,7 @@ namespace Ptc
             parryBuffer = 0f;
             Clock.DropLoose();   // 회피 · 평타 말고 다른 행동
             parryOn = true;
+            Rune.press++;
             parryHit = false;
             parryT = Mathf.Min(pre, PARRY_STARTUP);
             cwinT = 0f;
@@ -738,6 +740,7 @@ namespace Ptc
             if (was)
             {
                 cwinT = CHARGE_WIN;
+                Rune.press++;
                 parryOn = false;
                 Pose(new Vector3(0, 0.5f, 0), new Vector3(-0.9f, 0f, 0.5f), 0.05f);
                 Sfx.Play("swoosh", 1.35f, -2f);
@@ -782,8 +785,12 @@ namespace Ptc
             M.OnParry(spark, ch);
             Echo.OnParry(this, ch);   // 메아리 공명파(패링 3번마다)
             Clock.OnParry(this, ch);   // 태엽 되감기
+            Rune.OnParry(this, ch);   // 기본 검: 룬 줄 시작
             return true;
         }
+
+        /// 돌아온 룬 공격을 받아 냄: 헛친 패링으로 치지 않을 뿐, 강화 평타 같은 패링 보상은 없음
+        public void RuneCaught() { parryHit = true; parryCd = 0f; squash = 0.08f; }
 
         public bool Hurt(Vector3 from, int dmg = 1, bool ignoreDodge = false)
         {

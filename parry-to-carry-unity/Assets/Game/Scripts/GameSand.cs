@@ -133,7 +133,7 @@ namespace Ptc
             Tw.Run(this, 0.01f, null, () =>
             {
                 if (state == "dead") return;
-                bossReward = false; var li = Lineage.Of(lineage); if (li == null || engr.Count >= li.engr.Length) return;
+                bossReward = false; if (Rune.On) { OpenRunePick(); return; } var li = Lineage.Of(lineage); if (li == null || engr.Count >= li.engr.Length) return;
                 OpenEngrPick(true);
             }, 1.8f, true);
         }

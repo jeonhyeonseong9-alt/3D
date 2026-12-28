@@ -40,7 +40,8 @@ namespace Ptc
         public string forcePat = "";    // 테스트용: 2스테이지 적 · 보스가 쓸 패턴 이름
         public SettingsMenu menu;
         public bool Paused => (menu != null && menu.IsOpen) || Picking;
-        public bool Picking => pick != null && pick.IsOpen;
+        public bool Picking => pick != null && pick.IsOpen || runeEdit != null && runeEdit.Busy;
+        public RuneEditor runeEdit;
         public RelicPick pick;
         public BigFoe boss;
         bool bossReward;   // 보스를 쓰러뜨리고 유물을 고르는 중(고를 때까지 문이 안 열림)
@@ -68,7 +69,7 @@ namespace Ptc
             QualitySettings.vSyncCount = 1;
             Application.targetFrameRate = Mathf.Max(60, Mathf.RoundToInt((float)Screen.currentResolution.refreshRateRatio.value));   // 에디터 Game 창은 수직 동기를 안 따르므로 여기서도 맞춤
             foreach (var k in new[] { "kills", "parry", "parry_charged", "hurt", "big_hits", "spin", "blocked", "heavy_parry", "chests", "bosses", "blue_block", "barrage_parry", "barrage_hit", "engr", "echo_wave", "echo_shock", "echo_parry", "echo_twin", "echo_res", "echo_mark", "echo_pop", "echo_pop_dmg", "echo_cut", "echo_quake", "blood_add", "blood_burst", "blood_dmg", "blood_rem", "blood_res", "blood_frenzy", "blood_cleave", "blood_heal", "clock_stop", "clock_held", "clock_fast", "clock_wound", "clock_guard", "clock_back",
-                "clock_dagger", "clock_cut", "clock_knife_dmg", "clock_dial", "clock_dial_dmg", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_slow", "flow_chain" }) stats[k] = 0;
+                "clock_dagger", "clock_cut", "clock_knife_dmg", "clock_dial", "clock_dial_dmg", "flow_evade", "flow_evade_y", "flow_in", "flow_slash", "flow_stab", "flow_wet", "flow_slow", "flow_chain", "rune_cast", "rune_shot", "rune_hit", "rune_dmg", "rune_re" }) stats[k] = 0;
             SetupEnv();
             Physics.IgnoreLayerCollision(CHAR_LAYER, CHAR_LAYER);   // Godot 판처럼 사람끼리는 부딪히지 않음(밀어내기는 직접)
             var pg = new GameObject("Player") { layer = CHAR_LAYER };
@@ -80,6 +81,7 @@ namespace Ptc
             hud.Build(this);
             menu = SettingsMenu.Create(this);
             pick = RelicPick.Create(this);
+            runeEdit = RuneEditor.Create(this);
             gameObject.AddComponent<Bot>();
             if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-ptcbot") >= 0) botOn = true;
             StartRun();
@@ -179,6 +181,7 @@ namespace Ptc
         public string botLineage;   // 봇이 고를 계열(null = 고를 수 있는 첫 계열)
         // 시험용 출발 설정(다시 시작해도 기억): 각인 개수 · 혈인의 피로 물든 사용 횟수 · 모인 스택. 봇 시험에서는 0
         public int pickEngr, pickUses, pickStacks;
+        public bool pickAllRunes;   // 기본 검: 룬 11종을 두 개씩 들고 출발(시험용)
         public const int PICK_STAGES = 2;   // 고를 수 있는 스테이지(1-1 ~ 2-6)
 
         public void StartRun(int startFloor = -1)
@@ -191,6 +194,7 @@ namespace Ptc
             Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
             Clock.ResetRun();
             Flow.ResetRun();
+            Rune.ResetRun();
             player.ApplyLineageLook(null);
             CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
             slotsOpen = 0;
@@ -222,8 +226,8 @@ namespace Ptc
                     desc = li.rule, lockText = "준비 중" });
             }
             var plain = G.C("cfc6ff");
-            cs.Add(new RelicPick.CardInfo { kind = "계열 없이 기본 능력만", name = "기본 검", emblem = Lineage.BASIC, color = plain,
-                desc = "평타 · 강화 평타 · 회전베기와 패링 · 회피만으로 싸웁니다. 계열 능력과 각인이 없고, 상자에서는 늘 회복 물약이 나옵니다." });
+            cs.Add(new RelicPick.CardInfo { kind = "룬을 엮어 싸우는 플레이", name = "기본 검", emblem = Lineage.BASIC, color = plain,
+                desc = "룬을 한 줄로 늘어놓아 나만의 공격을 짭니다. 패링이나 평타가 줄을 터뜨립니다. 룬은 상자에서 얻고 전투 밖에서 Tab으로 바꿉니다." });
             // 출발 층: 스테이지 1~2, 층 1~6(6 = 보스)
             var steps = new List<RelicPick.Stepper>
             {
@@ -233,6 +237,7 @@ namespace Ptc
                     step = d => { int f = Mathf.Clamp(SubOf(pickFloor) + d, 1, FLOORS_PER_STAGE); pickFloor = (StageOf(pickFloor) - 1) * FLOORS_PER_STAGE + f; } },
                 new RelicPick.Stepper { row = 1, label = "각인", value = () => pickEngr >= Lineage.RES_NEED ? $"{pickEngr} 공명" : pickEngr.ToString(),
                     step = d => pickEngr = Mathf.Clamp(pickEngr + d, 0, Lineage.ENGR_PER) },
+                new RelicPick.Stepper { row = 1, label = "룬", value = () => pickAllRunes ? "전부" : "3개", step = d => pickAllRunes = d > 0 },
             };
             if (System.Array.IndexOf(Lineage.ORDER, Lineage.BLOOD) >= 0) steps.AddRange(new[]   // 혈인을 고를 수 있을 때만
             {
@@ -248,7 +253,9 @@ namespace Ptc
                 {
                     lineage = null;
                     player.ApplyLineageLook(null);
-                    hud.Banner("기본 검", "계열 없이 기본 능력만", plain, 1.2f);
+                    Rune.Begin(pickAllRunes);
+                    hud.Banner("기본 검", Rune.Tell(Rune.now), plain, 1.6f);
+                    if (!botOn) Tw.Run(this, 0.01f, null, () => runeEdit.Open(), 0f, true);   // 처음 한 번은 줄을 보여 줌
                     if (botOn) Debug.Log("PTC_ENGR lineage=basic");
                     return;
                 }
@@ -319,6 +326,23 @@ namespace Ptc
             });
         }
 
+        /// 기본 검: 룬 3장 중 1장 + 하트 1칸. 고르고 나면(전투 밖이면) 편집창이 열림
+        void OpenRunePick()
+        {
+            var offer = Rune.Offer();
+            if (player.Heal(Player.HEART)) Sfx.Play("heal", 1f, -4f);
+            if (offer.Count == 0) { hud.Banner("회복", "하트 +1", G.C("ff7a9a"), 0.9f); return; }
+            var cs = new List<RelicPick.CardInfo>();
+            foreach (var id in offer) { var r = Rune.LIST[id]; cs.Add(new RelicPick.CardInfo { kind = $"{Rune.KIND_NAME[(int)r.kind]} 룬", name = r.name, icon = UiArt.RuneIcon(id), color = r.color, desc = r.desc }); }
+            pick.OpenCards("룬 하나를 고르세요", "하트도 한 칸 찹니다  ·  고른 룬은 바로 줄에 끼울 수 있습니다", cs, i =>
+            {
+                string id = offer[i]; Rune.owned.Add(id); Sfx.Play("glint", 1.2f);
+                if (botOn) { Rune.AutoArrange(); Debug.Log($"PTC_RUNE got {id} line={Rune.Tell(Rune.now)}"); return; }
+                if (Rune.CanEdit) Tw.Run(this, 0.01f, null, () => runeEdit.Open(id), 0f, true);
+                else hud.Banner(Rune.LIST[id].name, "전투가 끝나면 Tab으로 끼울 수 있습니다", Rune.LIST[id].color, 1.6f);
+            });
+        }
+
         // ───────── 상자: 회복 물약(하트 +2). 1-1~2-5(보스 층 제외)는 35% 확률로 대신 각인 카드 3장 중 1장(확정 규칙 포함).
 
         void OpenChest()
@@ -327,6 +351,13 @@ namespace Ptc
             var top = level.chestPos + Vector3.up;
             Sfx.Play("glint", 0.9f, -2f);
             Fx.Flare(top, G.C("ffe9a0"), 2.6f);
+            if (Rune.On && !IsDuelFloor)
+            {
+                stats["chests"]++;
+                Fx.Burst(top, G.C("cfc6ff"), 24, 4f, 0.08f);
+                OpenRunePick();
+                return;
+            }
             if (EngrOffer(out bool forced))
             {
                 stats["chests"]++;
@@ -378,6 +409,7 @@ namespace Ptc
             finisherOn = false; hud.ShowFinisher(false);
             Clock.EnterFloor();
             Flow.EnterFloor();
+            Rune.Clear();   // 날아가던 룬 공격 · 예약된 효과
             player.parryOnly = false; player.finisher = false;
             SetBossMood(false, true);
             arrows.Clear(); waves.Clear();
@@ -872,6 +904,11 @@ namespace Ptc
                 camPitch = Mathf.Clamp(camPitch + d.y * 0.003f * Settings.sens * (Settings.invertY ? -1f : 1f), -1.25f, 0.5f);
             }
             if (kb != null && kb.rKey.wasPressedThisFrame && state == "dead") StartRun();
+            if (kb != null && kb.tabKey.wasPressedThisFrame && Rune.On && state != "dead")
+            {
+                if (Rune.CanEdit) runeEdit.Open();
+                else { Sfx.Play("nope", 1f, -6f); hud.PopText(player.Chest + Vector3.up * 0.6f, "전투 중에는 바꿀 수 없음", Color.white, 0.6f); }
+            }
         }
 
         // ───────── 공격 토큰: 한 번에 공격하는 적은 최대 2마리, 그중 근접은 1마리(Godot 판 ATTACK_TOKENS · MELEE_TOKENS)

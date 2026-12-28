@@ -127,6 +127,7 @@ namespace Ptc
             if (ClockThink(M, p, near, nd, dt)) return;
             if (p.FlowSwing || Flow.Evading(p)) return;   // 유수공격을 휘두르거나 회피패링을 기다리는 짧은 동안에 패링을 누르면 제 공격이 끊김
             // 원거리 위협: 날아오는 화살(빨강 = 패링, 노랑 = 구르기), 검기 띠(띠 밖으로 비켜서고, 가까우면 옆으로 구르기)
+            if (threat == null && Rune.On && !p.botHold && RuneShot.Arriving(p) < 0.2f && (!p.parryOn || p.parryHit)) p.PressParry();   // 돌아오는 룬 공격
             if (Projectiles(M, p) && threat == null) return;
             if (FlowThink(M, p, near, nd, threat, tRemain, dt)) return;
             bool away = near is BigFoe bo && bo.OutOfReach; bool fighting = away || near != null && near.alerted && nd < 7f && M.HasLos(pp, near.transform.position);

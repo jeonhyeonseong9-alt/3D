@@ -116,6 +116,7 @@ namespace Ptc
             }
             stackLabel = RightText(p, UiArt.BOLD, 22, -124, -158, 3.5f);
             linNote = RightText(p, UiArt.BOLD, 20, -8, -196, 3.2f);
+            BuildRunes(p);
         }
 
         static TextMeshProUGUI RightText(Transform p, int font, float size, float x, float y, float ink) => UiArt.At(UiArt.Text(p, "", font, size, Color.white, TextAlignmentOptions.Right, ink), 1, 1, x - 250, y, 500, 34);
@@ -152,10 +153,16 @@ namespace Ptc
                     if (Flow.slash) note += "   <color=#e2fffb>흘려베기</color>";
                 }
             }
+            else if (Rune.On)
+            {
+                linIcon.enabled = true; linIcon.sprite = UiArt.Emblem(Lineage.BASIC);
+                linName.text = $"<color=#d8d0ff>기본 검</color>  룬 {Rune.owned.Count}";
+                if (Rune.CanEdit) note = "<color=#ffe08a>Tab</color>  룬 바꾸기";
+            }
             else linName.text = "";
             stackLabel.text = label;
             linNote.text = note.Trim();
-            linNote.rectTransform.anchoredPosition = new Vector2(linNote.rectTransform.anchoredPosition.x, max > 0 ? -196f : -152f);
+            linNote.rectTransform.anchoredPosition = new Vector2(linNote.rectTransform.anchoredPosition.x, max > 0 || Rune.On ? -204f : -152f);
             for (int i = 0; i < 3; i++)
             {
                 if (gems[i].gameObject.activeSelf != i < max) gems[i].gameObject.SetActive(i < max);

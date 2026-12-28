@@ -63,6 +63,7 @@ namespace Ptc
                 float boom = Mathf.Sin(TAU * (52f * t + 5f * (1f - Mathf.Exp(-t * 9f)))) * Mathf.Exp(-t * 3.2f), body = (Mathf.Sin(TAU * 131f * t) * 0.5f + Mathf.Sin(TAU * 197f * t) * 0.34f + Mathf.Sin(TAU * 311f * t) * 0.2f) * Mathf.Exp(-t * 2.6f) * (0.8f + 0.2f * Mathf.Sin(TAU * 6f * t));
                 return (float)Math.Tanh((boom * 0.9f + body * 0.75f + Lowpass(Noise(), 0.3f) * Mathf.Exp(-t * 22f) * 1.2f) * 1.9f) * 0.9f;
             });
+            AddRune();   // 룬 공격(RuneFx.cs)
             lib["swoosh"] = Make("swoosh", 0.16f, t => Lowpass(Noise(), 0.2f + 0.35f * t / _dur) * Mathf.Sin(Mathf.PI * t / _dur) * 0.7f);
             lib["slash"] = Make("slash", 0.16f, t => { float n = Noise(); float env = Mathf.Pow(Mathf.Sin(Mathf.PI * t / _dur), 2f); return (n - Lowpass(n, 0.12f + 0.3f * t / _dur)) * env * 0.55f; });
             lib["slash_big"] = Make("slash_big", 0.45f, t =>

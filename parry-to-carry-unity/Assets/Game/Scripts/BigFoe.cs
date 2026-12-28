@@ -27,6 +27,7 @@ namespace Ptc
         public virtual float MarkSize => 1.9f;
         public virtual bool EasyMark => false;           // 평타로도 터짐
         public virtual void Echoed(float k) { }          // 울림이 새겨지거나 터질 때 몸이 움찔
+        public virtual void RuneHurt(int dmg) => TakeDamage(dmg, Vector3.forward, false);   // 룬 피해(Enemy.Quiet로 들어옴)
         public virtual void FinisherHit(float g) { }
         public virtual void FinalBlow() { }
         public virtual void GetUp() { }

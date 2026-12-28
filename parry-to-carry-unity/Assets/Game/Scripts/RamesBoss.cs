@@ -60,6 +60,7 @@ namespace Ptc
         void Park() { parked = true; if (stuck) radius -= THICK; stuck = false; knock = Vector3.zero; cc.enabled = false; transform.position = edge + Vector3.back * 0.6f; }
         void At(Vector3 c) { parked = false; transform.position = new Vector3(c.x, 0f, c.z); cc.enabled = true; }
         public override void TakeDamage(int dmg, Vector3 dir, bool big) { if (parked && !direct) return; base.TakeDamage(dmg, dir, big); knock = Vector3.zero; if (head && big && god) god.jolt = Mathf.Max(god.jolt, 0.45f); }
+        public override void RuneHurt(int dmg) { bool was = direct; direct = true; base.TakeDamage(dmg, Vector3.forward, false); direct = was; if (god) god.jolt = Mathf.Max(god.jolt, 0.18f); }   // 룬은 서 있는 거신의 몸에도 닿음(연출 중은 막힘)
         bool direct; void Hit(int dmg) { direct = true; Direct(dmg); direct = false; }
 
         /// 기절: 앞으로 엎어져 얼굴이 광장에 떨어짐. t초(엎어지고 일어나는 시간 포함) 동안 얼굴을 마음껏 때릴 수 있음
