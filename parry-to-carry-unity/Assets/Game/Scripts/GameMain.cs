@@ -551,8 +551,7 @@ namespace Ptc
             bossReward = true; blueOn = false;
             hud.Banner($"{b.Title} 격파!", "", b.TitleCol, 1.6f);
             if (botOn) Debug.Log($"PTC_BOSS defeated patterns={string.Join(",", b.patternLog)} heavy={b.heavyParried}");
-            if (IsEliteFloor) { EliteReward(); return; }
-            Tw.Run(this, 0.01f, null, () => bossReward = false, 1.8f, true);
+            BossReward(b is RamesBoss ? 4.6f : 1.8f);   // 라메스는 거신이 다 쓰러진 뒤에(연출 4.4초)
         }
 
         /// from에서 dir로 벽에 닿기까지 거리(최대 maxd)

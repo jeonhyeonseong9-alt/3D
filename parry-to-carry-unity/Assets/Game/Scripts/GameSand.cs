@@ -125,15 +125,15 @@ namespace Ptc
         /// 함정 예고가 뜬 동안 새 공격 차례를 잠깐 미룸
         public void HoldTokens(float s) => tokenGap = Mathf.Max(tokenGap, Mathf.Min(s - 0.5f, 1.2f));
 
-        // ───────── 정예 세트의 보상: 룬 카드(3장 중 1장). 물약은 출구 앞 상자에서.
+        // ───────── 보스의 보상(녹타 · 세트 · 라메스): 룬 카드(3장 중 1장). 물약은 출구 앞 상자에서.
 
-        void EliteReward()
+        void BossReward(float delay)
         {
             Tw.Run(this, 0.01f, null, () =>
             {
                 if (state == "dead") return;
                 bossReward = false; OpenRunePick();
-            }, 1.8f, true);
+            }, delay, true);
         }
 
         // ───────── 파란 신호
