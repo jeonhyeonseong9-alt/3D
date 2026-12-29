@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 마을 건물. 모두 「앞 = +z」로 지어 Lot으로 자리 · 방향을 잡음. 벽 · 지붕 · 창 · 차양 · 간판을 조립해 크기와 쓰임이 다른 집을 만듦
+    /// 마을 건물. 모두 「앞 = +z」로 지어 Lot으로 자리 · 방향을 잡음. 벽 · 지붕 · 창 · 차양을 조립해 크기와 쓰임이 다른 집을 만듦
     public partial class Level
     {
         // ───────── 부품
@@ -91,12 +91,6 @@ namespace Ptc
             for (int i = 0; i < n; i++) { float px = x + (i + 0.5f - n * 0.5f) * k; m.col = i % 2 == 0 ? a : b; m.Box(V(px, y - dep * 0.22f, z + dep * 0.5f), V(k + 0.005f, 0.07f, dep * 1.08f), Quaternion.Euler(24f, 0, 0), 0.015f); m.Ball(V(px, y - dep * 0.46f, z + dep * 0.98f), V(k * 0.5f, 0.17f, 0.05f), 8); }
             m.col = T_WOOD3; foreach (float s in new[] { -1f, 1f }) m.Rod(V(x + s * w * 0.48f, y - dep * 0.75f, z), V(x + s * w * 0.48f, y - dep * 0.42f, z + dep * 0.9f), 0.035f, 5); m.ink = ik;
         }
-        /// 이름 간판(카메라를 따라 돌지 않음)
-        void Board(MapMesh m, string text, float x, float y, float z, Color c, float k = 1f)
-        {
-            float w = (text.Length * 0.6f + 0.7f) * k, ik = m.ink; m.ink = 0.024f; Bx(m, T_WOOD3, x, y, z, w + 0.16f, 0.98f * k, 0.1f, 0.05f); Bx(m, c, x, y, z + 0.05f, w, 0.82f * k, 0.1f, 0.04f); m.ink = ik;
-            var l = Label3.Make(text, G.C("fff6e2"), Mathf.RoundToInt(80 * k)); l.transform.SetParent(transform, false); l.transform.position = m.World(V(x, y, z + 0.14f)); l.transform.rotation = Quaternion.LookRotation(-m.WorldDir(Vector3.forward), UP); l.NoDepthTest = false; l.enabled = false;
-        }
         /// 가게 앞: 큰 진열창과 진열대
         void ShopWindow(MapMesh m, float x, float z, float w, Color frame, Rng r, int goods)
         {
@@ -135,7 +129,7 @@ namespace Ptc
             // 계단 · 기둥 현관 · 발코니
             for (int i = 0; i < 4; i++) Bx(m, Sh(T_STONE3, 1f - i * 0.03f), 0, 0.1f + i * 0.2f, 6.1f - i * 0.36f, 5.4f, 0.22f, 0.9f, 0.05f, r, 0.01f);
             Bx(m, T_STONE3, 0, 0.42f, 4.4f, 5.4f, 0.8f, 1.6f, 0.06f); foreach (float x in new[] { -2.3f, -0.95f, 0.95f, 2.3f }) Lt(m, G.C("f3e9e2"), V(x, 0.8f, 4.75f), 12, 0.34f, 0f, 0.34f, 0.14f, 0.24f, 0.2f, 0.21f, 2.7f, 0.34f, 2.85f, 0.36f, 3.02f); Bx(m, G.C("f3e9e2"), 0, 4f, 4.5f, 5.6f, 0.36f, 1.7f, 0.06f); Bx(m, G.C("f3e9e2"), 0, 4.72f, 5.2f, 5.4f, 0.12f, 0.14f, 0.03f); for (int i = 0; i < 11; i++) Lt(m, G.C("f3e9e2"), V((i - 5) * 0.52f, 4.18f, 5.2f), 7, 0.07f, 0f, 0.1f, 0.22f, 0.05f, 0.5f);
-            m.Push(V(0, 0.7f, 0)); Door(m, 0, 3.8f, 0.95f, 2.1f, T_WOOD2, T_STONE3, r, false); m.Pop(); Board(m, "구청", 0, 3.98f, 5.36f, G.C("6b4aa0"), 0.72f);
+            m.Push(V(0, 0.7f, 0)); Door(m, 0, 3.8f, 0.95f, 2.1f, T_WOOD2, T_STONE3, r, false); m.Pop();
             // 시계탑
             Walls(m, 3.6f, 3.6f, 7.2f, 6.2f, st, STONE, r, T_WOOD); Bx(m, T_STONE3, 0, 13.5f, 0, 4.3f, 0.4f, 4.3f, 0.08f); Hip(m, 3.5f, 3.5f, 13.7f, 4.6f, roof, r, 0.04f, 5); m.col = TREASURE; m.Rod(UP * 18f, UP * 19.6f, 0.06f, 6); Bl(m, TREASURE, 0, 18.4f, 0, 0.2f, 0.2f, 0.2f, 10); m.col = G.C("8a62d8"); m.sway = 0.1f; m.Sheet(5, 2, (s, w) => V(s * 1.7f, 19.5f - w * 0.8f, 0), (s, w) => s); m.sway = 0f;
             for (int k = 0; k < 4; k++) { m.Push(Vector3.zero, k * 90f); m.Push(V(0, 11.7f, 1.8f), Quaternion.Euler(90f, 0, 0)); Lt(m, TREASURE, Vector3.zero, 24, 1.3f, -0.02f, 1.3f, 0.12f, 1.12f, 0.16f); m.ink = 0f; m.glow = 0.4f; Lt(m, G.C("fff0cc"), Vector3.zero, 24, 1.1f, 0f, 1.1f, 0.17f); m.glow = 0f; m.Pop(); for (int i = 0; i < 12; i++) { float a = i * Mathf.PI / 6f; Bx(m, T_WOOD3, Mathf.Sin(a) * 0.92f, 11.7f + Mathf.Cos(a) * 0.92f, 1.98f, i % 3 == 0 ? 0.13f : 0.07f, i % 3 == 0 ? 0.13f : 0.07f, 0.03f, 0.01f); } m.col = T_WOOD3; m.Box(V(0.2f, 11.88f, 2f), V(0.1f, 0.66f, 0.04f), Quaternion.Euler(0, 0, -48f), 0.01f); m.Box(V(-0.12f, 12.06f, 2f), V(0.07f, 0.86f, 0.04f), Quaternion.Euler(0, 0, 18f), 0.01f); m.ink = 0.036f; Pane(m, 0, 9f, 1.85f, 0.7f, 1.4f, T_STONE3); m.Pop(); }
@@ -149,7 +143,7 @@ namespace Ptc
         {
             var m = Lot(p, yaw, 0.034f); var wall = T_WALLS[0]; var roof = T_ROOFS[0]; Foot(m, 9.4f, 6.8f, r); Walls(m, 9.4f, 6.8f, 0.5f, 3.1f, T_STONE, STONE, r, T_WOOD); Walls(m, 10f, 7.5f, 3.6f, 2.6f, wall, TIMBER, r, T_WOOD); Walls(m, 10.4f, 8.1f, 6.2f, 2.3f, Sh(wall, 0.97f), TIMBER, r, T_WOOD); Gable(m, 10.4f, 8.1f, 8.5f, 4f, wall, roof, r, T_WOOD, true, 0.6f, 6);
             Panes(m, 4, 7.4f, 5f, 3.8f, 0.95f, 1.15f, T_WOOD, r, T_ROOFS[3], true); Panes(m, 5, 8f, 7.4f, 4.1f, 0.8f, 0.95f, T_WOOD, r); foreach (float x in new[] { -2.6f, 2.6f }) Dormer(m, x, 9.3f, 2.7f, wall, roof, r, T_WOOD);
-            Door(m, 0, 3.4f, 0.9f, 2.1f, T_WOOD2, T_WOOD3, r); foreach (float x in new[] { -3f, 3f }) Pane(m, x, 2.05f, 3.45f, 1.9f, 1.3f, T_WOOD3); Board(m, "여관", 0, 3.75f, 4f, G.C("b5483e"), 0.95f); DoorLamp(m, -1.5f, 2.3f, 3.45f); DoorLamp(m, 1.5f, 2.3f, 3.45f);
+            Door(m, 0, 3.4f, 0.9f, 2.1f, T_WOOD2, T_WOOD3, r); foreach (float x in new[] { -3f, 3f }) Pane(m, x, 2.05f, 3.45f, 1.9f, 1.3f, T_WOOD3); DoorLamp(m, -1.5f, 2.3f, 3.45f); DoorLamp(m, 1.5f, 2.3f, 3.45f);
             Barrel2(m, V(-4.1f, 0, 4.2f), r, 1f); Barrel2(m, V(-4.9f, 0, 4.5f), r, 0.85f); Chimney(m, V(3.4f, 11.9f, -1.6f), 1.1f, r); noBlk = true; foreach (float x in new[] { 3.4f }) { Bx(m, T_WOOD2, x, 0.62f, 5f, 1.5f, 0.12f, 0.8f, 0.04f); Bx(m, T_WOOD, x, 0.3f, 5f, 0.2f, 0.6f, 0.5f, 0.03f); foreach (float s in new[] { -0.35f, 0.3f }) Goblet(m, V(x + s, 0.68f, 5f), Quaternion.identity, 1f); foreach (float s in new[] { -1f, 1f }) Bx(m, T_WOOD2, x + s * 1.1f, 0.38f, 5f, 0.42f, 0.1f, 0.42f, 0.04f); } noBlk = false;
             Blk(m, V(0, 4.2f, 0.4f), V(10.2f, 8.4f, 7.6f), true); EndLot();
         }
@@ -159,14 +153,14 @@ namespace Ptc
         {
             var m = Lot(p, yaw, 0.036f); var roof = T_ROOFS[1]; var wall = T_WALLS[1]; Foot(m, 10.4f, 6.6f, r); Walls(m, 10.4f, 6.6f, 0.5f, 3.6f, T_WOOD2, PLAIN, r, T_WOOD3); m.ink = 0.02f; for (int i = 0; i < 6; i++) foreach (float s in new[] { -1f, 1f }) { m.col = Sh(T_WOOD2, 0.9f + 0.05f * (i % 3)); m.Rod(V(s * 1.45f, 0.85f + i * 0.58f, 3.3f), V(s * 5.45f, 0.85f + i * 0.58f, 3.3f), 0.27f, 7); } m.ink = 0.036f; Gable(m, 10.4f, 6.6f, 4.1f, 4.4f, wall, roof, r, T_WOOD3, false, 0.9f, 7);
             m.Push(V(0, 6.3f, 3.42f)); Shield2(m, V(0, -0.1f, 0.14f), Quaternion.identity, 1.8f, G.C("5f7fc4"), G.C("ffcf5a")); foreach (float s in new[] { -1f, 1f }) Sword2(m, V(s * 1.15f, -1.1f, 0.06f), Quaternion.Euler(0, 0, s * 42f), 1.7f, T_ROOFS[0]); m.Pop();
-            Door(m, 0, 3.4f, 1.1f, 2.2f, T_WOOD, T_WOOD3, r); Board(m, "모험가 길드", 0, 4.15f, 3.75f, G.C("3f5f9e"), 0.85f); foreach (float x in new[] { -3.4f, 3.4f }) { Pane(m, x, 2.2f, 3.58f, 1.5f, 1.2f, T_WOOD3); } foreach (float x in new[] { -4.4f, 4.4f }) { m.Push(V(x, 0, 4.6f)); m.col = T_WOOD3; m.Rod(Vector3.zero, UP * 4.6f, 0.08f, 7); m.sway = 0.07f; m.col = G.C("5f7fc4"); m.Sheet(1, 5, (s, w) => V(0.08f + s * 0.95f, 4.4f - w * 2f, 0), (s, w) => w * 0.8f); m.sway = 0f; Bl(m, TREASURE, 0, 4.7f, 0, 0.13f, 0.13f, 0.13f, 8); m.Pop(); }
+            Door(m, 0, 3.4f, 1.1f, 2.2f, T_WOOD, T_WOOD3, r); foreach (float x in new[] { -3.4f, 3.4f }) { Pane(m, x, 2.2f, 3.58f, 1.5f, 1.2f, T_WOOD3); } foreach (float x in new[] { -4.4f, 4.4f }) { m.Push(V(x, 0, 4.6f)); m.col = T_WOOD3; m.Rod(Vector3.zero, UP * 4.6f, 0.08f, 7); m.sway = 0.07f; m.col = G.C("5f7fc4"); m.Sheet(1, 5, (s, w) => V(0.08f + s * 0.95f, 4.4f - w * 2f, 0), (s, w) => w * 0.8f); m.sway = 0f; Bl(m, TREASURE, 0, 4.7f, 0, 0.13f, 0.13f, 0.13f, 8); m.Pop(); }
             DoorLamp(m, -1.6f, 2.5f, 3.6f); DoorLamp(m, 1.6f, 2.5f, 3.6f); Chimney(m, V(-3.2f, 7.2f, -1f), 1.1f, r); Blk(m, V(0, 2.6f, 0), V(10.6f, 5.2f, 6.8f), true); Blk(m, V(0, 6.2f, 0), V(5f, 3f, 7f), true); EndLot();
         }
 
         /// 대장간: 돌집 옆에 열린 화덕 칸
         void Smithy(Vector3 p, float yaw, Rng r)
         {
-            var m = Lot(p, yaw, 0.034f); var st = G.C("a59cb0"); m.Push(V(2.1f, 0, 0)); Foot(m, 5.4f, 6f, r); Walls(m, 5.4f, 6f, 0.5f, 3f, st, STONE, r, T_WOOD); Gable(m, 5.4f, 6f, 3.5f, 2.6f, T_WALLS[1], T_ROOFS[6], r, T_WOOD3); Door(m, -1.1f, 3.05f, 0.7f, 2.1f, T_WOOD, T_WOOD3, r); Pane(m, 1.2f, 2.1f, 3.05f, 1.1f, 1.1f, T_WOOD3); Board(m, "대장간", 0, 3.75f, 3.25f, G.C("4c4568"), 0.85f); DoorLamp(m, -2.1f, 2.3f, 3.1f); Blk(m, V(0, 2.4f, 0), V(5.6f, 4.8f, 6.2f), true); m.Pop();
+            var m = Lot(p, yaw, 0.034f); var st = G.C("a59cb0"); m.Push(V(2.1f, 0, 0)); Foot(m, 5.4f, 6f, r); Walls(m, 5.4f, 6f, 0.5f, 3f, st, STONE, r, T_WOOD); Gable(m, 5.4f, 6f, 3.5f, 2.6f, T_WALLS[1], T_ROOFS[6], r, T_WOOD3); Door(m, -1.1f, 3.05f, 0.7f, 2.1f, T_WOOD, T_WOOD3, r); Pane(m, 1.2f, 2.1f, 3.05f, 1.1f, 1.1f, T_WOOD3); DoorLamp(m, -2.1f, 2.3f, 3.1f); Blk(m, V(0, 2.4f, 0), V(5.6f, 4.8f, 6.2f), true); m.Pop();
             // 화덕 칸
             foreach (float x in new[] { -4.9f, -0.8f }) Bx(m, T_WOOD3, x, 1.6f, 2.5f, 0.3f, 3.2f, 0.3f, 0.05f, r, 0.02f); for (int i = 0; i < 5; i++) { m.col = Sh(T_ROOFS[6], i % 2 == 0 ? 1.02f : 0.9f); m.Box(V(-2.7f, 3.35f + (4 - i) * 0.2f, -1.9f + i * 1.25f), V(4.9f, 0.16f, 1.4f), Quaternion.Euler(9f, 0, 0), 0.04f); }
             Bx(m, T_STONE2, -3f, 1.1f, -1.6f, 3.4f, 2.2f, 1.8f, 0.1f, r, 0.03f); Bx(m, T_STONE2, -3f, 4f, -1.8f, 1.5f, 5.2f, 1.3f, 0.08f, r, 0.03f, 0.2f); Bx(m, T_STONE3, -3f, 6.65f, -1.8f, 1.5f, 0.28f, 1.35f, 0.05f); m.ink = 0f; m.glow = 0.95f; m.col = G.C("ff7a2e"); m.Slab(Arch(-3f, 0.8f, 0.75f, 1.2f), -0.72f, -0.62f, 0.01f); m.col = G.C("ffd25a"); m.Slab(Arch(-3f, 0.72f, 0.45f, 0.95f), -0.62f, -0.58f, 0.01f); m.glow = 0f; m.ink = 0.034f; Glow(m.World(V(-3f, 1.2f, 0.6f)), G.C("ff8a3c"), 7f, 2.4f, true); Halo(m.World(V(-3f, 1.1f, -0.3f)), 1.7f, G.C("ff8a3c"), 0.45f); Chimney(m, V(-3f, 6.9f, -1.8f), 1.1f, r);
@@ -175,13 +169,13 @@ namespace Ptc
         void Anvil(MapMesh m, Vector3 at, float yaw, Rng r) { m.Push(at, yaw); Bx(m, T_WOOD3, 0, 0.3f, 0, 0.7f, 0.6f, 0.6f, 0.06f, r, 0.02f); m.col = G.C("57527a"); m.Slab(MapMesh.Pts(-0.3f, 0.6f, 0.3f, 0.6f, 0.16f, 0.74f, 0.16f, 0.86f, 0.62f, 0.98f, 0.62f, 1.1f, -0.42f, 1.1f, -0.42f, 0.98f, -0.16f, 0.86f, -0.16f, 0.74f), -0.17f, 0.17f, 0.03f); m.Pop(); }
 
         /// 가게: 크기 · 벽 · 지붕 · 차양 색 · 파는 물건이 저마다 다름
-        void Shop(Vector3 p, float yaw, string name, float w, float d, int floors, int mat, int wall, int roof, int goods, Color sign, Rng r, bool side = false)
+        void Shop(Vector3 p, float yaw, float w, float d, int floors, int mat, int wall, int roof, int goods, Color sign, Rng r, bool side = false)
         {
             var m = Lot(p, yaw); var wc = mat == BRICK ? G.C("c9806c") : mat == STONE ? T_STONE : T_WALLS[wall]; float hd = d * 0.5f; Foot(m, w, d, r, 0.4f); Walls(m, w, d, 0.4f, 3f, wc, mat, r, T_WOOD); float y = 3.4f, dd = d;
             for (int f = 1; f < floors; f++) { dd += 0.6f; Walls(m, w + 0.3f, dd, y, 2.4f, T_WALLS[(wall + f) % 6], TIMBER, r, T_WOOD); Panes(m, w > 6f ? 3 : 2, w * 0.56f, y + 1.3f, dd * 0.5f + 0.05f, 0.85f, 1f, T_WOOD, r, T_ROOFS[(roof + 2) % 6], f == 1); y += 2.4f; }
             float ww = floors > 1 ? w + 0.3f : w; Gable(m, ww, dd, y, side ? dd * 0.42f : ww * 0.46f, T_WALLS[wall], T_ROOFS[roof], r, T_WOOD, side); if (!side) { m.ink = 0.02f; Pane(m, 0, y + ww * 0.15f, dd * 0.5f + 0.06f, 0.7f, 0.7f, T_WOOD); m.ink = 0.03f; } else Dormer(m, -w * 0.18f, y + 0.5f, dd * 0.22f, T_WALLS[wall], T_ROOFS[roof], r, T_WOOD);
             float dx = -w * 0.3f; Door(m, dx, hd + 0.02f, 0.62f, 2f, Sh(T_ROOFS[(roof + 3) % 6], 0.9f), T_WOOD3, r); ShopWindow(m, w * 0.17f, hd + 0.03f, w * 0.44f, T_WOOD3, r, goods); Awning(m, w * 0.17f, 3.05f, hd + 0.05f, w * 0.56f, 1.35f, sign, G.C("fff3e0"));
-            Board(m, name, floors > 1 ? 0 : -w * 0.02f, floors > 1 ? 3.62f : 3.5f, (floors > 1 ? hd + 0.3f : hd) + 0.16f, sign, 0.8f); DoorLamp(m, dx - 0.95f, 2.15f, hd + 0.03f); if (r.Randf() < 0.7f) Chimney(m, V(w * 0.26f, y + 1.7f, -d * 0.2f), 0.95f, r, goods == 0 || r.Randf() < 0.5f);
+            DoorLamp(m, dx - 0.95f, 2.15f, hd + 0.03f); if (r.Randf() < 0.7f) Chimney(m, V(w * 0.26f, y + 1.7f, -d * 0.2f), 0.95f, r, goods == 0 || r.Randf() < 0.5f);
             Blk(m, V(0, (y + 1.2f) * 0.5f, 0), V(w + 0.3f, y + 1.2f, dd), true); Blk(m, V(w * 0.17f, 0.5f, hd + 0.5f), V(w * 0.5f, 1f, 0.8f)); EndLot();
         }
 
@@ -190,7 +184,7 @@ namespace Ptc
         {
             var m = Lot(p, yaw, 0.034f); var wc = G.C("d8cdea"); var rc = G.C("5a48a8"); Lt(m, T_STONE2, Vector3.zero, 18, 3.1f, 0f, 3.05f, 0.6f, 2.85f, 0.65f); Lt(m, wc, UP * 0.6f, 18, 2.75f, 0f, 2.55f, 3f, 2.5f, 5.4f, 3.05f, 6.2f, 3.05f, 8f); Lt(m, T_WOOD, UP * 6.6f, 18, 3.12f, 0f, 3.16f, 0.1f, 3.16f, 0.24f, 3.1f, 0.3f);
             m.Push(UP * 8.4f, Quaternion.Euler(4f, 0, -5f)); Lt(m, rc, Vector3.zero, 18, 3.7f, -0.15f, 3.6f, 0.1f, 2.4f, 1.9f, 1.3f, 4.2f, 0.5f, 6.4f); m.col = rc; m.Tube(MapMesh.Curve(5, UP * 6.2f, V(0.15f, 7.2f, 0), V(1.1f, 7.7f, 0.2f)), k => 0.5f * (1f - k * 0.86f), 9); m.ink = 0.02f; Bl(m, TREASURE, 1.15f, 7.7f, 0.2f, 0.26f, 0.26f, 0.26f, 10); m.ink = 0f; m.glow = 0.5f; for (int i = 0; i < 16; i++) { float a = i * 2.4f, h = 0.6f + i * 0.33f, rad = Mathf.Lerp(3.3f, 0.75f, h / 6.2f) + 0.04f; m.Push(V(Mathf.Cos(a) * rad, h, Mathf.Sin(a) * rad), 90f - a * Mathf.Rad2Deg); StarAt(m, i % 3 == 0 ? 0.3f : 0.18f); m.Pop(); } m.glow = 0f; m.ink = 0.034f; m.Pop();
-            Door(m, 0, 2.62f, 0.72f, 2f, G.C("6a55c4"), T_WOOD3, r); Pane(m, 0, 4.6f, 2.55f, 0.9f, 1.1f, T_WOOD); foreach (float a in new[] { -48f, 48f }) { m.Push(Vector3.zero, a); Pane(m, 0, 2.2f, 2.62f, 0.9f, 1.2f, T_WOOD); Pane(m, 0, 7.6f, 3.05f, 0.9f, 0.9f, T_WOOD); m.Pop(); } Board(m, "마법 상점", 0, 3.45f, 2.95f, G.C("5a48a8"), 0.78f); DoorLamp(m, 1.2f, 2.1f, 2.5f);
+            Door(m, 0, 2.62f, 0.72f, 2f, G.C("6a55c4"), T_WOOD3, r); Pane(m, 0, 4.6f, 2.55f, 0.9f, 1.1f, T_WOOD); foreach (float a in new[] { -48f, 48f }) { m.Push(Vector3.zero, a); Pane(m, 0, 2.2f, 2.62f, 0.9f, 1.2f, T_WOOD); Pane(m, 0, 7.6f, 3.05f, 0.9f, 0.9f, T_WOOD); m.Pop(); } DoorLamp(m, 1.2f, 2.1f, 2.5f);
             foreach (float s in new[] { -1f, 1f }) { m.Push(V(s * 2.7f, 0, 2.5f)); CrystalCluster(m, Vector3.zero, 0.8f, s < 0 ? G.C("9d7bff") : G.C("66d6ff"), r); m.Pop(); } Blk(m, UP * 4f, V(5.2f, 8f, 5.2f), true); EndLot();
         }
         static void StarAt(MapMesh m, float s) { var st = new Vector2[10]; for (int i = 0; i < 10; i++) { float a = i * Mathf.PI / 5f, q = i % 2 == 0 ? s : s * 0.45f; st[i] = new Vector2(Mathf.Sin(a) * q, Mathf.Cos(a) * q); } m.col = G.C("ffe08a"); m.Slab(Flip(st), 0f, 0.05f, 0.005f); }
@@ -201,7 +195,7 @@ namespace Ptc
         {
             var m = Lot(p, yaw, 0.036f); var st = G.C("ece0d6"); var roof = T_ROOFS[1]; Foot(m, 7f, 11f, r, 0.6f); Walls(m, 7f, 11f, 0.6f, 4.2f, st, STONE, r, T_WOOD); Gable(m, 7f, 11f, 4.8f, 4f, st, roof, r, T_STONE3, false, 0.45f, 6);
             for (int i = 0; i < 8; i++) { m.ink = 0f; m.glow = 0.6f; float a0 = i * Mathf.PI / 4f; m.col = new[] { G.C("ff7f9c"), G.C("ffc857"), G.C("6fc8ff"), G.C("a58bff") }[i % 4]; m.Slab(MapMesh.Pts(0, 5.9f, Mathf.Sin(a0 + 0.76f) * 1.1f, 5.9f + Mathf.Cos(a0 + 0.76f) * 1.1f, Mathf.Sin(a0 + 0.38f) * 1.17f, 5.9f + Mathf.Cos(a0 + 0.38f) * 1.17f, Mathf.Sin(a0) * 1.1f, 5.9f + Mathf.Cos(a0) * 1.1f), 5.52f, 5.6f, 0.005f); } m.glow = 0f; m.ink = 0.03f; m.col = T_STONE3; m.Ring(V(0, 5.9f, 5.58f), Vector3.forward, 1.25f, 0.16f, 24); m.ink = 0.036f;
-            Door(m, 0, 5.52f, 1f, 2.3f, T_WOOD2, T_STONE3, r); Board(m, "예배당", 0, 4.15f, 5.72f, G.C("4f74b8"), 0.78f); foreach (float s in new[] { -1f, 1f }) { m.Push(V(s * 3.5f, 0, 0), s * 90f); for (int i = -1; i <= 1; i++) Pane(m, i * 3f, 2.9f, 0.04f, 0.8f, 2.2f, T_STONE3); m.Pop(); }
+            Door(m, 0, 5.52f, 1f, 2.3f, T_WOOD2, T_STONE3, r); foreach (float s in new[] { -1f, 1f }) { m.Push(V(s * 3.5f, 0, 0), s * 90f); for (int i = -1; i <= 1; i++) Pane(m, i * 3f, 2.9f, 0.04f, 0.8f, 2.2f, T_STONE3); m.Pop(); }
             // 종탑
             m.Push(V(0, 0, 1.2f)); Walls(m, 2.9f, 2.9f, 7.6f, 3f, st, STONE, r, T_WOOD); foreach (float x in new[] { -1f, 1f }) foreach (float z in new[] { -1f, 1f }) Bx(m, st, x * 1.2f, 11.8f, z * 1.2f, 0.42f, 2.4f, 0.42f, 0.05f); m.ink = 0.03f; Lt(m, TREASURE, UP * 11.2f, 14, 0.72f, 0f, 0.62f, 0.14f, 0.46f, 0.7f, 0.2f, 0.98f, 0.06f, 1.05f); Bl(m, IRON_D, 0, 11.15f, 0, 0.13f, 0.13f, 0.13f, 8); m.ink = 0.036f; Hip(m, 2.9f, 2.9f, 13f, 3.8f, roof, r, 0.04f, 5); m.col = TREASURE; m.Rod(UP * 16.6f, UP * 18f, 0.07f, 6); m.Rod(V(-0.4f, 17.4f, 0), V(0.4f, 17.4f, 0), 0.07f, 6); m.Pop();
             Blk(m, V(0, 3.6f, 0), V(7.2f, 7.2f, 11.2f), true); EndLot();
@@ -210,7 +204,7 @@ namespace Ptc
         /// 학교: 길고 낮은 벽돌집, 종과 깃대, 칠판
         void School(Vector3 p, float yaw, Rng r)
         {
-            var m = Lot(p, yaw, 0.032f); Foot(m, 11f, 5.6f, r); Walls(m, 11f, 5.6f, 0.5f, 3.1f, G.C("cf8a72"), BRICK, r, T_WOOD); Gable(m, 11f, 5.6f, 3.6f, 2.4f, T_WALLS[0], T_ROOFS[3], r, T_WOOD, true); m.Push(V(0, 0, 1.3f)); Walls(m, 3.4f, 4f, 0.5f, 3.8f, G.C("d8967c"), BRICK, r, T_WOOD); Gable(m, 3.4f, 4f, 4.3f, 1.7f, T_WALLS[0], T_ROOFS[3], r, T_WOOD, false, 0.4f, 3); Door(m, 0, 2.02f, 0.85f, 2f, G.C("4f7fb4"), T_WOOD3, r); Board(m, "학교", 0, 3.6f, 2.12f, G.C("3f7f72"), 0.85f); m.Pop();
+            var m = Lot(p, yaw, 0.032f); Foot(m, 11f, 5.6f, r); Walls(m, 11f, 5.6f, 0.5f, 3.1f, G.C("cf8a72"), BRICK, r, T_WOOD); Gable(m, 11f, 5.6f, 3.6f, 2.4f, T_WALLS[0], T_ROOFS[3], r, T_WOOD, true); m.Push(V(0, 0, 1.3f)); Walls(m, 3.4f, 4f, 0.5f, 3.8f, G.C("d8967c"), BRICK, r, T_WOOD); Gable(m, 3.4f, 4f, 4.3f, 1.7f, T_WALLS[0], T_ROOFS[3], r, T_WOOD, false, 0.4f, 3); Door(m, 0, 2.02f, 0.85f, 2f, G.C("4f7fb4"), T_WOOD3, r); m.Pop();
             Bx(m, T_WALLS[0], 0, 6.7f, 0.4f, 1.3f, 1.2f, 1.3f, 0.05f); Hip(m, 1.3f, 1.3f, 7.3f, 1.4f, T_ROOFS[3], r, 0.05f, 3); Bl(m, TREASURE, 0, 6.7f, 1.1f, 0.3f, 0.32f, 0.1f, 10); foreach (float s in new[] { -1f, 1f }) for (int i = 0; i < 2; i++) Pane(m, s * (2.7f + i * 1.6f), 2.2f, 2.84f, 1f, 1.4f, T_STONE3);
             m.Push(V(-4.6f, 0, 4.2f), 12f); foreach (float x in new[] { -0.7f, 0.7f }) Bx(m, T_WOOD, x, 0.75f, 0, 0.1f, 1.5f, 0.1f, 0.02f); Bx(m, T_WOOD2, 0, 1.15f, 0.02f, 1.7f, 1.05f, 0.1f, 0.03f); m.ink = 0f; Bx(m, G.C("3e6a5c"), 0, 1.15f, 0.06f, 1.5f, 0.86f, 0.06f, 0.01f); m.col = Color.white; m.Stroke(Vector3.forward, 0.04f, V(-0.5f, 1.3f, 0.1f), V(-0.2f, 1.4f, 0.1f), V(0.1f, 1.25f, 0.1f), V(0.5f, 1.35f, 0.1f)); m.Stroke(Vector3.forward, 0.04f, V(-0.5f, 1f, 0.1f), V(0.3f, 1f, 0.1f)); m.ink = 0.032f; m.Pop(); Blk(m, V(0, 2.4f, 0), V(11.2f, 4.8f, 5.8f), true); Blk(m, V(0, 2f, 2.4f), V(3.6f, 4f, 2f), true); EndLot();
         }
@@ -218,14 +212,14 @@ namespace Ptc
         /// 은행: 작은 신전 모양
         void Bank(Vector3 p, float yaw, Rng r)
         {
-            var m = Lot(p, yaw, 0.032f); var st = G.C("efe6dc"); Foot(m, 7f, 6f, r, 0.7f); Walls(m, 6.4f, 5f, 0.7f, 3.5f, st, STONE, r, T_WOOD); for (int i = 0; i < 4; i++) Lt(m, st, V((i - 1.5f) * 1.75f, 0.7f, 3.1f), 12, 0.36f, 0f, 0.36f, 0.14f, 0.26f, 0.2f, 0.22f, 3.1f, 0.36f, 3.3f, 0.38f, 3.5f); Bx(m, st, 0, 4.4f, 0.4f, 7.2f, 0.45f, 6.4f, 0.06f); Gable(m, 7f, 6.2f, 4.6f, 1.7f, st, T_ROOFS[4], r, st, false, 0.35f, 4); Lt2(m, V(0, 5.2f, 3.35f)); m.Push(UP * 0.5f); Door(m, 0, 2.55f, 0.85f, 2f, G.C("8a6a3a"), TREASURE, r, false); m.Pop(); for (int i = 0; i < 3; i++) Bx(m, T_STONE3, 0, 0.1f + i * 0.2f, 4.3f - i * 0.34f, 4f, 0.22f, 0.8f, 0.04f); Board(m, "은행", 0, 4.42f, 3.72f, G.C("a87a2c"), 0.62f); Blk(m, V(0, 2.8f, 0.2f), V(7.2f, 5.6f, 6.4f), true); EndLot();
+            var m = Lot(p, yaw, 0.032f); var st = G.C("efe6dc"); Foot(m, 7f, 6f, r, 0.7f); Walls(m, 6.4f, 5f, 0.7f, 3.5f, st, STONE, r, T_WOOD); for (int i = 0; i < 4; i++) Lt(m, st, V((i - 1.5f) * 1.75f, 0.7f, 3.1f), 12, 0.36f, 0f, 0.36f, 0.14f, 0.26f, 0.2f, 0.22f, 3.1f, 0.36f, 3.3f, 0.38f, 3.5f); Bx(m, st, 0, 4.4f, 0.4f, 7.2f, 0.45f, 6.4f, 0.06f); Gable(m, 7f, 6.2f, 4.6f, 1.7f, st, T_ROOFS[4], r, st, false, 0.35f, 4); Lt2(m, V(0, 5.2f, 3.35f)); m.Push(UP * 0.5f); Door(m, 0, 2.55f, 0.85f, 2f, G.C("8a6a3a"), TREASURE, r, false); m.Pop(); for (int i = 0; i < 3; i++) Bx(m, T_STONE3, 0, 0.1f + i * 0.2f, 4.3f - i * 0.34f, 4f, 0.22f, 0.8f, 0.04f); Blk(m, V(0, 2.8f, 0.2f), V(7.2f, 5.6f, 6.4f), true); EndLot();
         }
         void Lt2(MapMesh m, Vector3 at) { m.Push(at, Quaternion.Euler(90f, 0, 0)); Lt(m, TREASURE, Vector3.zero, 18, 0.5f, 0f, 0.5f, 0.1f, 0.4f, 0.13f); m.Pop(); }
 
         /// 방앗간: 날개는 TownLife가 돌림
         void Windmill(Vector3 p, float yaw, Rng r)
         {
-            var m = Lot(p, yaw, 0.036f); Lt(m, T_STONE2, Vector3.zero, 12, 3.6f, 0f, 3.5f, 1.6f, 3.3f, 1.7f); Lt(m, T_WALLS[0], UP * 1.6f, 12, 3.2f, 0f, 2.3f, 8f); Lt(m, T_WOOD, UP * 9.3f, 12, 2.6f, 0f, 2.7f, 0.12f, 2.7f, 0.4f); Lt(m, T_ROOFS[0], UP * 9.7f, 12, 2.8f, 0f, 2.1f, 1.3f, 0.9f, 2.7f, 0.03f, 3.3f); Door(m, 0, 3.35f, 0.75f, 2f, T_WOOD2, T_WOOD3, r); Pane(m, 0, 4.7f, 2.75f, 0.9f, 1.1f, T_WOOD); Pane(m, 0, 7f, 2.5f, 0.7f, 0.9f, T_WOOD); Board(m, "방앗간", 0, 3.3f, 3.45f, G.C("b5483e"), 0.7f); noBlk = true; Sack(m, V(-1.8f, 0, 3.9f), 1f, r); Sack(m, V(-2.5f, 0, 3.5f), 0.85f, r); noBlk = false; m.col = IRON_D; m.Rod(V(0, 8.9f, 2f), V(0, 8.9f, 3.6f), 0.18f, 9);
+            var m = Lot(p, yaw, 0.036f); Lt(m, T_STONE2, Vector3.zero, 12, 3.6f, 0f, 3.5f, 1.6f, 3.3f, 1.7f); Lt(m, T_WALLS[0], UP * 1.6f, 12, 3.2f, 0f, 2.3f, 8f); Lt(m, T_WOOD, UP * 9.3f, 12, 2.6f, 0f, 2.7f, 0.12f, 2.7f, 0.4f); Lt(m, T_ROOFS[0], UP * 9.7f, 12, 2.8f, 0f, 2.1f, 1.3f, 0.9f, 2.7f, 0.03f, 3.3f); Door(m, 0, 3.35f, 0.75f, 2f, T_WOOD2, T_WOOD3, r); Pane(m, 0, 4.7f, 2.75f, 0.9f, 1.1f, T_WOOD); Pane(m, 0, 7f, 2.5f, 0.7f, 0.9f, T_WOOD); noBlk = true; Sack(m, V(-1.8f, 0, 3.9f), 1f, r); Sack(m, V(-2.5f, 0, 3.5f), 0.85f, r); noBlk = false; m.col = IRON_D; m.Rod(V(0, 8.9f, 2f), V(0, 8.9f, 3.6f), 0.18f, 9);
             var hub = new GameObject("blades").transform; hub.SetParent(transform, false); hub.SetPositionAndRotation(m.World(V(0, 8.9f, 3.5f)), Quaternion.Euler(0, yaw, 0)); var b = new MapMesh { ink = 0.03f }; Bl(b, T_WOOD3, 0, 0, 0, 0.42f, 0.42f, 0.3f, 12);
             for (int i = 0; i < 4; i++) { b.Push(Vector3.zero, Quaternion.Euler(0, 0, i * 90f + 20f)); Bx(b, T_WOOD, 0, 3f, 0, 0.2f, 6f, 0.16f, 0.03f); b.ink = 0.02f; Bx(b, G.C("fff1dc"), 0.62f, 3.6f, 0.02f, 1.05f, 4.4f, 0.05f, 0.01f); for (int k = 0; k < 6; k++) Bx(b, T_WOOD2, 0.58f, 1.5f + k * 0.84f, 0.05f, 1.2f, 0.09f, 0.08f, 0.01f); Bx(b, T_WOOD2, 1.14f, 3.6f, 0.05f, 0.09f, 4.4f, 0.08f, 0.01f); b.ink = 0.03f; b.Pop(); }
             b.Bake(hub, "bladeMesh", TownMat(), true, false).gameObject.isStatic = false; townSpin.Add(hub); Blk(m, UP * 4.5f, V(5.8f, 9f, 5.8f), true); EndLot();
@@ -256,11 +250,11 @@ namespace Ptc
             // 광장 네 귀퉁이
             TownHall(P(17f, 16f), 225f, r); Inn(P(-16.4f, 15.6f), 135f, r); Guild(P(-15.6f, -15.2f), 45f, r); Smithy(P(15.4f, -14.8f), 315f, r);
             // 서쪽 시장 거리
-            Shop(P(-27.4f, 8.3f), 180f, "빵집", 6f, 5f, 2, TIMBER, 3, 4, 0, G.C("d9822b"), r); Shop(P(-34.2f, 8.1f), 180f, "꽃집", 5f, 4.6f, 1, PLAIN, 5, 3, 1, G.C("e0648c"), r); Shop(P(-26.6f, -8.2f), 0f, "옷 가게", 5.6f, 4.8f, 2, PLAIN, 2, 5, 3, G.C("8a5cc0"), r); Shop(P(-33.4f, -8.3f), 0f, "물약 가게", 6.4f, 5f, 1, STONE, 1, 2, 2, G.C("3f9a86"), r, true);
-            Shop(P(-44f, 13.2f), 180f, "식료품점", 8.4f, 6f, 1, BRICK, 0, 0, 4, G.C("5c9a4a"), r, true); Shop(P(-44.4f, -13f), 0f, "생선 가게", 5.6f, 5f, 2, TIMBER, 4, 1, 8, G.C("4a7fc0"), r); Windmill(P(-57.5f, 2f), 90f, r);
+            Shop(P(-27.4f, 8.3f), 180f, /*빵집*/ 6f, 5f, 2, TIMBER, 3, 4, 0, G.C("d9822b"), r); Shop(P(-34.2f, 8.1f), 180f, /*꽃집*/ 5f, 4.6f, 1, PLAIN, 5, 3, 1, G.C("e0648c"), r); Shop(P(-26.6f, -8.2f), 0f, /*옷 가게*/ 5.6f, 4.8f, 2, PLAIN, 2, 5, 3, G.C("8a5cc0"), r); Shop(P(-33.4f, -8.3f), 0f, /*물약 가게*/ 6.4f, 5f, 1, STONE, 1, 2, 2, G.C("3f9a86"), r, true);
+            Shop(P(-44f, 13.2f), 180f, /*식료품점*/ 8.4f, 6f, 1, BRICK, 0, 0, 4, G.C("5c9a4a"), r, true); Shop(P(-44.4f, -13f), 0f, /*생선 가게*/ 5.6f, 5f, 2, TIMBER, 4, 1, 8, G.C("4a7fc0"), r); Windmill(P(-57.5f, 2f), 90f, r);
             // 동쪽 거리
-            Shop(P(28f, 8.3f), 180f, "서점", 5.4f, 5f, 2, BRICK, 1, 3, 5, G.C("8c5a3c"), r); Bank(P(35f, 11f), 180f, r); MagicTower(P(26.6f, -9f), 0f, r); Shop(P(33.6f, -8.3f), 0f, "우체국", 6.2f, 5f, 1, TIMBER, 3, 0, 6, G.C("d2503f"), r, true);
-            School(P(44f, 13.6f), 180f, r); Shop(P(44.4f, -13.2f), 0f, "치료소", 7f, 5.4f, 2, PLAIN, 2, 3, 2, G.C("4fae94"), r); Chapel(P(58.5f, 0f), 270f, r);
+            Shop(P(28f, 8.3f), 180f, /*서점*/ 5.4f, 5f, 2, BRICK, 1, 3, 5, G.C("8c5a3c"), r); Bank(P(35f, 11f), 180f, r); MagicTower(P(26.6f, -9f), 0f, r); Shop(P(33.6f, -8.3f), 0f, /*우체국*/ 6.2f, 5f, 1, TIMBER, 3, 0, 6, G.C("d2503f"), r, true);
+            School(P(44f, 13.6f), 180f, r); Shop(P(44.4f, -13.2f), 0f, /*치료소*/ 7f, 5.4f, 2, PLAIN, 2, 3, 2, G.C("4fae94"), r); Chapel(P(58.5f, 0f), 270f, r);
             // 살림집: 큰길 뒤 골목
             foreach (var (x, z, yaw, k) in new[] { (-8.8f, 21f, 100f, 0), (9.6f, 25.5f, 250f, 1), (-10.5f, 27f, 120f, 2), (-26f, 17.5f, 170f, 1), (-31.5f, 16.5f, 190f, 3), (-37f, 19.5f, 175f, 4), (27.5f, 18.5f, 190f, 3), (34f, 18f, 175f, 1), (-26.5f, -16.5f, 10f, 4), (-33f, -17f, -8f, 0), (26.5f, -17.4f, 5f, 2), (35.4f, -16.8f, -10f, 1), (-9.6f, -19f, 65f, 4), (9.8f, -19.2f, 290f, 0), (-52f, 15f, 140f, 1), (-53f, -11.5f, 40f, 0), (53.5f, 13.6f, 215f, 0), (53.6f, -13f, 320f, 4), (-22f, 25.5f, 165f, 0), (25f, 27f, 200f, 4) })
                 Home(P(x, z), yaw, k, r);
