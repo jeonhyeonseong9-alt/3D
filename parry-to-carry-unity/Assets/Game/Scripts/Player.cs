@@ -3,7 +3,7 @@ using UnityEngine.InputSystem;
 
 namespace Ptc
 {
-    /// 용사. Godot 판 player.gd의 이동·베기·패링·차징 패링·구르기를 그대로 옮김(유물·보스 전용 동작은 아직 없음).
+    /// 용사. Godot 판 player.gd의 이동·베기·패링·차징 패링·구르기를 그대로 옮김(보스 전용 동작은 아직 없음).
     public partial class Player : MonoBehaviour
     {
         public const float SPEED = 5.4f;
@@ -82,9 +82,6 @@ namespace Ptc
             l.type = LightType.Point; l.color = G.C("ffd9b0"); l.intensity = 1.1f; l.range = 6f; l.shadows = LightShadows.None;
             ringMat = Toon.Unshaded(G.A(SPIN_COL, 0f), Toon.Blend.Add);
             chargeRing = Toon.AddMat(transform, Toon.Torus(0.9f, 1.05f), ringMat, new Vector3(0, 0.06f, 0), false).transform;
-            shieldMat = Toon.Unshaded(new Color(0.55f, 1f, 0.9f, 0.16f), Toon.Blend.Add);
-            shieldT = Toon.AddMat(transform, Toon.Sphere(0.85f, 24), shieldMat, new Vector3(0, 0.75f, 0), false).transform;
-            shieldT.gameObject.SetActive(false);
             chargeRing.gameObject.SetActive(false);
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
@@ -220,62 +217,8 @@ namespace Ptc
             swing.localRotation = G.R(REST_SWING);
             sword.localRotation = G.R(REST_SWORD);
             poseT = -1f;
-            shieldUp = false; shieldCd = 0f;
             parryOnly = false; finisher = false; blownT = -1f;
-            if (shieldT) shieldT.gameObject.SetActive(false);
             ClearBloodLook();
-        }
-
-        // ───────── 수정 파편 방어막: 공격 한 번을 막고 깨짐, 10초 뒤 다시 생김
-
-        public bool shieldUp;
-        public float shieldCd;
-        Transform shieldT;
-        Material shieldMat;
-
-        /// 유물이 바뀌었을 때(얻음 / 판 초기화)
-        public void OnRelicsChanged()
-        {
-            bool has = M.HasRelic(Relics.CRYSTAL);
-            if (has && !shieldUp && shieldCd <= 0f) RaiseShield();
-            if (!has) { shieldUp = false; shieldCd = 0f; }
-            shieldT.gameObject.SetActive(shieldUp);
-        }
-
-        void RaiseShield()
-        {
-            shieldUp = true;
-            Sfx.Play("pickup", 1.4f, -6f);
-            Fx.Burst(transform.position + Vector3.up * 0.8f, Relics.ColorOf(Relics.CRYSTAL), 20, 3f, 0.06f, 0.4f, 0f);
-        }
-
-        void UpdateShield(float dt)
-        {
-            if (!M.HasRelic(Relics.CRYSTAL)) { if (shieldUp) OnRelicsChanged(); return; }
-            if (!shieldUp)
-            {
-                shieldCd -= dt;
-                if (shieldCd <= 0f) RaiseShield();
-            }
-            shieldT.gameObject.SetActive(shieldUp && !camHide);
-            if (shieldUp) shieldT.localScale = Vector3.one * (1f + Mathf.Sin(time * 3f) * 0.03f);
-        }
-
-        bool ShieldBlock()
-        {
-            if (!shieldUp) return false;
-            shieldUp = false;
-            shieldCd = Relics.SHARD_REGEN;
-            shieldT.gameObject.SetActive(false);
-            invuln = 0.5f;
-            squash = 0.12f;
-            var c = Relics.ColorOf(Relics.CRYSTAL);
-            Sfx.Play("break", 1.3f);
-            Fx.Burst(transform.position + Vector3.up * 0.8f, c, 40, 7f, 0.08f, 0.5f);
-            M.hud.PopText(Chest + Vector3.up, "막음!", c, 0.8f);
-            M.AddShake(0.25f);
-            M.stats["blocked"]++;
-            return true;
         }
 
         public void SetEmpowered(bool on)
@@ -292,7 +235,6 @@ namespace Ptc
             if (dt <= 0f) return;
             time += dt;
             if (hp <= 0) { UpdatePose(dt); return; }
-            UpdateShield(dt);
             if (empowered && !charged) SetBladeGlow(GlowCol, 2.2f + Mathf.Sin(time * 14f) * 0.8f);
             UpdateBloodLook(dt);
             UpdateLook(dt);
@@ -766,12 +708,12 @@ namespace Ptc
             if (chargeRing) chargeRing.gameObject.SetActive(false);
         }
 
-        /// 공격이 닿을 때 호출. 패링 판정 중이면 true. heavy = 노란 강공격(지금은 유물이 없어 항상 막지 못함)
+        /// 공격이 닿을 때 호출. 패링 판정 중이면 true. heavy = 노란 강공격: 차징 패링으로만 받아침(유물 없이 언제나, 사용자 2026-12-29)
         public bool TryParry(Vector3 from, bool heavy = false)
         {
             if (Flow.TryEvade(this, from, heavy)) return true;   // 유수검 회피패링
             bool ch = ChargedActive;
-            if (heavy && !(ch && M.HasRelic(Relics.CRIT_SHIELD))) return false;   // 노란 강공격은 회심의 방패 + 차징 패링으로만
+            if (heavy && !ch) return false;
             bool open = ParryActive || ch;
             if (!open && !TapActive) return false;
             if (!open) { EndCharge(); Rune.press++; CancelAttack(); parryOn = true; parryT = PARRY_STARTUP; }   // 누르고 있던 짧은 누름이 그대로 패링이 됨
@@ -805,7 +747,6 @@ namespace Ptc
         {
             if (dodgeT > 0f && !ignoreDodge) Flow.Dodged(this);
             if (((dodgeT > 0f || SwingEvade || BiteDash) && !ignoreDodge) || invuln > 0f || hp <= 0) return false;
-            if (ShieldBlock()) return true;
             int guard = Clock.Guard(this);   // 태엽 방어: 다 모은 차징이 풀리며 1칸 덜 아픔
             if (guard > 0 && dmg <= guard)
             {
@@ -903,7 +844,6 @@ namespace Ptc
         public void BarrageHurt(Vector3 from)
         {
             if (hp <= 0) return;
-            if (ShieldBlock()) return;
             if (Clock.TryBack(this, HEART)) return;
             hp = Mathf.Max(hp - HEART, 0);
             invuln = 0f;

@@ -5,7 +5,7 @@ namespace Ptc
 {
     /// 쌍칼 고블린의 X자 검기(Godot 판 sword_wave.gd): 노란 빛 = 패링 불가, 회피로 피하기.
     /// 바닥에 미리 깔린 노란 띠를 따라 곧게 날아가고 벽에 닿으면 사라짐. 띠 안에 서 있으면 맞음.
-    /// 회심의 방패 + 차징 패링으로 튕기면 왔던 길로 더 빠르게 되돌아가며 길 위의 적을 모두 벰.
+    /// 차징 패링으로 튕기면 왔던 길로 더 빠르게 되돌아가며 길 위의 적을 모두 벰.
     public class SwordWave : MonoBehaviour
     {
         public const float SPEED = 15f, LANE_W = 1.8f, REFLECT_SPEED = 20f;

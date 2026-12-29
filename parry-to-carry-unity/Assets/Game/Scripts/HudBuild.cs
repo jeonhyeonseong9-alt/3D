@@ -12,7 +12,6 @@ namespace Ptc
     {
         readonly List<Image> hearts = new List<Image>(), heartFills = new List<Image>();
         readonly List<Image> stam = new List<Image>();
-        readonly List<Image> relicSlots = new List<Image>(), relicIcons = new List<Image>();
         Image parryFill, flash, slowVeil, fade;
         TextMeshProUGUI floorText, leftText, linName, linNote, stackLabel, clickHint, bannerMain, bannerSub, bossName, bossStun;
         Image linIcon;
@@ -56,7 +55,7 @@ namespace Ptc
             themeSand = Level.Sand;
         }
 
-        // ───────── 왼쪽 위: 깎은 유리 하트 + 대시 + 패링 준비 + 유물
+        // ───────── 왼쪽 위: 깎은 유리 하트 + 대시 + 패링 준비
 
         void BuildVitals()
         {
@@ -75,15 +74,6 @@ namespace Ptc
             parryFill = GlassBar(panel, 4, 106, 208, 24, G.C("ffc65a"));
             var lb = UiArt.Put(UiArt.Text(panel, "패링", UiArt.BOLD, 19, Color.white, TextAlignmentOptions.Left, 3f), 220, 104, 70, 28);
             lb.color = G.C("ffe7b5");
-            // 유물 칸: 열린 칸만 보임. 수정 파편은 다시 생기는 동안 흐리게.
-            for (int i = 0; i < Relics.MAX_SLOTS; i++)
-            {
-                var s = UiArt.Put(UiArt.Img(panel, UiArt.Slot, Color.white), 4 + i * 60, 140, 54, 54);
-                var ic = UiArt.Img(s.transform, null, Color.white);
-                UiArt.Fill(ic, 10f);
-                ic.preserveAspect = true;
-                relicSlots.Add(s); relicIcons.Add(ic);
-            }
         }
 
         static Image GlassBar(Transform parent, float x, float y, int w, int h, Color c)

@@ -222,7 +222,7 @@ namespace Ptc
                 M.FovKick(0.4f);
                 if (G.Flat(p.ParrySpot(transform.position) - transform.position).magnitude < SPIN_R + 0.3f)
                 {
-                    // 회심의 방패 + 차징 패링이면 회전베기도 패링처럼 받아냄
+                    // 차징 패링이면 회전베기도 패링처럼 받아냄
                     if (p.TryParry(transform.position + Vector3.up * 0.8f, true)) { Parried(); LogStrike(d, hurt0, par0); return; }
                     if (p.parryOn) M.DodgeOnlyWarn(p.Chest);
                     p.Hurt(transform.position, 2);

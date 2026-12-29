@@ -263,7 +263,7 @@ namespace Ptc
 
         static readonly Color[] CONFETTI = { G.C("ff7eb6"), G.C("ffd84a"), G.C("5ad1ff"), G.C("7be07b"), G.C("b48cff") };
 
-        /// 색종이(유물을 얻었을 때)
+        /// 색종이
         public static void Confetti(Vector3 pos, int amount = 90)
         {
             var mesh = Toon.Box(new Vector3(0.18f, 0.02f, 0.11f));

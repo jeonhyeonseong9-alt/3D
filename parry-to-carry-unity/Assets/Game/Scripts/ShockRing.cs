@@ -2,7 +2,7 @@ using UnityEngine;
 
 namespace Ptc
 {
-    /// 땅을 타고 퍼지는 노란 충격파 고리(석상 수호자 · 라메스). 고리가 지나가는 순간 회피하면 됨. 회심의 방패 + 차징 패링 · 수룡이면 부숨.
+    /// 땅을 타고 퍼지는 노란 충격파 고리(석상 수호자 · 라메스). 고리가 지나가는 순간 회피하면 됨. 차징 패링 · 수룡이면 부숨.
     public class ShockRing : MonoBehaviour
     {
         public float r, speed, maxR; Enemy src; bool done; int dmg; LineRenderer[] ls; static GameMain M => GameMain.I;

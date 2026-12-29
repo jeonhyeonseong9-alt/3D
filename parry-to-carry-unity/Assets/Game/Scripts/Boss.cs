@@ -594,7 +594,7 @@ namespace Ptc
                 M.AddShake(0.6f);
                 if (Reach(p) < SPIN_R + 0.3f)
                 {
-                    // 회심의 방패 + 차징 패링이면 강공격(회전 베기)도 받아냄 → 크게 휘청(반격 기회)
+                    // 차징 패링이면 강공격(회전 베기)도 받아냄 → 크게 휘청(반격 기회)
                     if (p.TryParry(AimPoint, true))
                     {
                         heavyParried++;

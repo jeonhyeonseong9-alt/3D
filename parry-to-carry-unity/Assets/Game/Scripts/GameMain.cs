@@ -44,7 +44,7 @@ namespace Ptc
         public RuneEditor runeEdit;
         public RelicPick pick;
         public BigFoe boss;
-        bool bossReward;   // 보스를 쓰러뜨리고 유물을 고르는 중(고를 때까지 문이 안 열림)
+        bool bossReward;   // 보스를 쓰러뜨린 직후(쓰러지는 연출이 끝날 때까지 문이 안 열림)
         public readonly Dictionary<string, int> stats = new Dictionary<string, int>();
 
         Transform camRig;
@@ -280,27 +280,6 @@ namespace Ptc
             Sfx.Play("heal");
             Fx.Burst(top, Fx.C_PINK, 24, 4f, 0.08f);
             hud.Banner("회복 물약", "하트 +2", G.C("ff7a9a"), 0.9f);
-        }
-
-        // ───────── 유물(장착 칸은 보스를 쓰러뜨릴 때마다 1칸씩 열림)
-
-        public readonly List<string> equipped = new List<string>();
-        public int slotsOpen;
-
-        public bool HasRelic(string id) => equipped.Contains(id);
-
-        /// 유물을 얻음(보스 보상. 테스트할 때는 eval로 직접 부름): 칸을 1칸 열고 바로 끼움.
-        public void GiveRelic(string id, Vector3? from = null)
-        {
-            if (!Relics.LIST.ContainsKey(id) || HasRelic(id)) return;
-            slotsOpen = Mathf.Min(Mathf.Max(slotsOpen, equipped.Count + 1), Relics.MAX_SLOTS);
-            equipped.Add(id);
-            var col = Relics.ColorOf(id);
-            var top = from ?? player.Chest + Vector3.up * 1.2f;
-            Sfx.Play("goal");
-            Fx.Burst(top, col, 40, 6f, 0.09f);
-            player.OnRelicsChanged();
-            hud.Banner($"{Relics.TYPE_NAME[Relics.TypeOf(id)]} 유물 · {Relics.NameOf(id)}", Relics.LIST[id].desc, col, 2.4f);
         }
 
         /// 앞 층(또는 로비)을 치움
@@ -564,7 +543,7 @@ namespace Ptc
             if (ok) boss.FinalBlow(); else boss.GetUp();
         }
 
-        /// 보스 격파: 잠깐 뒤 유물 카드(아직 없는 유물 중). 고르면 출구 앞에 상자가 나오고 문이 열림.
+        /// 보스 격파: 잠깐 뒤 출구 앞에 상자가 나오고 문이 열림(정예 세트는 먼저 룬 카드).
         public void OnBossDefeated(BigFoe b)
         {
             stats["bosses"]++;
@@ -573,19 +552,7 @@ namespace Ptc
             hud.Banner($"{b.Title} 격파!", "", b.TitleCol, 1.6f);
             if (botOn) Debug.Log($"PTC_BOSS defeated patterns={string.Join(",", b.patternLog)} heavy={b.heavyParried}");
             if (IsEliteFloor) { EliteReward(); return; }
-            var offer = new List<string>();
-            foreach (var id in Relics.ORDER) if (!HasRelic(id)) offer.Add(id);
-            Tw.Run(this, 0.01f, null, () =>
-            {
-                if (state == "dead") return;
-                if (offer.Count == 0) { bossReward = false; return; }
-                pick.Open(offer, id =>
-                {
-                    GiveRelic(id);
-                    if (botOn) Debug.Log($"PTC_BOSS relic={id} slots={slotsOpen}");
-                    bossReward = false;
-                });
-            }, 1.8f, true);
+            Tw.Run(this, 0.01f, null, () => bossReward = false, 1.8f, true);
         }
 
         /// from에서 dir로 벽에 닿기까지 거리(최대 maxd)
@@ -594,13 +561,13 @@ namespace Ptc
 
         float lastNope = -10f;
 
-        /// 패링 불가 공격에 패링을 눌렀을 때: "패링 불가! 회피!"(너무 자주 뜨지 않게)
+        /// 노란 강공격에 일반 패링을 눌렀을 때: "회피 또는 차징 패링!"(너무 자주 뜨지 않게)
         public void DodgeOnlyWarn(Vector3 pos)
         {
             if (Time.realtimeSinceStartup - lastNope < 0.6f) return;
             lastNope = Time.realtimeSinceStartup;
             Sfx.Play("nope", 1f, -2f);
-            hud.PopText(player.Chest + Vector3.up * 0.6f, "패링 불가! 회피!", Enemy.YELLOW, 0.7f);
+            hud.PopText(player.Chest + Vector3.up * 0.6f, "회피 또는 차징 패링!", Enemy.YELLOW, 0.7f);
         }
 
         public Enemy NearestEnemy(Vector3 from, float maxd, Enemy except)

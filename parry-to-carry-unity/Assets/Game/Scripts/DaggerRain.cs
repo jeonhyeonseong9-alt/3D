@@ -9,7 +9,7 @@ namespace Ptc
     /// 2) 첫 단검이 닿기 0.5초 전: 섬광, 단검들이 뒤로 살짝 물러나 떨림.
     /// 3) 단검들이 고리를 따라 아주 짧은 간격으로 차례차례 몸통으로 날아듦.
     /// 첫 단검이 닿는 순간 한 번에 판정:
-    ///   yellow(일반 단검비) = 회피(구르기 무적)로 피하거나, 회심의 방패 + 차징 패링
+    ///   yellow(일반 단검비) = 회피(구르기 무적)로 피하거나, 차징 패링
     ///   red(연속 단검비의 한 고리) = 패링(차징 패링 포함)하면 남은 단검이 전부 튕겨 나감
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public partial class DaggerRain : MonoBehaviour
@@ -192,7 +192,7 @@ namespace Ptc
                 if (kind == "red") parried = p.TryParry(f);
                 else
                 {
-                    parried = p.TryParry(f, true);   // 일반 단검비 = 강공격: 회심의 방패 + 차징 패링으로만
+                    parried = p.TryParry(f, true);   // 일반 단검비 = 강공격: 차징 패링으로만
                     if (!parried && p.parryOn) M.DodgeOnlyWarn(p.Chest);
                 }
                 if (!parried && p.Hurt(f, 1)) hurtPlayer = true;

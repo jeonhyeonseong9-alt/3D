@@ -3,7 +3,7 @@ using UnityEngine;
 namespace Ptc
 {
     /// 해골 궁수의 화살(Godot 판 arrow.gd; 보스 단검도 같은 규칙: dagger = true).
-    /// 빨간 화살은 패링하면 쏜 궁수에게 되돌아가 피해를 줌. 노란 마법 화살은 패링 불가(회심의 방패 + 차징 패링이면 되받아침).
+    /// 빨간 화살은 패링하면 쏜 궁수에게 되돌아가 피해를 줌. 노란 마법 화살은 패링 불가(차징 패링이면 되받아침).
     public class Arrow : MonoBehaviour
     {
         public const float HIT_R = 0.55f, PARRY_R = 2.6f;

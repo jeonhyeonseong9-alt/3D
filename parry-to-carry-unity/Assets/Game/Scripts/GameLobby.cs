@@ -18,7 +18,6 @@ namespace Ptc
         void ResetRun()
         {
             foreach (var k in new List<string>(stats.Keys)) stats[k] = 0;
-            equipped.Clear();   // 쓰러지면 유물을 모두 잃음
             lineage = null; engr.Clear(); resCount = 0; huddle = false;
             Blood.ResetRun();   // 피로 물든 스택 · 사용 횟수 · 콤보
             Clock.ResetRun();
@@ -27,7 +26,6 @@ namespace Ptc
             Progress.ResetRun(); runAt = Time.time; floorHurt = 0; templeAt = Random.Range(0, 4);
             player.ApplyLineageLook(null);
             CartoonFx.Prewarm();   // 이펙트를 미리 만들어 둠(첫 타격 때 프레임 튐 방지)
-            slotsOpen = 0;
             player.ResetState();
             hud.HideDead();
         }

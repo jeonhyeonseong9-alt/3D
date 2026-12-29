@@ -8,11 +8,11 @@ using UnityEngine.UI;
 
 namespace Ptc
 {
-    /// 카드 고르기 창(보스 유물 · 시험용 출발 · 상자 룬 · 숙련도 각인). 모서리를 깎은 현판 카드가 던전 위에 바로 놓임.
+    /// 카드 고르기 창(시험용 출발 · 상자 룬 · 숙련도 각인). 모서리를 깎은 현판 카드가 던전 위에 바로 놓임.
     /// 열려 있는 동안 게임은 멈춤. 클릭 또는 숫자 키. 잠긴 카드(준비 중)는 고를 수 없음.
     public class RelicPick : MonoBehaviour
     {
-        /// kind = 이름 아래 한 줄, emblem = 계열 문양(또는 "heal"), icon = 유물 그림
+        /// kind = 이름 아래 한 줄, emblem = 계열 문양(또는 "heal"), icon = 룬 그림
         public class CardInfo { public string kind, name, desc, emblem, lockText; public Color color; public Sprite icon; public bool locked; }
         /// 카드 아래 한 줄짜리 고르기(출발 층 등): 「라벨  ◀  값  ▶」. step(-1 · +1)으로 바꾸고 value()로 다시 읽음.
         public class Stepper { public string label; public Func<string> value; public Action<int> step; public int row; }   // row: 몇째 줄
@@ -57,18 +57,6 @@ namespace Ptc
         float wide = 1560f;   // 카드가 다 들어가는 데 필요한 폭
 
         const float CARD_W = 340f, CARD_H = 580f;
-
-        /// 유물 카드를 펼침(보스 보상). 고르면 done(id).
-        public void Open(List<string> offer, Action<string> onPick)
-        {
-            var cs = new List<CardInfo>();
-            foreach (var id in offer)
-            {
-                var r = Relics.LIST[id];
-                cs.Add(new CardInfo { kind = $"{Relics.TYPE_NAME[r.type]} 유물", name = r.name, desc = r.desc, color = r.color, icon = Relics.Icon(id) });
-            }
-            OpenCards("유물 하나를 고르세요", offer.Count > 1 ? "고르지 않은 유물은 다음 스테이지 보스가 지니고 있습니다" : "", cs, i => onPick(offer[i]));
-        }
 
         /// 아무 카드나 펼침. 고르면 done(카드 번호).
         public void OpenCards(string head, string subText, List<CardInfo> offer, Action<int> onPick, List<Stepper> steppers = null)

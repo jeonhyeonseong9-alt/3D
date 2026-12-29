@@ -188,19 +188,6 @@ namespace Ptc
                 hearts[i].rectTransform.localScale = Vector3.one * s;
                 hearts[i].rectTransform.localRotation = Quaternion.Euler(0, 0, lost ? Mathf.Sin(heartPop * 30f) * 12f * heartPop : 0f);
             }
-            for (int i = 0; i < relicSlots.Count; i++)
-            {
-                bool open = i < m.slotsOpen;
-                relicSlots[i].gameObject.SetActive(open);
-                if (!open) continue;
-                string id = i < m.equipped.Count ? m.equipped[i] : null;
-                var ic = relicIcons[i];
-                ic.enabled = id != null;
-                if (id == null) continue;
-                ic.sprite = Relics.Icon(id);
-                float a = id == Relics.CRYSTAL && !p.shieldUp ? 0.3f : 1f;   // 방어막이 다시 생기는 중
-                ic.color = new Color(1f, 1f, 1f, a);
-            }
             for (int i = 0; i < stam.Count; i++)
             {
                 bool use = i < p.StamMax;   // 유수검은 회피가 1칸

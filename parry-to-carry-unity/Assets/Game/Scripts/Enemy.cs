@@ -4,7 +4,7 @@ using UnityEngine;
 namespace Ptc
 {
     /// 몬스터 공통(Godot 판 enemy.gd의 규칙): 체력 · 피격 깜빡임 · 밀려남 · 경직 · 공격 예고 빛 · 보초와 경계 · 공격 토큰 · 아머.
-    /// 예고 빛: "red" = 패링 가능, "yellow" = 회피만 가능, "blue" = 차징 패링을 누르고 버티기(보스).
+    /// 예고 빛: "red" = 패링 가능, "yellow" = 회피 또는 차징 패링, "blue" = 차징 패링을 누르고 버티기(보스).
     [Unity.Scripting.LifecycleManagement.AutoStaticsCleanup]
     public abstract partial class Enemy : MonoBehaviour
     {

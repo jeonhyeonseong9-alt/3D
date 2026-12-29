@@ -112,7 +112,7 @@ namespace Ptc
             return ok;
         }
 
-        /// 노란 타격(둥근 자리). 회심의 방패 + 차징 패링 · 수룡이면 받아 냄(true)
+        /// 노란 타격(둥근 자리). 차징 패링 · 수룡이면 받아 냄(true)
         protected bool StrikeYellow(string mv, Vector3 c, float r, int dmg = 2)
         {
             var p = M.player; int hurt0 = M.stats["hurt"], par0 = M.stats["parry"]; bool ok = false;

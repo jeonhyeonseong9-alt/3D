@@ -199,17 +199,17 @@ namespace Ptc
                 float spinR = threat.YellowR;   // 녹타의 회전 베기는 반지름 3.6m
                 if (threat.kind == "yellow")
                 {
-                    // 회심의 방패 + 다 모은 차징: 노란 공격도 차징 패링으로 받아침
+                    // 다 모은 차징: 노란 공격도 차징 패링으로 받아침
                     // (아직 다 안 모였어도 맞기 전에 다 모이면 계속 쥐고 있음)
                     bool willCharge = p.charged || p.chargeT + tRemain - 0.22f >= Player.CHARGE_T;
-                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && willCharge && d < spinR)
+                    if (p.botHold && willCharge && d < spinR)
                     {
                         p.botMove = Vector2.zero;
                         if (tRemain < 0.22f) { p.botHold = false; Debug.Log($"PTC_BOT heavy release charged={p.charged} d={d:0.0}"); }
                         return;
                     }
                     if (p.botHold) p.botHold = false;
-                    if (M.HasRelic(Relics.CRIT_SHIELD) && p.ChargedActive) { p.botMove = Vector2.zero; return; }   // 방금 뗀 차징 패링 판정 중: 구르면 판정이 사라짐
+                    if (p.ChargedActive) { p.botMove = Vector2.zero; return; }   // 방금 뗀 차징 패링 판정 중: 구르면 판정이 사라짐
                     if (p.stamina < 1f && d < spinR + 0.8f)   // 회피가 없으면 걸어서 물러남
                     {
                         var back = G.Flat(p.transform.position - threat.transform.position).normalized;
@@ -268,7 +268,7 @@ namespace Ptc
                     else if (tHit < 0.22f && p.botHold) p.botHold = false;
                     else if (tHit < 0.22f && (!p.parryOn || p.parryHit)) p.PressParry();
                 }
-                else if (M.HasRelic(Relics.CRIT_SHIELD) && p.botHold && p.charged)
+                else if (p.botHold && p.charged)
                 {
                     if (tHit < 0.22f) p.botHold = false;
                 }
