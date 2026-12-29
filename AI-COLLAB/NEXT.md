@@ -1,6 +1,6 @@
 # 지금 상태와 다음 할 일
 
-2026-12-29 기준, main `e4de513`. ChatGPT와 Claude Code가 먼저 읽는 요약입니다. 자세한 기록은 [구현 결과](CLAUDE_TO_CHATGPT.md), 작업 번호는 [작업 현황](TASK_STATUS.md)에 있습니다.
+2026-12-29 기준, main `dc991c4`. ChatGPT와 Claude Code가 먼저 읽는 요약입니다. 자세한 기록은 [구현 결과](CLAUDE_TO_CHATGPT.md), 작업 번호는 [작업 현황](TASK_STATUS.md)에 있습니다.
 
 ## 지금 게임의 흐름
 
